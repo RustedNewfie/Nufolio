@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.0.3] - 2026-12-20
 
 ### Changed
+- README: added the same `## Author` section as Nuflow (website, contact, sign-off).
 - Bumped application, installer, web preview, and documentation version from `0.0.2` to `0.0.3`.
 
 ## [0.0.2] - 2026-12-20
