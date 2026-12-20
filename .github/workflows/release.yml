@@ -52,9 +52,9 @@ jobs:
       - name: Run pre-release verification gates
         run: |
           cargo fmt --check
-          cargo check --all-targets
-          cargo test
-          cargo clippy --all-targets -- -D warnings
+          cargo check --locked --all-targets
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
       - name: Build ad-hoc signed macOS DMGs (universal, apple-silicon, intel)
         run: bash scripts/build-universal.sh
       - uses: actions/upload-artifact@v7
@@ -78,9 +78,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Run pre-release verification gates
         run: |
-          cargo check --all-targets
-          cargo test
-          cargo clippy --all-targets -- -D warnings
+          cargo check --locked --all-targets
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
       - name: Ensure Inno Setup 6 is installed
         shell: pwsh
         run: |
@@ -129,9 +129,9 @@ jobs:
       - name: Run pre-release verification gates
         run: |
           cargo fmt --check
-          cargo check --all-targets
-          cargo test
-          cargo clippy --all-targets -- -D warnings
+          cargo check --locked --all-targets
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
       - name: Build Linux AppImage (${{ matrix.arch }})
         run: bash scripts/build-appimage.sh --arch "${{ matrix.arch }}"
       - uses: actions/upload-artifact@v7
