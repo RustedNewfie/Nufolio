@@ -1,8 +1,8 @@
 # Nufolio - EPUB Metadata & Cover Editor
 
-A native **macOS, Linux & Windows 11/10** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button or drag-and-drop), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **maximum DEFLATE level 9 ZIP compression**.
+A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button or drag-and-drop), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **maximum DEFLATE level 9 ZIP compression**.
 
-> **v0.0.3:** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog book-cover icon, standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview.
+> **v0.0.3:** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -25,28 +25,66 @@ A native **macOS, Linux & Windows 11/10** desktop GUI written in Rust (`eframe`/
 - **44-Language UI & Flag Picker (from Nuflow):**
   - Supports all 44 Nuflow languages with automatic OS/browser locale detection, native-script dropdown with painted vector flags, live macOS menu refresh, and `settings.cfg` persistence.
 - **Custom Newfoundland Dog Icon & Native Integration:**
-  - 512×512 monochrome line-art icon (`assets/icon.png`), macOS `.icns`, and 7-resolution Windows `assets/icon.ico` embedded via `build.rs`.
+  - 512×512 monochrome line-art icon depicting a fluffy Newfoundland dog inspecting a book label with a magnifying glass (`assets/icon.png`), macOS `.icns`, and 7-resolution Windows `assets/icon.ico` embedded via `build.rs`.
   - Native macOS menu bar via `muda` (`About`, `Settings…`, `Open`, `Save`, `Save As`, `Hide`, `Quit`).
   - Nuflow-style About dialog with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, `Lucide Icons (ISC)`, and `Made with ♥ by RustedNewfie`.
 
-## Build & Release Targets
+## Metadata and cover handling
 
-```bash
-# Run standalone tests
-cargo test
+The editor works directly on the book's OPF package document with Sigil-compatible semantics:
 
-# Build 3 ad-hoc signed macOS DMGs (universal, apple-silicon, intel)
-bash scripts/build-universal.sh
+1. Dublin Core elements (`dc:title`, `dc:creator`, `dc:contributor`, `dc:language`, `dc:identifier`, `dc:publisher`, `dc:date`, `dc:subject`, `dc:description`, `dc:rights`) are edited in a structured form, while unknown publisher/Calibre metadata entries are preserved.
+2. EPUB 3 refinements (`refines`, `property`, `scheme`), collections/series, and the mandatory `dcterms:modified` UTC timestamp are maintained on save; EPUB 2 `calibre:series` / `opf:*` attributes are handled adaptively.
+3. The raw ordered **All Tags** table and live **OPF XML** preview show exactly what will be written back to the archive.
+4. The active cover can be any image inside the EPUB (manifest-tracked or orphan); switching writes EPUB 3 `properties="cover-image"` plus the optional EPUB 2 `<meta name="cover">` fallback for Sigil parity.
+5. Adding images assigns collision-free manifest IDs and paths; removing an image counts XHTML references and cleans up cover pointers automatically.
+6. Saving rewrites the archive with `mimetype` first and uncompressed (`Stored`), all other entries at **DEFLATE level 9**, via an atomic sibling temp file.
 
-# Build Linux AppImage (x86_64 or aarch64, defaults to host architecture)
-bash scripts/build-appimage.sh
+## Requirements and building on macOS, Windows & Linux
 
-# Build Windows x64 portable .zip and Inno Setup .exe installer
-pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+### macOS
+- **macOS** 11.0+ (Apple Silicon or Intel)
+- **Xcode Command Line Tools:** `xcode-select --install`
+- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.92+, per `rust-version` in `Cargo.toml`; dependencies pinned in the committed `Cargo.lock`)
+- **Bundled font & E-Ink icon assets:** `assets/BitterPro-Bold.ttf`, `assets/BitterPro-Regular.ttf`, `assets/DejaVuSans.ttf` (`assets/FONT-LICENSE.txt`), monochrome Lucide PNG icons in `assets/icons/` (`assets/LUCIDE-LICENSE.txt`), `assets/icon.png` (macOS), and `assets/icon.ico` (Windows) are embedded at compile time.
 
-# Verify version sync across Cargo.toml, installers, and docs
-bash scripts/check-version-sync.sh
+```sh
+git clone https://github.com/RustedNewfie/Nufolio.git
+cd Nufolio
+cargo run --release
 ```
+
+To build three ad-hoc signed macOS `.dmg` disk images in `dist/`:
+- `dist/Nufolio-0.0.3-universal.dmg` (`arm64` + `x86_64`)
+- `dist/Nufolio-0.0.3-apple-silicon.dmg` (`arm64`)
+- `dist/Nufolio-0.0.3-intel.dmg` (`x86_64`)
+
+```sh
+bash scripts/build-universal.sh
+```
+
+### Windows 11 / 10 (x64)
+- **Windows 11 or 10 (x64)** with **Visual Studio Build Tools** ("Desktop development with C++", provides `rc.exe` for `build.rs`)
+- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.92+, `x86_64-pc-windows-msvc`)
+- **Inno Setup 6:** `choco install innosetup` (or from [jrsoftware.org](https://jrsoftware.org/isinfo.php))
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+```
+
+This builds the Windows x64 portable archive `dist\Nufolio-0.0.3-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nufolio.iss` to produce `dist\Nufolio-0.0.3-windows-x64-setup.exe`.
+
+### Linux (`x86_64` & `aarch64` AppImage)
+- **Ubuntu 22.04+ / Debian 12+ / Fedora / Arch / Raspberry Pi OS (64-bit)** with X11 or Wayland + OpenGL/EGL
+- **System development libraries (for building from source):** `libgtk-3-dev`, `libxkbcommon-dev`, `pkg-config`, `desktop-file-utils`, `file` (and `curl` for `appimagetool`)
+- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.92+, `--locked` build against `Cargo.lock`)
+
+```sh
+sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxkbcommon-dev pkg-config desktop-file-utils file
+bash scripts/build-appimage.sh
+```
+
+This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nufolio-0.0.3-linux-x86_64.AppImage` or `dist/Nufolio-0.0.3-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nufolio-epub-editor.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nufolio-epub-editor.metainfo.xml`.
 
 Release artifacts:
 - `dist/Nufolio-0.0.3-universal.dmg` (macOS `arm64` + `x86_64`)
@@ -57,6 +95,98 @@ Release artifacts:
 - `dist/Nufolio-0.0.3-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
 - `dist/Nufolio-0.0.3-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
 
+## Unit and regression tests
+
+The codebase includes **29 standalone integration tests** across 7 per-module files in `tests/`:
+
+- `tests/metadata_tests.rs` (5 tests): EPUB 3 parsing/round-trip preserving unknown `meta` entries, cover switching with EPUB 2 fallback for Sigil parity, EPUB 2 parsing + custom Dublin Core entries, XML special-character escaping with comments and self-closing sections, and malformed-XML rejection + cover management without the EPUB 2 fallback.
+- `tests/cover_tests.rs` (4 tests): manifest/orphan image detection with XHTML reference counting, collision-free manifest path/ID generation, case-insensitive XHTML reference matching with boundaries, and dotfile sanitization + default empty manifest image directory handling.
+- `tests/epub_zip_tests.rs` (5 tests): `mimetype` written first and `Stored` with DEFLATE for other entries, save-in-place and add/remove-image round-trip, empty-image and missing-remove rejection without dirtying state, Save As copy preserving the original and manual timestamps, and corrupt ZIP / missing container / path-traversal rejection.
+- `tests/types_tests.rs` (5 tests): POSIX and Windows ZIP path-traversal guards, relative OPF `href` resolution, `settings.cfg` prefs/theme-alias round-trip, default preservation for invalid bools/comments/unknown keys, and byte formatting, MIME resolution, and manifest property toggling.
+- `tests/app_tests.rs` (4 tests): Paper/Inverted E-Ink themes using pure monochrome canvas with zero rounding, About heart color matching Nuflow crimson, log colors adapting to light/dark themes, and bundled app icon PNG validity.
+- `tests/i18n_tests.rs` (3 tests): all 44 Nuflow languages exposed with unique codes, locale tag/alias parsing, and macOS `AppleLanguages` plist output parsing.
+- `tests/corpus_tests.rs` (3 tests): synthetic EPUB corpus round-trip with OCF and metadata invariants, adversarial corpus rejecting malformed and traversal archives cleanly, and external real-world EPUB corpus round-tripping non-destructively.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates.
+
+Run checks locally before creating release `v0.0.3`:
+
+```sh
+cargo fmt --check
+cargo check --locked --all-targets
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+bash scripts/check-version-sync.sh
+```
+
+## Safety and known limitations
+
+- Nufolio edits a single `.epub` file at a time; it is a focused single-book editor, not a batch tool (for batch optimization, see [Nuflow](https://github.com/RustedNewfie/Nuflow)).
+- **Save** writes back to the original file by default; the write goes through an atomic sibling temp file, so a partial write cannot corrupt the original `.epub`. Use **Save As** to keep the original untouched.
+- Removing an image counts XHTML references and cleans up cover pointers, but references constructed dynamically by scripts inside the book cannot be detected.
+- DRM-protected EPUBs are unsupported.
+
+## Repository structure
+
+```text
+Nufolio/
+├── .github/
+│   ├── workflows/
+│   │   ├── ci.yml            # macOS, Windows & Linux (x86_64/aarch64) Rust CI + web preview CI
+│   │   └── release.yml       # Release workflow (3 macOS DMGs + Windows Setup/ZIP + 2 Linux AppImages)
+│   └── dependabot.yml        # Weekly Cargo/npm/GitHub Actions dependency updates
+├── build.rs                  # Windows-only icon/VERSIONINFO resource embedder (rc.exe / windres)
+├── Cargo.toml                # Defines [lib] nufolio_epub_editor + [[bin]] nufolio-epub-editor
+├── Cargo.lock                # Pinned Rust dependencies for reproducible builds
+├── package.json              # Web preview dependencies & scripts (version synced with Cargo.toml)
+├── package-lock.json         # Pinned preview dependencies for `npm ci`
+├── metadata.json             # Project metadata for preview/tooling
+├── CHANGELOG.md
+├── LICENSE
+├── README.md
+├── SKILL.md
+├── USER_GUIDE.md             # End-user guide for editing metadata, covers, images, and themes
+├── assets/
+│   ├── icons/                      # Monochrome Lucide E-Ink PNG icons
+│   ├── LUCIDE-LICENSE.txt          # Lucide Icons ISC attribution & notice
+│   ├── BitterPro-Bold.ttf          # Bold E-Ink slab-serif font for headings & CTAs (bundled, SIL OFL 1.1)
+│   ├── BitterPro-Regular.ttf       # Primary E-Ink slab-serif UI font (bundled, SIL OFL 1.1)
+│   ├── DejaVuSans.ttf              # Secondary Unicode fallback & monospace UI font (bundled)
+│   ├── FONT-LICENSE.txt            # Bitter Pro (SIL OFL 1.1) & Bitstream Vera / DejaVu license
+│   ├── dmg_background.png          # Monochrome E-Ink macOS DMG installer background
+│   ├── icon.ico                    # Multi-res Windows icon (embedded via build.rs)
+│   └── icon.png                    # Default macOS/Linux bundle & window icon (Line-Art Squircle, 512x512)
+├── installer/
+│   ├── linux/
+│   │   ├── io.github.rustednewfie.nufolio-epub-editor.desktop     # Freedesktop .desktop entry for Linux AppImage
+│   │   └── io.github.rustednewfie.nufolio-epub-editor.metainfo.xml # AppStream metadata for Linux AppImage
+│   └── windows/
+│       └── nufolio.iss             # Inno Setup 6 x64 installer script
+├── scripts/
+│   ├── build-appimage.sh           # Linux AppImage builder (x86_64 & aarch64)
+│   ├── build-universal.sh          # macOS E-Ink .dmg builder
+│   ├── build-windows.ps1           # Windows x64 Setup .exe + portable .zip builder
+│   └── check-version-sync.sh       # Cross-file version sync guard run in CI
+├── src/
+│   ├── lib.rs                      # Library crate root exposing modules for binary & standalone tests
+│   ├── main.rs                     # Thin launcher delegating to app::run()
+│   ├── app/                        # Modularized egui GUI (mod.rs, console.rs, theme.rs, flags.rs, dialogs.rs)
+│   ├── types.rs                    # AppTheme, Settings & cross-platform prefs persistence
+│   ├── menu.rs                     # Localized macOS native menu (About/Settings/Open/Save/Save As/Hide/Quit)
+│   ├── metadata.rs                 # Sigil-compatible EPUB 2 & 3 OPF metadata editor engine
+│   ├── cover.rs                    # Cover detection/switching & embedded image manager
+│   ├── epub.rs                     # OCF-compliant atomic save engine (mimetype Stored first, DEFLATE level 9)
+│   └── i18n/                       # 44-language UI localization + locale auto-detection
+└── tests/
+    ├── app_tests.rs                # E-Ink themes, About heart, log colors & bundled icon tests
+    ├── corpus_tests.rs             # Synthetic/adversarial/real-world EPUB corpus round-trip tests
+    ├── cover_tests.rs              # Cover/orphan detection, collision-free IDs & XHTML reference tests
+    ├── epub_zip_tests.rs           # OCF packaging, atomic save & traversal rejection tests
+    ├── i18n_tests.rs               # 44-language schema and locale parser tests
+    ├── metadata_tests.rs           # EPUB 2/3 metadata round-trip, cover fallback & XML escaping tests
+    └── types_tests.rs              # Traversal guards, OPF href resolution & settings persistence tests
+```
+
 ## Documentation
 
 - [USER_GUIDE.md](USER_GUIDE.md) — End-user guide for editing metadata, covers, images, and themes.
@@ -65,9 +195,11 @@ Release artifacts:
 
 ## License
 
-MIT License — © RustedNewfie (`RustedNewfie@iCloud.com`).  
-Icons: [Lucide Icons](https://lucide.dev) (ISC License).  
-Typography: Bitter Pro & DejaVu Sans (see `assets/FONT-LICENSE.txt`).
+**Nufolio - EPUB Metadata & Cover Editor** is licensed under the [MIT License](LICENSE) — © RustedNewfie (`RustedNewfie@iCloud.com`).
+
+The bundled `assets/BitterPro-Regular.ttf` and `assets/BitterPro-Bold.ttf` fonts are licensed under the **SIL Open Font License, Version 1.1**, and `assets/DejaVuSans.ttf` is distributed under the permissive Bitstream Vera / DejaVu Fonts license; see [`assets/FONT-LICENSE.txt`](assets/FONT-LICENSE.txt).
+
+Desktop GUI icons in `assets/icons/` are sourced from **Lucide Icons** ([lucide.dev](https://lucide.dev)) under the **ISC License**; see [`assets/LUCIDE-LICENSE.txt`](assets/LUCIDE-LICENSE.txt).
 
 ## Author
 
