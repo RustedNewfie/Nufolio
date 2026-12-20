@@ -53,7 +53,7 @@ export const RUST_SOURCE_FILES: SourceFileEntry[] = Object.entries(rootRust)
 export async function downloadRustSourceArchive(): Promise<void> {
   const zip = new JSZip();
   for (const file of RUST_SOURCE_FILES) {
-    zip.file(`Nufolio-v0.0.1/${file.path}`, file.content);
+    zip.file(`Nufolio-v0.0.2/${file.path}`, file.content);
   }
   const blob = await zip.generateAsync({
     type: 'blob',
@@ -63,7 +63,7 @@ export async function downloadRustSourceArchive(): Promise<void> {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'Nufolio-v0.0.1-rust-source.zip';
+  a.download = 'Nufolio-v0.0.2-rust-source.zip';
   document.body.appendChild(a);
   a.click();
   a.remove();
