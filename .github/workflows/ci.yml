@@ -22,11 +22,11 @@ jobs:
       - name: Check formatting
         run: cargo fmt --check
       - name: Check all targets
-        run: cargo check --all-targets
+        run: cargo check --locked --all-targets
       - name: Run standalone tests
-        run: cargo test
+        run: cargo test --locked
       - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Validate packaging scripts and version sync
         run: |
           bash -n scripts/build-appimage.sh scripts/build-universal.sh scripts/check-version-sync.sh
@@ -61,11 +61,11 @@ jobs:
       - name: Check formatting
         run: cargo fmt --check
       - name: Check all targets
-        run: cargo check --all-targets
+        run: cargo check --locked --all-targets
       - name: Run standalone tests
-        run: cargo test
+        run: cargo test --locked
       - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Validate AppImage script, desktop entry, and version sync
         run: |
           bash -n scripts/build-appimage.sh scripts/build-universal.sh scripts/check-version-sync.sh
@@ -82,11 +82,11 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Check all targets
-        run: cargo check --all-targets
+        run: cargo check --locked --all-targets
       - name: Run standalone tests
-        run: cargo test
+        run: cargo test --locked
       - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Validate Windows installer script and assets
         shell: pwsh
         run: |
