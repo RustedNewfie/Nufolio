@@ -457,7 +457,7 @@ impl App {
             });
             ui.separator();
             if let Some((_, tex)) = &self.cover_texture {
-                let nat = tex.size_vec2();
+                let nat = tex.resolution_vec2();
                 let sized = egui::load::SizedTexture::new(tex.id(), nat);
                 ui.centered_and_justified(|ui| {
                     ui.add(
@@ -479,8 +479,8 @@ impl App {
                 .max_height(210.0)
                 .show(ui, |ui| {
                     for asset in images {
-                        let selected =
-                            self.selected_image_path.as_deref() == Some(asset.archive_path.as_str());
+                        let selected = self.selected_image_path.as_deref()
+                            == Some(asset.archive_path.as_str());
                         ui.horizontal(|ui| {
                             let label = format!(
                                 "{}{}",
@@ -494,7 +494,8 @@ impl App {
                                 && !asset.is_orphan
                                 && ui.small_button(tr.btn_set_cover).clicked()
                             {
-                                set_cover_req = Some((asset.id.clone(), asset.archive_path.clone()));
+                                set_cover_req =
+                                    Some((asset.id.clone(), asset.archive_path.clone()));
                             }
                             if ui.small_button(tr.btn_remove).clicked() {
                                 self.pending_remove_image = Some(asset.archive_path.clone());
@@ -506,14 +507,14 @@ impl App {
 
         if let Some((id, archive_path)) = set_cover_req {
             let write_fb = self.prefs.write_epub2_cover_meta;
-            let result = self
-                .book
-                .as_mut()
-                .map(|book| book.set_cover(&id, write_fb));
+            let result = self.book.as_mut().map(|book| book.set_cover(&id, write_fb));
             match result {
                 Some(Ok(())) => {
                     self.selected_image_path = Some(archive_path.clone());
-                    self.push_log(LogKind::Success, format!("Set '{archive_path}' as active cover."));
+                    self.push_log(
+                        LogKind::Success,
+                        format!("Set '{archive_path}' as active cover."),
+                    );
                 }
                 Some(Err(err)) => {
                     self.push_log(LogKind::Error, format!("Could not set cover: {err}"));
@@ -583,11 +584,8 @@ impl App {
                                     let changed = if entry.kind == MetaKind::Meta
                                         && entry.attrs.contains_key("content")
                                     {
-                                        let mut c = entry
-                                            .attrs
-                                            .get("content")
-                                            .cloned()
-                                            .unwrap_or_default();
+                                        let mut c =
+                                            entry.attrs.get("content").cloned().unwrap_or_default();
                                         let res = ui.text_edit_singleline(&mut c).changed();
                                         if res {
                                             entry.attrs.insert("content".into(), c);

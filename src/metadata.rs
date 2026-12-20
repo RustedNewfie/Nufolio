@@ -137,13 +137,15 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
     let mut in_manifest = false;
     let mut metadata_depth = 0usize;
     let mut active_entry: Option<MetaEntry> = None;
+    let mut open_elements: Vec<String> = Vec::new();
     let mut buf = Vec::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => {
                 let qname = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                let local = local_name(&qname);
+                open_elements.push(qname.clone());
+                let local = local_name(&qname).to_owned();
                 let attrs = read_attrs(&e);
 
                 if local == "package" {
@@ -156,7 +158,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     in_manifest = true;
                 } else if in_metadata {
                     if metadata_depth == 0 {
-                        active_entry = Some(make_meta_entry(&mut next_uid, qname, local, attrs));
+                        active_entry = Some(make_meta_entry(&mut next_uid, qname, &local, attrs));
                     }
                     metadata_depth += 1;
                 } else if in_manifest && local == "item" {
@@ -165,10 +167,10 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
             }
             Ok(Event::Empty(e)) => {
                 let qname = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                let local = local_name(&qname);
+                let local = local_name(&qname).to_owned();
                 let attrs = read_attrs(&e);
                 if in_metadata && metadata_depth == 0 {
-                    metadata.push(make_meta_entry(&mut next_uid, qname, local, attrs));
+                    metadata.push(make_meta_entry(&mut next_uid, qname, &local, attrs));
                 } else if in_manifest && local == "item" {
                     manifest.push(item_from_attrs(attrs));
                 }
@@ -180,8 +182,20 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         .push_str(&quick_xml::escape::unescape(&t.xml10_content()?)?);
                 }
             }
+            Ok(Event::GeneralRef(r)) => {
+                if let Some(entry) = active_entry.as_mut() {
+                    let reference = format!("&{};", r.xml10_content()?);
+                    entry
+                        .value
+                        .push_str(&quick_xml::escape::unescape(&reference)?);
+                }
+            }
             Ok(Event::End(e)) => {
                 let qname = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                match open_elements.pop() {
+                    Some(open) if open == qname => {}
+                    _ => bail!("OPF XML parse error: unexpected closing tag </{qname}>"),
+                }
                 let local = local_name(&qname);
                 if local == "metadata" && in_metadata {
                     if let Some(mut entry) = active_entry.take() {
@@ -202,7 +216,12 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     }
                 }
             }
-            Ok(Event::Eof) => break,
+            Ok(Event::Eof) => {
+                if let Some(unclosed) = open_elements.last() {
+                    bail!("OPF XML parse error: unclosed element <{unclosed}>");
+                }
+                break;
+            }
             Err(err) => bail!("OPF XML parse error: {err}"),
             _ => {}
         }

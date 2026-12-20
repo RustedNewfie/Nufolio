@@ -12,9 +12,9 @@ use tempfile::tempdir;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 const MIN_PNG: &[u8] = &[
-    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2,
-    0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 8, 215, 99, 248, 255, 255, 63, 0, 5,
-    254, 2, 254, 167, 53, 129, 132, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0,
+    0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 8, 215, 99, 248, 255, 255, 63, 0, 5, 254,
+    2, 254, 167, 53, 129, 132, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 ];
 
 struct CorpusCase {
@@ -42,7 +42,10 @@ fn container_xml(opf_path: &str) -> Vec<u8> {
 
 fn assert_ocf_invariants(path: &Path) {
     let mut archive = ZipArchive::new(File::open(path).unwrap()).unwrap();
-    assert!(archive.len() >= 2, "saved EPUB must contain mimetype + content");
+    assert!(
+        archive.len() >= 2,
+        "saved EPUB must contain mimetype + content"
+    );
 
     let mut first = archive.by_index(0).unwrap();
     assert_eq!(first.name().unwrap(), "mimetype");
@@ -225,7 +228,10 @@ fn synthetic_epub_corpus_roundtrips_with_ocf_and_metadata_invariants() {
         let out_path = dir.path().join(format!("{}.saved.epub", case.name));
 
         let mut entries = BTreeMap::new();
-        entries.insert("META-INF/container.xml".into(), container_xml(case.opf_path));
+        entries.insert(
+            "META-INF/container.xml".into(),
+            container_xml(case.opf_path),
+        );
         entries.insert(case.opf_path.into(), case.opf_xml.as_bytes().to_vec());
         for (p, bytes) in case.extra_entries {
             entries.insert(p.into(), bytes);
@@ -233,7 +239,11 @@ fn synthetic_epub_corpus_roundtrips_with_ocf_and_metadata_invariants() {
         write_max_compressed_epub(File::create(&src_path).unwrap(), &entries).unwrap();
 
         let mut book = EpubBook::open(&src_path).unwrap();
-        assert_eq!(book.opf.version, case.expected_version, "case {}", case.name);
+        assert_eq!(
+            book.opf.version, case.expected_version,
+            "case {}",
+            case.name
+        );
         assert_eq!(
             book.opf.active_cover_id().as_deref(),
             case.expected_cover,
@@ -246,9 +256,15 @@ fn synthetic_epub_corpus_roundtrips_with_ocf_and_metadata_invariants() {
 
         if case.name == "nested_opf_dir_and_multi_token_properties" {
             let cov = inv.iter().find(|i| i.id == "cov").unwrap();
-            assert_eq!(cov.xhtml_refs, 0, "substring trap must not match my-cover.png");
+            assert_eq!(
+                cov.xhtml_refs, 0,
+                "substring trap must not match my-cover.png"
+            );
             let orphan = inv.iter().find(|i| i.is_orphan).unwrap();
-            assert_eq!(orphan.xhtml_refs, 1, "orphan uppercase XHTML ref must count");
+            assert_eq!(
+                orphan.xhtml_refs, 1,
+                "orphan uppercase XHTML ref must count"
+            );
         }
 
         // Exercise edit + image import + optional cover switch + Save As
@@ -259,7 +275,10 @@ fn synthetic_epub_corpus_roundtrips_with_ocf_and_metadata_invariants() {
         let new_img_id = book
             .add_image_bytes(".png", "image/png", MIN_PNG.to_vec(), true, true)
             .unwrap();
-        assert_eq!(book.opf.active_cover_id().as_deref(), Some(new_img_id.as_str()));
+        assert_eq!(
+            book.opf.active_cover_id().as_deref(),
+            Some(new_img_id.as_str())
+        );
 
         let report = book.save_to(&out_path, &prefs).unwrap();
         assert_eq!(report.compression_level, 9);
@@ -267,7 +286,10 @@ fn synthetic_epub_corpus_roundtrips_with_ocf_and_metadata_invariants() {
         assert_ocf_invariants(&out_path);
 
         let reopened = EpubBook::open(&out_path).unwrap();
-        assert_eq!(reopened.opf.first_dc("dc:title"), Some(edited_title.as_str()));
+        assert_eq!(
+            reopened.opf.first_dc("dc:title"),
+            Some(edited_title.as_str())
+        );
         assert_eq!(
             reopened.opf.active_cover_id().as_deref(),
             Some(new_img_id.as_str())
@@ -316,7 +338,10 @@ fn adversarial_corpus_rejects_malformed_and_traversal_archives_cleanly() {
             .unwrap();
         z.write_all(b"nope").unwrap();
         z.finish().unwrap();
-        assert!(EpubBook::open(&p).is_err(), "expected rejection for {bad_name}");
+        assert!(
+            EpubBook::open(&p).is_err(),
+            "expected rejection for {bad_name}"
+        );
     }
 
     let missing_opf = dir.path().join("missing_opf.epub");
@@ -337,7 +362,8 @@ fn adversarial_corpus_rejects_malformed_and_traversal_archives_cleanly() {
         z.write_all(&container_xml("OEBPS/bad.opf")).unwrap();
         z.start_file("OEBPS/bad.opf", SimpleFileOptions::default())
             .unwrap();
-        z.write_all(b"<package><metadata><dc:title>unclosed").unwrap();
+        z.write_all(b"<package><metadata><dc:title>unclosed")
+            .unwrap();
         z.finish().unwrap();
     }
     assert!(EpubBook::open(&malformed_opf).is_err());
@@ -369,12 +395,20 @@ fn external_real_world_epub_corpus_roundtrips_non_destructively() {
         return;
     };
     let root = PathBuf::from(corpus_dir);
-    assert!(root.is_dir(), "NUFOLIO_CORPUS_DIR does not exist: {}", root.display());
+    assert!(
+        root.is_dir(),
+        "NUFOLIO_CORPUS_DIR does not exist: {}",
+        root.display()
+    );
 
     let mut books = Vec::new();
     collect_epubs(&root, &mut books);
     books.sort();
-    assert!(!books.is_empty(), "No .epub files found in {}", root.display());
+    assert!(
+        !books.is_empty(),
+        "No .epub files found in {}",
+        root.display()
+    );
 
     let out_dir = tempdir().unwrap();
     let prefs = Prefs {

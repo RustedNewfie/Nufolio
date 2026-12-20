@@ -190,7 +190,10 @@ pub fn next_unique_image_location(
 
 /// Generates a unique XML-safe manifest ID for an imported image.
 pub fn next_unique_manifest_id(opf: &OpfDocument, raw_name: &str) -> String {
-    let stem = raw_name.rsplit_once('.').map(|(s, _)| s).unwrap_or(raw_name);
+    let stem = raw_name
+        .rsplit_once('.')
+        .map(|(s, _)| s)
+        .unwrap_or(raw_name);
     let sanitized = sanitize_segment(stem, false);
     let base = if sanitized.trim_matches('_').is_empty() {
         "image".to_string()

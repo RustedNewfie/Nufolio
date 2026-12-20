@@ -32,6 +32,7 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 - quick-xml 0.41: `BytesText` has no `unescape()`; decode text via `quick_xml::escape::unescape(&text.xml10_content()?)` and attribute values via `attr.normalized_value(XmlVersion::Implicit1_0)`.
 - muda 0.22: `MenuEvent::set_event_handler` takes `Option<Arc<dyn Fn(MenuEvent) + Send + Sync>>` and returns the previous handler.
 - `Cargo.lock` and `package-lock.json` are committed; CI preview uses `npm ci`.
+- quick-xml 0.41 emits entity references in text as separate `Event::GeneralRef` events; `parse_opf_document` resolves them (and rejects unclosed/mismatched elements via an open-element stack), otherwise `&amp;`/`&lt;` in metadata values are silently dropped.
 - Dependabot opens weekly PRs for Cargo, npm, and GitHub Actions; review migrations one at a time, rebase to current `main` first, and regenerate lockfiles when a bump changes features.
 
 ## Release & Verification Commands
