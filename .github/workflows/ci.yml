@@ -29,8 +29,48 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Validate packaging scripts and version sync
         run: |
-          bash -n scripts/build-universal.sh scripts/check-version-sync.sh
+          bash -n scripts/build-appimage.sh scripts/build-universal.sh scripts/check-version-sync.sh
           bash scripts/check-version-sync.sh
+
+  rust-linux:
+    name: Rust & AppImage Packaging (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux GUI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev \
+            libpango1.0-dev libgdk-pixbuf-2.0-dev libwayland-dev libxkbcommon-dev \
+            libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev \
+            libgl1-mesa-dev libfontconfig1-dev libdbus-1-dev libudev-dev \
+            desktop-file-utils file
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Check all targets
+        run: cargo check --all-targets
+      - name: Run standalone tests
+        run: cargo test
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Validate AppImage script, desktop entry, and version sync
+        run: |
+          bash -n scripts/build-appimage.sh scripts/build-universal.sh scripts/check-version-sync.sh
+          bash scripts/check-version-sync.sh
+          desktop-file-validate installer/linux/io.github.rustednewfie.nufolio-epub-editor.desktop
 
   rust-windows:
     name: Rust & Packaging (Windows)

@@ -43,4 +43,5 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 - `cargo clippy --all-targets -- -D warnings`
 - `bash scripts/check-version-sync.sh`
 - `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`)
+- `bash scripts/build-appimage.sh` (Linux AppImage for `x86_64` or `aarch64`)
 - `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` (Windows x64 portable `.zip` + Inno Setup `.exe`)

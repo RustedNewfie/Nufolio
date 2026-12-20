@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.0.2] - 2026-12-20
 
+### Added
+- **Linux `.AppImage` builds (`x86_64` and `aarch64`)**: added `scripts/build-appimage.sh`, XDG `.desktop` and AppStream `.metainfo.xml` metadata under `installer/linux/`, native `ubuntu-24.04` / `ubuntu-24.04-arm` matrix jobs in `.github/workflows/ci.yml` and `.github/workflows/release.yml`, and version-sync checks in `scripts/check-version-sync.sh`.
+
 ### Changed
 - Bumped application, installer, web preview, and documentation version from `0.0.1` to `0.0.2`.
 - Includes 44-language editor/File-menu localization, unsaved-changes confirmation prompts, modularized web preview panels, EPUB corpus tests (`tests/corpus_tests.rs`), `quick-xml 0.42` migration, and CI build fixes.

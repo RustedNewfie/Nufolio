@@ -17,6 +17,7 @@ const rootRust = import.meta.glob(
     '/scripts/*.sh',
     '/scripts/*.ps1',
     '/installer/windows/*.iss',
+    '/installer/linux/*',
     '/.github/workflows/*.yml',
     '/README.md',
     '/CHANGELOG.md',

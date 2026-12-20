@@ -1,8 +1,8 @@
 # Nufolio - EPUB Metadata & Cover Editor
 
-A native **macOS & Windows 11/10** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button or drag-and-drop), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **maximum DEFLATE level 9 ZIP compression**.
+A native **macOS, Linux & Windows 11/10** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button or drag-and-drop), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **maximum DEFLATE level 9 ZIP compression**.
 
-> **v0.0.2:** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog book-cover icon, standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview.
+> **v0.0.2:** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog book-cover icon, standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview.
 
 ## Features
 
@@ -38,10 +38,13 @@ cargo test
 # Build 3 ad-hoc signed macOS DMGs (universal, apple-silicon, intel)
 bash scripts/build-universal.sh
 
+# Build Linux AppImage (x86_64 or aarch64, defaults to host architecture)
+bash scripts/build-appimage.sh
+
 # Build Windows x64 portable .zip and Inno Setup .exe installer
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 
-# Verify version sync across Cargo.toml, installer, and docs
+# Verify version sync across Cargo.toml, installers, and docs
 bash scripts/check-version-sync.sh
 ```
 
@@ -49,6 +52,8 @@ Release artifacts:
 - `dist/Nufolio-0.0.2-universal.dmg` (macOS `arm64` + `x86_64`)
 - `dist/Nufolio-0.0.2-apple-silicon.dmg` (macOS `arm64`)
 - `dist/Nufolio-0.0.2-intel.dmg` (macOS `x86_64`)
+- `dist/Nufolio-0.0.2-linux-x86_64.AppImage` (Linux `x86_64`)
+- `dist/Nufolio-0.0.2-linux-aarch64.AppImage` (Linux `aarch64`)
 - `dist/Nufolio-0.0.2-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
 - `dist/Nufolio-0.0.2-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
 

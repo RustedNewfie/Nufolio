@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.rustednewfie.nufolio-epub-editor</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Nufolio</name>
+  <summary>Sigil-compatible EPUB 2 &amp; 3 metadata and cover editor</summary>
+  <description>
+    <p>
+      Nufolio is a focused single-book EPUB 2 and EPUB 3 metadata and cover editor
+      built in Rust with a crisp monochrome E-Ink interface, Sigil-compatible OPF
+      metadata semantics, cover preview and image inventory management, and
+      maximum DEFLATE level 9 OCF compression.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.rustednewfie.nufolio-epub-editor.desktop</launchable>
+  <url type="homepage">https://RustedNewfie.github.io</url>
+  <url type="vcs-browser">https://github.com/RustedNewfie/Nufolio</url>
+  <developer id="io.github.rustednewfie">
+    <name>RustedNewfie</name>
+  </developer>
+  <provides>
+    <binary>nufolio-epub-editor</binary>
+    <mediatype>application/epub+zip</mediatype>
+  </provides>
+  <releases>
+    <release version="0.0.2" date="2026-12-20"/>
+  </releases>
+</component>

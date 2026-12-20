@@ -30,8 +30,17 @@ check_contains "USER_GUIDE.md" "v$cargo_ver" "USER_GUIDE.md version reference"
 check_contains "SKILL.md" "$cargo_ver" "SKILL.md version reference"
 check_contains "CHANGELOG.md" "## [$cargo_ver]" "CHANGELOG.md release heading"
 check_contains "installer/windows/nufolio.iss" "#define AppVersion \"$cargo_ver\"" "Inno Setup fallback AppVersion"
+check_contains "installer/linux/io.github.rustednewfie.nufolio-epub-editor.metainfo.xml" "version=\"$cargo_ver\"" "Linux AppStream release version"
 
-for required in "build.rs" "assets/icon.png" "assets/icon.ico" "assets/dmg_background.png" "scripts/build-windows.ps1"; do
+for required in \
+  "build.rs" \
+  "assets/icon.png" \
+  "assets/icon.ico" \
+  "assets/dmg_background.png" \
+  "scripts/build-windows.ps1" \
+  "scripts/build-appimage.sh" \
+  "installer/linux/io.github.rustednewfie.nufolio-epub-editor.desktop" \
+  "installer/linux/io.github.rustednewfie.nufolio-epub-editor.metainfo.xml"; do
   if [[ ! -f "$required" ]]; then
     echo "ERROR: Missing required packaging asset: $required" >&2
     fail=1
@@ -42,4 +51,4 @@ if [[ "$fail" -ne 0 ]]; then
   exit 1
 fi
 
-echo "OK: version $cargo_ver synced across Cargo.toml, installer/windows/nufolio.iss, and docs."
+echo "OK: version $cargo_ver synced across Cargo.toml, Windows/Linux packaging metadata, and docs."

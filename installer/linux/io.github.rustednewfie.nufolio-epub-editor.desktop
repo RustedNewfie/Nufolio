@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Nufolio
+GenericName=EPUB Metadata & Cover Editor
+Comment=Sigil-compatible EPUB 2 & 3 metadata and cover editor
+Exec=nufolio-epub-editor %F
+Icon=io.github.rustednewfie.nufolio-epub-editor
+Terminal=false
+Categories=Office;Utility;Publishing;
+MimeType=application/epub+zip;
+StartupWMClass=Nufolio - EPUB Metadata & Cover Editor
+Keywords=EPUB;Metadata;Cover;Sigil;eBook;
