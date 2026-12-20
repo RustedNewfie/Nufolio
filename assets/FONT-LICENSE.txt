@@ -1,0 +1,7 @@
+Bitter Pro font is licensed under the SIL Open Font License, Version 1.1:
+Copyright 2011 The Bitter Project Authors (https://github.com/solmatas/BitterPro) with Reserved Font Name "Bitter Pro".
+Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+
+DejaVu Sans font (bundled for extended Unicode & monospace fallback across all 44 languages) is distributed under a permissive license based on the Bitstream Vera Fonts copyright and license:
+Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. Bitstream Vera is a trademark of Bitstream, Inc.
+DejaVu changes are in the public domain where applicable. See https://dejavu-fonts.github.io/License.html for the full license and conditions.

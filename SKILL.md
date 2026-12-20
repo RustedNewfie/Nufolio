@@ -1,0 +1,34 @@
+---
+name: "nufolio-epub-editor"
+description: "Architecture, conventions, EPUB 2/3 metadata semantics, E-Ink UI tokens, and cross-platform build rules for Nufolio v0.0.1."
+---
+
+# Nufolio Engineering Guide (`v0.0.1`)
+
+Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typography, icon licensing, About dialog, and 3-DMG + Windows release pipeline of **`RustedNewfie/Nuflow`**.
+
+## Core Modules
+
+- `src/types.rs` — `AppTheme` (`Paper (Light)` / `Inverted (Dark)`), `EpubVersion`, `MetaEntry`, `MetaKind`, `ManifestItem`, `ImageAsset`, `SaveReport`, `Prefs`, `settings.cfg` load/save, POSIX + Windows ZIP path-traversal guards (`is_safe_zip_path`), `resolve_opf_href`, and `MARC_RELATORS`.
+- `src/metadata.rs` — Structure-preserving EPUB 2 & 3 OPF XML parser/serializer built on `quick-xml 0.41`. Preserves unknown metadata elements, namespaces, `<spine>`, and `<guide>`. Handles `active_cover_id`, `set_cover_id` (with optional EPUB 2 fallback), and `dcterms:modified` UTC timestamps.
+- `src/cover.rs` — Scans both OPF manifest `image/*` items and orphan archive images, measures dimensions via `image 0.25`, counts XHTML references, and computes collision-free manifest IDs and `href` paths.
+- `src/epub.rs` — `EpubBook` OCF container reader/writer. Writes `mimetype` first with `CompressionMethod::Stored` and every remaining entry with `CompressionMethod::Deflated` at level `9`. Saves atomically via `tempfile::NamedTempFile`.
+- `src/menu.rs` — Native macOS application/file/edit menu via `muda 0.22`.
+- `src/app/` — `theme.rs` (exact Nuflow `eink_visuals`, `CornerRadius::ZERO`, zero shadows, Lucide PNG loader with dynamic tint), `dialogs.rs` (About dialog with `#DC2626` heart + Settings dialog), `console.rs` (status colors), and `mod.rs` (single-file drop UI, Cover & Image panel, Metadata / All Tags / OPF XML tabs).
+
+## Visual & Design Invariants
+
+- **Paper (Light)**: `#FFFFFF` bg, `#000000` ink, `#E8E8E8` hover, `#D8D8D8` track.
+- **Inverted (Dark)**: `#000000` bg, `#FFFFFF` ink, `#262626` hover, `#484848` track.
+- **Corner radius**: `0px` everywhere (`CornerRadius::ZERO`).
+- **Typography**: `BitterPro-Regular.ttf`, `BitterPro-Bold.ttf`, `DejaVuSans.ttf` fallback, monospace for XML/IDs/sizes.
+- **Icons**: Lucide monochrome icons (`assets/icons/`, ISC licensed) and 512×512 Newfoundland dog line-art icon (`assets/icon.png` / `assets/icon.ico`).
+
+## Release & Verification Commands
+
+- `cargo fmt --check`
+- `cargo test`
+- `cargo clippy --all-targets -- -D warnings`
+- `bash scripts/check-version-sync.sh`
+- `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`)
+- `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` (Windows x64 portable `.zip` + Inno Setup `.exe`)

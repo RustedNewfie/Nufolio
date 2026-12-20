@@ -1,0 +1,273 @@
+use crate::{
+    cover::{build_image_inventory, next_unique_image_location, next_unique_manifest_id},
+    metadata::{parse_opf_document, serialize_opf_document, OpfDocument},
+    types::{
+        is_safe_zip_path, mime_for_image_path, resolve_opf_href, ImageAsset, ManifestItem,
+        MetaEntry, Prefs, SaveReport,
+    },
+};
+use anyhow::{bail, Context, Result};
+use quick_xml::{events::Event, Reader};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
+
+pub const MIMETYPE_BYTES: &[u8] = b"application/epub+zip";
+pub const MAX_DEFLATE_LEVEL: i64 = 9;
+
+/// In-memory representation of a single open EPUB file.
+#[derive(Clone, Debug)]
+pub struct EpubBook {
+    pub source_path: PathBuf,
+    pub original_size_bytes: u64,
+    pub opf_path: String,
+    pub opf: OpfDocument,
+    /// All archive entries keyed by normalized archive path (excluding `mimetype`, which is always written first).
+    pub entries: BTreeMap<String, Vec<u8>>,
+    pub dirty: bool,
+}
+
+impl EpubBook {
+    pub fn open(path: &Path) -> Result<Self> {
+        let meta = fs::metadata(path)
+            .with_context(|| format!("Unable to read file metadata: {}", path.display()))?;
+        let file = File::open(path)
+            .with_context(|| format!("Unable to open EPUB file: {}", path.display()))?;
+        let mut archive = ZipArchive::new(file)
+            .with_context(|| format!("Not a valid ZIP/EPUB archive: {}", path.display()))?;
+
+        let mut entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        for idx in 0..archive.len() {
+            let mut entry = archive.by_index(idx)?;
+            if entry.is_dir() {
+                continue;
+            }
+            let name = entry.name().to_string();
+            if !is_safe_zip_path(&name) {
+                bail!("Rejected unsafe ZIP entry path: {name}");
+            }
+            if name == "mimetype" {
+                continue;
+            }
+            let mut buf = Vec::with_capacity(entry.size() as usize);
+            entry.read_to_end(&mut buf)?;
+            entries.insert(name, buf);
+        }
+
+        let container_xml = entries
+            .get("META-INF/container.xml")
+            .ok_or_else(|| anyhow::anyhow!("EPUB is missing META-INF/container.xml"))?;
+        let opf_path = parse_container_rootfile(container_xml)?;
+        if !is_safe_zip_path(&opf_path) {
+            bail!("Unsafe OPF rootfile path in container.xml: {opf_path}");
+        }
+        let opf_bytes = entries
+            .get(&opf_path)
+            .ok_or_else(|| anyhow::anyhow!("OPF rootfile '{opf_path}' not found in archive"))?;
+        let opf = parse_opf_document(opf_bytes)?;
+
+        Ok(Self {
+            source_path: path.to_path_buf(),
+            original_size_bytes: meta.len(),
+            opf_path,
+            opf,
+            entries,
+            dirty: false,
+        })
+    }
+
+    /// Returns all image files inside the EPUB (manifest images plus any orphan image files).
+    pub fn list_images(&self) -> Vec<ImageAsset> {
+        build_image_inventory(&self.opf_path, &self.opf, &self.entries)
+    }
+
+    /// Sets the active cover image using Sigil-compatible EPUB 2 & 3 semantics.
+    pub fn set_cover(&mut self, manifest_id: &str, write_epub2_fallback: bool) -> Result<()> {
+        if !self.opf.manifest.iter().any(|item| item.id == manifest_id && item.is_image()) {
+            bail!("Manifest image item '{manifest_id}' not found");
+        }
+        self.opf.set_cover_id(manifest_id, write_epub2_fallback);
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Imports a new image file from disk into the EPUB and registers it in the OPF manifest.
+    pub fn add_image_from_path(&mut self, image_path: &Path, make_cover: bool, write_epub2_fallback: bool) -> Result<String> {
+        let media_type = mime_for_image_path(image_path)
+            .ok_or_else(|| anyhow::anyhow!("Unsupported image extension: {}", image_path.display()))?;
+        let bytes = fs::read(image_path)
+            .with_context(|| format!("Unable to read image: {}", image_path.display()))?;
+        let file_name = image_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("image.png");
+        self.add_image_bytes(file_name, media_type, bytes, make_cover, write_epub2_fallback)
+    }
+
+    /// Adds raw image bytes into the EPUB archive and OPF manifest.
+    pub fn add_image_bytes(
+        &mut self,
+        file_name: &str,
+        media_type: &str,
+        bytes: Vec<u8>,
+        make_cover: bool,
+        write_epub2_fallback: bool,
+    ) -> Result<String> {
+        let (href, archive_path) =
+            next_unique_image_location(&self.opf_path, &self.opf, &self.entries, file_name);
+        let id = next_unique_manifest_id(&self.opf, file_name);
+
+        self.entries.insert(archive_path, bytes);
+        self.opf.manifest.push(ManifestItem {
+            id: id.clone(),
+            href,
+            media_type: media_type.to_string(),
+            properties: None,
+        });
+
+        if make_cover {
+            self.opf.set_cover_id(&id, write_epub2_fallback);
+        }
+        self.dirty = true;
+        Ok(id)
+    }
+
+    /// Removes any image file (manifest-tracked or orphan) from the EPUB and cleans cover references.
+    pub fn remove_image(&mut self, archive_path: &str) -> Result<()> {
+        let removed_id = self
+            .opf
+            .manifest
+            .iter()
+            .find(|item| resolve_opf_href(&self.opf_path, &item.href) == archive_path)
+            .map(|item| item.id.clone());
+
+        self.entries.remove(archive_path);
+        if let Some(id) = removed_id {
+            self.opf.manifest.retain(|item| item.id != id);
+            self.opf.clear_cover_if_matches(&id);
+        }
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Refreshes the serialized OPF bytes preview without mutating disk.
+    pub fn serialized_opf_xml(&self) -> Result<String> {
+        let bytes = serialize_opf_document(&self.opf)?;
+        Ok(String::from_utf8(bytes)?)
+    }
+
+    /// Saves atomically to the original source file using maximum DEFLATE level 9 compression.
+    pub fn save_in_place(&mut self, prefs: &Prefs) -> Result<SaveReport> {
+        let target = self.source_path.clone();
+        self.save_to(&target, prefs)
+    }
+
+    /// Saves atomically to a chosen destination path using maximum DEFLATE level 9 compression.
+    pub fn save_to(&mut self, target_path: &Path, prefs: &Prefs) -> Result<SaveReport> {
+        if prefs.auto_update_modified {
+            self.opf.touch_modified_now();
+        }
+        let opf_bytes = serialize_opf_document(&self.opf)?;
+        self.entries.insert(self.opf_path.clone(), opf_bytes);
+
+        let parent_dir = target_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent_dir)?;
+
+        let mut tmp = NamedTempFile::new_in(parent_dir)
+            .with_context(|| format!("Unable to create temp file in {}", parent_dir.display()))?;
+        let entry_count = write_max_compressed_epub(tmp.as_file_mut(), &self.entries)?;
+        tmp.as_file_mut().flush()?;
+
+        let saved_bytes = tmp.as_file().metadata()?.len();
+        let original_bytes = self.original_size_bytes;
+        tmp.persist(target_path)
+            .map_err(|e| anyhow::anyhow!("Atomic save failed: {}", e.error))?;
+
+        self.source_path = target_path.to_path_buf();
+        self.original_size_bytes = saved_bytes;
+        self.dirty = false;
+
+        Ok(SaveReport {
+            path: target_path.to_path_buf(),
+            original_bytes,
+            saved_bytes,
+            compression_level: MAX_DEFLATE_LEVEL as u8,
+            entry_count,
+        })
+    }
+
+    pub fn add_meta_entry(&mut self, entry: MetaEntry) {
+        self.opf.metadata.push(entry);
+        self.dirty = true;
+    }
+}
+
+/// Writes an OCF-compliant EPUB ZIP archive:
+/// 1. `mimetype` MUST be first, uncompressed (`Stored`), with no extra fields.
+/// 2. Every remaining file is compressed with DEFLATE level 9 (maximum compression).
+pub fn write_max_compressed_epub<W: Write + std::io::Seek>(
+    writer: W,
+    entries: &BTreeMap<String, Vec<u8>>,
+) -> Result<usize> {
+    let mut zip = ZipWriter::new(writer);
+
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    zip.start_file("mimetype", stored)?;
+    zip.write_all(MIMETYPE_BYTES)?;
+
+    let deflated = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .compression_level(Some(MAX_DEFLATE_LEVEL));
+
+    let mut count = 1usize;
+    for (path, data) in entries {
+        if path == "mimetype" {
+            continue;
+        }
+        if !is_safe_zip_path(path) {
+            bail!("Refusing to write unsafe archive path: {path}");
+        }
+        zip.start_file(path, deflated)?;
+        zip.write_all(data)?;
+        count += 1;
+    }
+
+    zip.finish()?;
+    Ok(count)
+}
+
+pub fn parse_container_rootfile(xml_bytes: &[u8]) -> Result<String> {
+    let mut reader = Reader::from_reader(xml_bytes);
+    reader.config_mut().trim_text(true);
+    let mut buf = Vec::new();
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) => {
+                if e.local_name().as_ref() == b"rootfile" {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == b"full-path" {
+                            let val = attr.unescape_value()?.into_owned();
+                            if !val.trim().is_empty() {
+                                return Ok(val.trim().to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(err) => bail!("Malformed META-INF/container.xml: {err}"),
+            _ => {}
+        }
+        buf.clear();
+    }
+    bail!("No <rootfile full-path=\"...\"> found in META-INF/container.xml")
+}

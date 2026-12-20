@@ -1,0 +1,433 @@
+use crate::i18n::Language;
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub const APP_NAME: &str = "Nufolio - EPUB Metadata & Cover Editor";
+pub const APP_SHORT_NAME: &str = "Nufolio";
+pub const AUTHOR_NAME: &str = "RustedNewfie";
+pub const AUTHOR_WEBSITE: &str = "https://RustedNewfie.github.io";
+pub const AUTHOR_EMAIL: &str = "RustedNewfie@iCloud.com";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum AppTheme {
+    #[default]
+    Light,
+    Dark,
+}
+
+impl AppTheme {
+    pub const ALL: [Self; 2] = [Self::Light, Self::Dark];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    pub fn from_key(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "light" | "paper" | "white" => Some(Self::Light),
+            "dark" | "inverted" | "black" => Some(Self::Dark),
+            _ => None,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Light => "Paper (Light)",
+            Self::Dark => "Inverted (Dark)",
+        }
+    }
+
+    pub const fn is_dark(self) -> bool {
+        matches!(self, Self::Dark)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum EpubVersion {
+    V2,
+    #[default]
+    V3,
+}
+
+impl EpubVersion {
+    pub fn from_opf_version(raw: &str) -> Self {
+        if raw.trim().starts_with('2') {
+            Self::V2
+        } else {
+            Self::V3
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::V2 => "2.0",
+            Self::V3 => "3.0",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::V2 => "EPUB 2.0",
+            Self::V3 => "EPUB 3.0",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MetaKind {
+    DublinCore,
+    Meta,
+}
+
+/// Ordered metadata entry mirroring Sigil's EPUB 2 & 3 Metadata Editor table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MetaEntry {
+    pub uid: u64,
+    pub kind: MetaKind,
+    /// Element tag: e.g. `dc:title`, `dc:creator`, `dc:identifier`, or `meta`.
+    pub name: String,
+    /// Element text content (used for `<dc:*>` and EPUB 3 `<meta property="...">text</meta>`).
+    pub value: String,
+    /// XML attributes preserving order (`id`, `xml:lang`, `opf:role`, `opf:file-as`, `property`, `refines`, `name`, `content`, `scheme`).
+    pub attrs: BTreeMap<String, String>,
+}
+
+impl MetaEntry {
+    pub fn new_dc(uid: u64, tag: &str, value: &str) -> Self {
+        Self {
+            uid,
+            kind: MetaKind::DublinCore,
+            name: tag.to_string(),
+            value: value.to_string(),
+            attrs: BTreeMap::new(),
+        }
+    }
+
+    pub fn new_meta_epub2(uid: u64, meta_name: &str, content: &str) -> Self {
+        let mut attrs = BTreeMap::new();
+        attrs.insert("name".into(), meta_name.into());
+        attrs.insert("content".into(), content.into());
+        Self {
+            uid,
+            kind: MetaKind::Meta,
+            name: "meta".into(),
+            value: String::new(),
+            attrs,
+        }
+    }
+
+    pub fn new_meta_epub3(uid: u64, property: &str, value: &str, refines: Option<&str>) -> Self {
+        let mut attrs = BTreeMap::new();
+        attrs.insert("property".into(), property.into());
+        if let Some(r) = refines {
+            let normalized = if r.starts_with('#') {
+                r.to_string()
+            } else {
+                format!("#{r}")
+            };
+            attrs.insert("refines".into(), normalized);
+        }
+        Self {
+            uid,
+            kind: MetaKind::Meta,
+            name: "meta".into(),
+            value: value.to_string(),
+            attrs,
+        }
+    }
+
+    pub fn id(&self) -> Option<&str> {
+        self.attrs.get("id").map(|s| s.as_str()).filter(|s| !s.is_empty())
+    }
+
+    pub fn property(&self) -> Option<&str> {
+        self.attrs.get("property").map(|s| s.as_str())
+    }
+
+    pub fn refines(&self) -> Option<&str> {
+        self.attrs.get("refines").map(|s| s.as_str())
+    }
+
+    pub fn meta_name(&self) -> Option<&str> {
+        self.attrs.get("name").map(|s| s.as_str())
+    }
+
+    pub fn meta_content(&self) -> Option<&str> {
+        self.attrs.get("content").map(|s| s.as_str())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestItem {
+    pub id: String,
+    pub href: String,
+    pub media_type: String,
+    pub properties: Option<String>,
+}
+
+impl ManifestItem {
+    pub fn is_image(&self) -> bool {
+        self.media_type.to_ascii_lowercase().starts_with("image/")
+    }
+
+    pub fn has_property(&self, prop: &str) -> bool {
+        self.properties
+            .as_deref()
+            .map(|p| p.split_whitespace().any(|tok| tok == prop))
+            .unwrap_or(false)
+    }
+
+    pub fn set_property(&mut self, prop: &str, enabled: bool) {
+        let mut tokens: Vec<String> = self
+            .properties
+            .as_deref()
+            .unwrap_or("")
+            .split_whitespace()
+            .filter(|tok| *tok != prop)
+            .map(str::to_string)
+            .collect();
+        if enabled {
+            tokens.push(prop.to_string());
+        }
+        self.properties = if tokens.is_empty() {
+            None
+        } else {
+            Some(tokens.join(" "))
+        };
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ImageAsset {
+    pub id: String,
+    pub href: String,
+    pub archive_path: String,
+    pub media_type: String,
+    pub size_bytes: usize,
+    pub dimensions: Option<(u32, u32)>,
+    pub is_cover: bool,
+    pub is_orphan: bool,
+    pub xhtml_refs: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct SaveReport {
+    pub path: PathBuf,
+    pub original_bytes: u64,
+    pub saved_bytes: u64,
+    pub compression_level: u8,
+    pub entry_count: usize,
+}
+
+impl SaveReport {
+    pub fn delta_bytes(&self) -> i64 {
+        self.saved_bytes as i64 - self.original_bytes as i64
+    }
+
+    pub fn savings_pct(&self) -> f64 {
+        if self.original_bytes == 0 {
+            0.0
+        } else {
+            ((self.original_bytes as f64 - self.saved_bytes as f64) / self.original_bytes as f64)
+                * 100.0
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prefs {
+    pub theme: AppTheme,
+    pub language: Option<Language>,
+    pub auto_update_modified: bool,
+    pub write_epub2_cover_meta: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            theme: AppTheme::Light,
+            language: None,
+            auto_update_modified: true,
+            write_epub2_cover_meta: true,
+        }
+    }
+}
+
+pub fn prefs_path() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME")?;
+        Some(
+            PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("Nufolio")
+                .join("settings.cfg"),
+        )
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let appdata = std::env::var_os("APPDATA")?;
+        Some(PathBuf::from(appdata).join("Nufolio").join("settings.cfg"))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+        Some(base.join("nufolio").join("settings.cfg"))
+    }
+}
+
+pub fn parse_prefs(content: &str) -> Prefs {
+    let mut prefs = Prefs::default();
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((key, val)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_lowercase();
+        let val = val.trim();
+        match key.as_str() {
+            "theme" => {
+                if let Some(theme) = AppTheme::from_key(val) {
+                    prefs.theme = theme;
+                }
+            }
+            "language" | "lang" => {
+                if let Some(lang) = Language::from_locale(val) {
+                    prefs.language = Some(lang);
+                }
+            }
+            "auto_update_modified" => {
+                prefs.auto_update_modified = matches!(val.to_ascii_lowercase().as_str(), "true" | "1" | "yes");
+            }
+            "write_epub2_cover_meta" => {
+                prefs.write_epub2_cover_meta = matches!(val.to_ascii_lowercase().as_str(), "true" | "1" | "yes");
+            }
+            _ => {}
+        }
+    }
+    prefs
+}
+
+pub fn serialize_prefs(prefs: &Prefs) -> String {
+    let lang_line = prefs
+        .language
+        .map(|l| format!("language={}\n", l.code()))
+        .unwrap_or_default();
+    format!(
+        "theme={}\n{lang_line}auto_update_modified={}\nwrite_epub2_cover_meta={}\n",
+        prefs.theme.as_str(),
+        prefs.auto_update_modified,
+        prefs.write_epub2_cover_meta,
+    )
+}
+
+pub fn load_saved_prefs() -> Prefs {
+    prefs_path()
+        .and_then(|p| fs::read_to_string(p).ok())
+        .map(|s| parse_prefs(&s))
+        .unwrap_or_default()
+}
+
+pub fn save_prefs(prefs: &Prefs) -> std::io::Result<()> {
+    let Some(path) = prefs_path() else {
+        return Ok(());
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, serialize_prefs(prefs))
+}
+
+/// Guards against POSIX and Windows backslash/drive-letter ZIP path traversal (carried over from Nuflow).
+pub fn is_safe_zip_path(raw: &str) -> bool {
+    if raw.is_empty() || raw.contains('\0') || raw.contains('\\') {
+        return false;
+    }
+    if raw.starts_with('/') {
+        return false;
+    }
+    let bytes = raw.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return false;
+    }
+    !raw.split('/').any(|seg| seg == "..")
+}
+
+/// Resolves a relative href against the directory containing the OPF file inside the archive.
+pub fn resolve_opf_href(opf_path: &str, href: &str) -> String {
+    let opf_dir = match opf_path.rsplit_once('/') {
+        Some((dir, _)) => dir,
+        None => "",
+    };
+    let clean_href = href.split('#').next().unwrap_or(href).replace('\\', "/");
+    let combined = if opf_dir.is_empty() {
+        clean_href
+    } else {
+        format!("{opf_dir}/{clean_href}")
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in combined.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.join("/")
+}
+
+/// Infers image MIME type from a filename extension.
+pub fn mime_for_image_path(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "svg" | "svgz" => Some("image/svg+xml"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
+pub fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    if bytes as f64 >= MB {
+        format!("{:.2} MB", bytes as f64 / MB)
+    } else if bytes as f64 >= KB {
+        format!("{:.1} KB", bytes as f64 / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// Common MARC Relator codes used in Sigil's Metadata Editor.
+pub const MARC_RELATORS: &[(&str, &str)] = &[
+    ("aut", "Author"),
+    ("edt", "Editor"),
+    ("ill", "Illustrator"),
+    ("trl", "Translator"),
+    ("nrt", "Narrator"),
+    ("pht", "Photographer"),
+    ("bkd", "Book designer"),
+    ("cvd", "Cover designer"),
+    ("aui", "Author of introduction"),
+    ("aft", "Author of afterword"),
+    ("ctb", "Contributor"),
+    ("pbl", "Publisher"),
+];

@@ -1,0 +1,130 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: "Create as draft release"
+        type: boolean
+        default: false
+      prerelease:
+        description: "Mark as prerelease"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate Version & Tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate version sync and resolve release tag
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash -n scripts/build-universal.sh scripts/check-version-sync.sh
+          bash scripts/check-version-sync.sh
+          version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
+          tag="v${version}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+  build-macos:
+    name: Build macOS DMGs (3 Targets)
+    needs: validate
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Run pre-release verification gates
+        run: |
+          cargo fmt --check
+          cargo check --all-targets
+          cargo test
+          cargo clippy --all-targets -- -D warnings
+      - name: Build ad-hoc signed macOS DMGs (universal, apple-silicon, intel)
+        run: bash scripts/build-universal.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-dist
+          path: |
+            dist/Nufolio-${{ needs.validate.outputs.version }}-universal.dmg
+            dist/Nufolio-${{ needs.validate.outputs.version }}-apple-silicon.dmg
+            dist/Nufolio-${{ needs.validate.outputs.version }}-intel.dmg
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows x64 Setup & Portable
+    needs: validate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Run pre-release verification gates
+        run: |
+          cargo check --all-targets
+          cargo test
+          cargo clippy --all-targets -- -D warnings
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $iscc = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and -not (Test-Path "${env:ProgramFiles}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+      - name: Build Windows x64 installer (.exe) and portable (.zip)
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-dist
+          path: |
+            dist/Nufolio-${{ needs.validate.outputs.version }}-windows-x64-setup.exe
+            dist/Nufolio-${{ needs.validate.outputs.version }}-windows-x64-portable.zip
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [validate, build-macos, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-dist
+          path: release-assets
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-dist
+          path: release-assets
+      - name: Generate SHA-256 checksums
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          gh release create "$TAG" --title "Nufolio ${TAG}" --notes-file CHANGELOG.md release-assets/*

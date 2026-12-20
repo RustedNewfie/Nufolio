@@ -1,0 +1,35 @@
+use nufolio_epub_editor::i18n::{detect_language_from_candidates, parse_macos_apple_languages, Language};
+
+#[test]
+fn exposes_all_44_nuflow_languages_with_unique_codes() {
+    assert_eq!(Language::ALL.len(), 44);
+    let mut seen = std::collections::BTreeSet::new();
+    for lang in Language::ALL {
+        assert!(seen.insert(lang.code()), "duplicate code: {}", lang.code());
+        assert!(!lang.native_name().is_empty());
+        assert!(!lang.tr().settings_title.is_empty());
+        assert!(!lang.theme_light_label().is_empty());
+        assert!(!lang.theme_dark_label().is_empty());
+    }
+}
+
+#[test]
+fn parses_locale_tags_and_aliases() {
+    assert_eq!(Language::from_locale("pl_PL.UTF-8"), Some(Language::Pl));
+    assert_eq!(Language::from_locale("cz"), Some(Language::Cs));
+    assert_eq!(Language::from_locale("no-NO"), Some(Language::Nb));
+    assert_eq!(Language::from_locale("tl-PH"), Some(Language::Fil));
+    assert_eq!(Language::from_locale("uk_UA"), Some(Language::Uk));
+    assert_eq!(Language::from_locale("ka-GE"), Some(Language::Ka));
+    assert_eq!(Language::from_locale("xx_ZZ"), None);
+}
+
+#[test]
+fn parses_macos_apple_languages_plist_output() {
+    let raw = "(\n    \"de-DE\",\n    \"en-US\"\n)";
+    assert_eq!(parse_macos_apple_languages(raw), Some(Language::De));
+    assert_eq!(
+        detect_language_from_candidates(&["zz-ZZ", "fr-CA", "en-US"]),
+        Some(Language::Fr)
+    );
+}

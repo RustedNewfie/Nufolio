@@ -1,0 +1,42 @@
+[package]
+name = "nufolio-epub-editor"
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.92"
+description = "Sigil-compatible EPUB 2 and EPUB 3 metadata and cover editor with E-Ink theme and maximum DEFLATE level 9 ZIP compression"
+authors = ["RustedNewfie <RustedNewfie@iCloud.com>"]
+license = "MIT"
+homepage = "https://RustedNewfie.github.io"
+repository = "https://github.com/RustedNewfie/Nufolio"
+
+[lib]
+name = "nufolio_epub_editor"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nufolio-epub-editor"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts", "wayland", "web_screen_reader", "x11"] }
+rfd = "0.18"
+zip = { version = "9.9", features = ["deflate"] }
+image = "0.25"
+quick-xml = "0.41"
+anyhow = "1"
+tempfile = "3"
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = "0.22"
+
+[package.metadata.bundle]
+name = "Nufolio"
+identifier = "io.github.rustednewfie.nufolio-epub-editor"
+short_description = "Sigil-compatible EPUB 2 & 3 metadata and cover editor"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

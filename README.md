@@ -1,11 +1,65 @@
-<div align="center">
+# Nufolio - EPUB Metadata & Cover Editor
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A native **macOS & Windows 11/10** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button or drag-and-drop), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **maximum DEFLATE level 9 ZIP compression**.
 
-  <h1>Built with AI Studio</h2>
+> **v0.0.1:** Initial release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog book-cover icon, standalone Rust integration tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Features
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+- **E-Ink Reader GUI & Dual Themes (from Nuflow):**
+  - **Paper (Light)** *(default)*: `#FFFFFF` canvas, `#000000` ink, zero corner rounding, 1px hairline borders, inverted solid CTAs.
+  - **Inverted (Dark)**: `#000000` canvas, `#FFFFFF` ink, zero corner rounding, 1px hairline borders, inverted solid CTAs.
+  - Persisted in `settings.cfg` alongside Sigil save preferences.
+- **Sigil-Style EPUB 2 & 3 Metadata Editor:**
+  - Adaptive handling of Dublin Core elements (`dc:title`, `dc:creator`, `dc:contributor`, `dc:language`, `dc:identifier`, `dc:publisher`, `dc:date`, `dc:subject`, `dc:description`, `dc:rights`), EPUB 3 refinements (`refines`, `property`, `scheme`), mandatory `dcterms:modified` UTC timestamps, EPUB 3 collections/series, EPUB 2 `calibre:series` / `opf:*` attributes, raw ordered **All Tags** table, and live **OPF XML** preview.
+- **Cover Preview & Image Manager:**
+  - Prominent cover preview in the main window.
+  - Choose the active cover from any image inside the EPUB (manifest-tracked or orphan).
+  - Add new PNG, JPEG, WebP, GIF, or SVG images with automatic collision-free manifest IDs and paths.
+  - Remove any image from the EPUB with XHTML reference counting and automatic cover pointer cleanup.
+  - Writes EPUB 3 `properties="cover-image"` and optional EPUB 2 `<meta name="cover">` fallback for Sigil parity.
+- **Maximum Spec-Compliant ZIP Compression:**
+  - `mimetype` is always written **first and uncompressed (`Stored`)** (`application/epub+zip`).
+  - All other archive entries are compressed at **DEFLATE level 9**.
+  - Atomic save via sibling temp file protects the original `.epub` from partial writes.
+- **44-Language UI & Flag Picker (from Nuflow):**
+  - Supports all 44 Nuflow languages with automatic OS/browser locale detection, native-script dropdown with painted vector flags, live macOS menu refresh, and `settings.cfg` persistence.
+- **Custom Newfoundland Dog Icon & Native Integration:**
+  - 512×512 monochrome line-art icon (`assets/icon.png`), macOS `.icns`, and 7-resolution Windows `assets/icon.ico` embedded via `build.rs`.
+  - Native macOS menu bar via `muda` (`About`, `Settings…`, `Open`, `Save`, `Save As`, `Hide`, `Quit`).
+  - Nuflow-style About dialog with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, `Lucide Icons (ISC)`, and `Made with ♥ by RustedNewfie`.
 
-</div>
+## Build & Release Targets
+
+```bash
+# Run standalone tests
+cargo test
+
+# Build 3 ad-hoc signed macOS DMGs (universal, apple-silicon, intel)
+bash scripts/build-universal.sh
+
+# Build Windows x64 portable .zip and Inno Setup .exe installer
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+
+# Verify version sync across Cargo.toml, installer, and docs
+bash scripts/check-version-sync.sh
+```
+
+Release artifacts:
+- `dist/Nufolio-0.0.1-universal.dmg` (macOS `arm64` + `x86_64`)
+- `dist/Nufolio-0.0.1-apple-silicon.dmg` (macOS `arm64`)
+- `dist/Nufolio-0.0.1-intel.dmg` (macOS `x86_64`)
+- `dist/Nufolio-0.0.1-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
+- `dist/Nufolio-0.0.1-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
+
+## Documentation
+
+- [USER_GUIDE.md](USER_GUIDE.md) — End-user guide for editing metadata, covers, images, and themes.
+- [CHANGELOG.md](CHANGELOG.md) — Version history and release notes.
+- [SKILL.md](SKILL.md) — Architecture, conventions, and contributor/agent reference.
+
+## License
+
+MIT License — © RustedNewfie (`RustedNewfie@iCloud.com`).  
+Icons: [Lucide Icons](https://lucide.dev) (ISC License).  
+Typography: Bitter Pro & DejaVu Sans (see `assets/FONT-LICENSE.txt`).

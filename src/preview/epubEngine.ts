@@ -1,0 +1,845 @@
+import JSZip from 'jszip';
+import { type LangCode, detectSystemLanguage, languageFromLocale } from './i18n';
+
+export type AppTheme = 'light' | 'dark';
+export type EpubVersion = '2.0' | '3.0';
+export type MetaKind = 'dc' | 'meta';
+
+export interface MetaEntry {
+  uid: number;
+  kind: MetaKind;
+  name: string;
+  value: string;
+  attrs: Record<string, string>;
+}
+
+export interface ManifestItem {
+  id: string;
+  href: string;
+  mediaType: string;
+  properties?: string;
+}
+
+export interface OpfDocument {
+  version: EpubVersion;
+  packageAttrs: Record<string, string>;
+  metadataAttrs: Record<string, string>;
+  metadata: MetaEntry[];
+  manifest: ManifestItem[];
+  spineRaw: string;
+  guideRaw: string | null;
+  nextUid: number;
+}
+
+export interface ImageAsset {
+  id: string;
+  href: string;
+  archivePath: string;
+  mediaType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  isCover: boolean;
+  isOrphan: boolean;
+  xhtmlRefs: number;
+  objectUrl: string;
+}
+
+export interface EpubBook {
+  fileName: string;
+  originalSizeBytes: number;
+  opfPath: string;
+  opf: OpfDocument;
+  entries: Map<string, Uint8Array>;
+  dirty: boolean;
+}
+
+export interface Prefs {
+  theme: AppTheme;
+  language: LangCode;
+  autoUpdateModified: boolean;
+  writeEpub2CoverMeta: boolean;
+}
+
+export interface SaveResult {
+  blob: Blob;
+  fileName: string;
+  originalBytes: number;
+  savedBytes: number;
+  savingsPct: number;
+  entryCount: number;
+}
+
+export const MARC_RELATORS: ReadonlyArray<[string, string]> = [
+  ['aut', 'Author'],
+  ['edt', 'Editor'],
+  ['ill', 'Illustrator'],
+  ['trl', 'Translator'],
+  ['nrt', 'Narrator'],
+  ['pht', 'Photographer'],
+  ['bkd', 'Book designer'],
+  ['cvd', 'Cover designer'],
+  ['aui', 'Author of introduction'],
+  ['aft', 'Author of afterword'],
+  ['ctb', 'Contributor'],
+  ['pbl', 'Publisher'],
+];
+
+export const DEFAULT_PREFS: Prefs = {
+  theme: 'light',
+  language: 'en',
+  autoUpdateModified: true,
+  writeEpub2CoverMeta: true,
+};
+
+const PREFS_STORAGE_KEY = 'nufolio_prefs_v1';
+
+export function loadPrefs(): Prefs {
+  try {
+    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_PREFS, language: detectSystemLanguage() };
+    const parsed = JSON.parse(raw) as Partial<Prefs>;
+    const lang = languageFromLocale(parsed.language) ?? detectSystemLanguage();
+    return {
+      theme: parsed.theme === 'dark' ? 'dark' : 'light',
+      language: lang,
+      autoUpdateModified:
+        typeof parsed.autoUpdateModified === 'boolean'
+          ? parsed.autoUpdateModified
+          : true,
+      writeEpub2CoverMeta:
+        typeof parsed.writeEpub2CoverMeta === 'boolean'
+          ? parsed.writeEpub2CoverMeta
+          : true,
+    };
+  } catch {
+    return { ...DEFAULT_PREFS, language: detectSystemLanguage() };
+  }
+}
+
+export function savePrefs(prefs: Prefs): void {
+  try {
+    window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors in private preview iframes
+  }
+}
+
+export function isSafeZipPath(raw: string): boolean {
+  if (!raw || raw.includes('\0') || raw.includes('\\') || raw.startsWith('/')) {
+    return false;
+  }
+  if (/^[a-zA-Z]:/.test(raw)) return false;
+  return !raw.split('/').some((seg) => seg === '..');
+}
+
+export function resolveOpfHref(opfPath: string, href: string): string {
+  const dir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
+  const clean = href.split('#')[0].replace(/\\/g, '/');
+  const combined = dir ? `${dir}/${clean}` : clean;
+  const out: string[] = [];
+  for (const seg of combined.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') out.pop();
+    else out.push(seg);
+  }
+  return out.join('/');
+}
+
+export function mimeForImageName(name: string): string | null {
+  const ext = name.split('.').pop()?.toLowerCase() ?? '';
+  switch (ext) {
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'png':
+      return 'image/png';
+    case 'webp':
+      return 'image/webp';
+    case 'gif':
+      return 'image/gif';
+    case 'svg':
+    case 'svgz':
+      return 'image/svg+xml';
+    case 'avif':
+      return 'image/avif';
+    default:
+      return null;
+  }
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function hasProperty(item: ManifestItem, prop: string): boolean {
+  return (item.properties ?? '').split(/\s+/).filter(Boolean).includes(prop);
+}
+
+function setProperty(item: ManifestItem, prop: string, enabled: boolean): ManifestItem {
+  const tokens = (item.properties ?? '')
+    .split(/\s+/)
+    .filter((t) => t && t !== prop);
+  if (enabled) tokens.push(prop);
+  return {
+    ...item,
+    properties: tokens.length > 0 ? tokens.join(' ') : undefined,
+  };
+}
+
+export function getActiveCoverId(opf: OpfDocument): string | null {
+  const epub3 = opf.manifest.find((i) => hasProperty(i, 'cover-image'));
+  if (epub3) return epub3.id;
+  const epub2 = opf.metadata.find(
+    (m) => m.kind === 'meta' && m.attrs.name === 'cover' && m.attrs.content,
+  );
+  return epub2?.attrs.content ?? null;
+}
+
+export function applyCoverId(
+  opf: OpfDocument,
+  coverId: string,
+  writeEpub2Fallback: boolean,
+): OpfDocument {
+  let nextUid = opf.nextUid;
+  const manifest = opf.manifest.map((item) =>
+    setProperty(item, 'cover-image', opf.version === '3.0' && item.id === coverId),
+  );
+  const metadata = opf.metadata.filter(
+    (m) => !(m.kind === 'meta' && m.attrs.name === 'cover'),
+  );
+  if (opf.version === '2.0' || writeEpub2Fallback) {
+    metadata.push({
+      uid: nextUid++,
+      kind: 'meta',
+      name: 'meta',
+      value: '',
+      attrs: { name: 'cover', content: coverId },
+    });
+  }
+  return { ...opf, manifest, metadata, nextUid };
+}
+
+export function clearCoverIfMatches(opf: OpfDocument, id: string): OpfDocument {
+  const manifest = opf.manifest.map((item) =>
+    item.id === id ? setProperty(item, 'cover-image', false) : item,
+  );
+  const metadata = opf.metadata.filter(
+    (m) =>
+      !(m.kind === 'meta' && m.attrs.name === 'cover' && m.attrs.content === id),
+  );
+  return { ...opf, manifest, metadata };
+}
+
+export function getFirstDc(opf: OpfDocument, tag: string): string {
+  return opf.metadata.find((m) => m.kind === 'dc' && m.name === tag)?.value ?? '';
+}
+
+export function setFirstDc(opf: OpfDocument, tag: string, value: string): OpfDocument {
+  const idx = opf.metadata.findIndex((m) => m.kind === 'dc' && m.name === tag);
+  if (idx >= 0) {
+    const metadata = opf.metadata.map((m, i) => (i === idx ? { ...m, value } : m));
+    return { ...opf, metadata };
+  }
+  return {
+    ...opf,
+    nextUid: opf.nextUid + 1,
+    metadata: [
+      ...opf.metadata,
+      { uid: opf.nextUid, kind: 'dc', name: tag, value, attrs: {} },
+    ],
+  };
+}
+
+export function getMetaProperty(opf: OpfDocument, prop: string): string {
+  return (
+    opf.metadata.find((m) => m.kind === 'meta' && m.attrs.property === prop)
+      ?.value ?? ''
+  );
+}
+
+export function setMetaProperty(
+  opf: OpfDocument,
+  prop: string,
+  value: string,
+  refines?: string,
+): OpfDocument {
+  const idx = opf.metadata.findIndex(
+    (m) =>
+      m.kind === 'meta' &&
+      m.attrs.property === prop &&
+      (refines === undefined || m.attrs.refines === refines),
+  );
+  if (idx >= 0) {
+    if (!value.trim() && refines !== undefined) {
+      return {
+        ...opf,
+        metadata: opf.metadata.filter((_, i) => i !== idx),
+      };
+    }
+    return {
+      ...opf,
+      metadata: opf.metadata.map((m, i) => (i === idx ? { ...m, value } : m)),
+    };
+  }
+  if (!value.trim()) return opf;
+  const attrs: Record<string, string> = { property: prop };
+  if (refines) attrs.refines = refines;
+  return {
+    ...opf,
+    nextUid: opf.nextUid + 1,
+    metadata: [
+      ...opf.metadata,
+      { uid: opf.nextUid, kind: 'meta', name: 'meta', value, attrs },
+    ],
+  };
+}
+
+export function getSeriesInfo(opf: OpfDocument): { name: string; position: string } {
+  if (opf.version === '2.0') {
+    return {
+      name:
+        opf.metadata.find(
+          (m) => m.kind === 'meta' && m.attrs.name === 'calibre:series',
+        )?.attrs.content ?? '',
+      position:
+        opf.metadata.find(
+          (m) => m.kind === 'meta' && m.attrs.name === 'calibre:series_index',
+        )?.attrs.content ?? '',
+    };
+  }
+  const col = opf.metadata.find(
+    (m) => m.kind === 'meta' && m.attrs.property === 'belongs-to-collection',
+  );
+  const pos = col?.attrs.id
+    ? opf.metadata.find(
+        (m) =>
+          m.kind === 'meta' &&
+          m.attrs.property === 'group-position' &&
+          m.attrs.refines === `#${col.attrs.id}`,
+      )?.value ?? ''
+    : '';
+  return { name: col?.value ?? '', position: pos };
+}
+
+export function setSeriesInfo(
+  opf: OpfDocument,
+  name: string,
+  position: string,
+): OpfDocument {
+  let metadata = [...opf.metadata];
+  let nextUid = opf.nextUid;
+
+  if (opf.version === '2.0') {
+    metadata = metadata.filter(
+      (m) =>
+        !(
+          m.kind === 'meta' &&
+          (m.attrs.name === 'calibre:series' ||
+            m.attrs.name === 'calibre:series_index')
+        ),
+    );
+    if (name.trim()) {
+      metadata.push({
+        uid: nextUid++,
+        kind: 'meta',
+        name: 'meta',
+        value: '',
+        attrs: { name: 'calibre:series', content: name.trim() },
+      });
+      if (position.trim()) {
+        metadata.push({
+          uid: nextUid++,
+          kind: 'meta',
+          name: 'meta',
+          value: '',
+          attrs: { name: 'calibre:series_index', content: position.trim() },
+        });
+      }
+    }
+    return { ...opf, metadata, nextUid };
+  }
+
+  const existing = metadata.find(
+    (m) => m.kind === 'meta' && m.attrs.property === 'belongs-to-collection',
+  );
+  const colId = existing?.attrs.id || 'series-1';
+  metadata = metadata.filter(
+    (m) =>
+      !(
+        m.kind === 'meta' &&
+        (m.attrs.property === 'belongs-to-collection' ||
+          ((m.attrs.property === 'collection-type' ||
+            m.attrs.property === 'group-position') &&
+            m.attrs.refines === `#${colId}`))
+      ),
+  );
+  if (name.trim()) {
+    metadata.push({
+      uid: nextUid++,
+      kind: 'meta',
+      name: 'meta',
+      value: name.trim(),
+      attrs: { id: colId, property: 'belongs-to-collection' },
+    });
+    metadata.push({
+      uid: nextUid++,
+      kind: 'meta',
+      name: 'meta',
+      value: 'series',
+      attrs: { refines: `#${colId}`, property: 'collection-type' },
+    });
+    if (position.trim()) {
+      metadata.push({
+        uid: nextUid++,
+        kind: 'meta',
+        name: 'meta',
+        value: position.trim(),
+        attrs: { refines: `#${colId}`, property: 'group-position' },
+      });
+    }
+  }
+  return { ...opf, metadata, nextUid };
+}
+
+export function touchModifiedNow(opf: OpfDocument): OpfDocument {
+  const iso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  if (opf.version === '2.0') return opf;
+  return setMetaProperty(opf, 'dcterms:modified', iso);
+}
+
+export function parseOpfXml(xmlText: string): OpfDocument {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xmlText, 'application/xml');
+  const parseErr = doc.querySelector('parsererror');
+  if (parseErr) {
+    throw new Error(`OPF XML parse error: ${parseErr.textContent?.slice(0, 120) ?? 'Invalid XML'}`);
+  }
+  const pkg = doc.documentElement;
+  const packageAttrs: Record<string, string> = {};
+  for (const attr of Array.from(pkg.attributes)) {
+    packageAttrs[attr.name] = attr.value;
+  }
+  if (!packageAttrs.xmlns) packageAttrs.xmlns = 'http://www.idpf.org/2007/opf';
+  const version: EpubVersion = (packageAttrs.version ?? '3.0').trim().startsWith('2')
+    ? '2.0'
+    : '3.0';
+
+  const metaEl = Array.from(pkg.children).find((el) => el.localName === 'metadata');
+  const metadataAttrs: Record<string, string> = {};
+  const metadata: MetaEntry[] = [];
+  let nextUid = 1;
+  if (metaEl) {
+    for (const attr of Array.from(metaEl.attributes)) {
+      metadataAttrs[attr.name] = attr.value;
+    }
+    for (const child of Array.from(metaEl.children)) {
+      const attrs: Record<string, string> = {};
+      for (const attr of Array.from(child.attributes)) {
+        attrs[attr.name] = attr.value;
+      }
+      metadata.push({
+        uid: nextUid++,
+        kind: child.localName === 'meta' ? 'meta' : 'dc',
+        name: child.tagName,
+        value: (child.textContent ?? '').trim(),
+        attrs,
+      });
+    }
+  }
+  if (!metadataAttrs['xmlns:dc']) {
+    metadataAttrs['xmlns:dc'] = 'http://purl.org/dc/elements/1.1/';
+  }
+
+  const manifestEl = Array.from(pkg.children).find((el) => el.localName === 'manifest');
+  const manifest: ManifestItem[] = [];
+  if (manifestEl) {
+    for (const item of Array.from(manifestEl.children)) {
+      if (item.localName !== 'item') continue;
+      manifest.push({
+        id: item.getAttribute('id') ?? '',
+        href: item.getAttribute('href') ?? '',
+        mediaType: item.getAttribute('media-type') ?? '',
+        properties: item.getAttribute('properties') ?? undefined,
+      });
+    }
+  }
+
+  const serializer = new XMLSerializer();
+  const spineEl = Array.from(pkg.children).find((el) => el.localName === 'spine');
+  const guideEl = Array.from(pkg.children).find((el) => el.localName === 'guide');
+
+  return {
+    version,
+    packageAttrs,
+    metadataAttrs,
+    metadata,
+    manifest,
+    spineRaw: spineEl ? serializer.serializeToString(spineEl) : '<spine/>',
+    guideRaw: guideEl ? serializer.serializeToString(guideEl) : null,
+    nextUid,
+  };
+}
+
+export function serializeOpfXml(opf: OpfDocument): string {
+  const pkgAttrs = Object.entries(opf.packageAttrs)
+    .map(([k, v]) => `${k}="${escapeXml(v)}"`)
+    .join(' ');
+  const metaAttrs = Object.entries(opf.metadataAttrs)
+    .map(([k, v]) => `${k}="${escapeXml(v)}"`)
+    .join(' ');
+
+  const metaLines = opf.metadata.map((entry) => {
+    const attrStr = Object.entries(entry.attrs)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => ` ${k}="${escapeXml(v)}"`)
+      .join('');
+    if (entry.kind === 'meta' && !entry.value) {
+      return `    <${entry.name}${attrStr}/>`;
+    }
+    return `    <${entry.name}${attrStr}>${escapeXml(entry.value)}</${entry.name}>`;
+  });
+
+  const manifestLines = opf.manifest.map((item) => {
+    const props = item.properties ? ` properties="${escapeXml(item.properties)}"` : '';
+    return `    <item id="${escapeXml(item.id)}" href="${escapeXml(item.href)}" media-type="${escapeXml(item.mediaType)}"${props}/>`;
+  });
+
+  const parts = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    `<package ${pkgAttrs}>`,
+    `  <metadata ${metaAttrs}>`,
+    ...metaLines,
+    '  </metadata>',
+    '  <manifest>',
+    ...manifestLines,
+    '  </manifest>',
+    `  ${opf.spineRaw}`,
+  ];
+  if (opf.guideRaw) parts.push(`  ${opf.guideRaw}`);
+  parts.push('</package>');
+  return parts.join('\n');
+}
+
+export async function openEpubFile(file: File): Promise<EpubBook> {
+  const buffer = await file.arrayBuffer();
+  const zip = await JSZip.loadAsync(buffer);
+  const entries = new Map<string, Uint8Array>();
+
+  const names = Object.keys(zip.files);
+  for (const name of names) {
+    const entry = zip.files[name];
+    if (entry.dir) continue;
+    if (!isSafeZipPath(name)) {
+      throw new Error(`Rejected unsafe ZIP entry path: ${name}`);
+    }
+    if (name === 'mimetype') continue;
+    entries.set(name, await entry.async('uint8array'));
+  }
+
+  const containerBytes = entries.get('META-INF/container.xml');
+  if (!containerBytes) {
+    throw new Error('EPUB archive is missing META-INF/container.xml');
+  }
+  const containerXml = new TextDecoder().decode(containerBytes);
+  const containerDoc = new DOMParser().parseFromString(containerXml, 'application/xml');
+  const rootfile = containerDoc.querySelector('rootfile');
+  const opfPath = rootfile?.getAttribute('full-path')?.trim();
+  if (!opfPath || !isSafeZipPath(opfPath)) {
+    throw new Error('Invalid or missing OPF rootfile path in container.xml');
+  }
+  const opfBytes = entries.get(opfPath);
+  if (!opfBytes) {
+    throw new Error(`OPF rootfile "${opfPath}" not found in archive`);
+  }
+  const opf = parseOpfXml(new TextDecoder().decode(opfBytes));
+
+  return {
+    fileName: file.name,
+    originalSizeBytes: file.size,
+    opfPath,
+    opf,
+    entries,
+    dirty: false,
+  };
+}
+
+export function nextUniqueImageLocation(
+  opfPath: string,
+  opf: OpfDocument,
+  entries: Map<string, Uint8Array>,
+  rawName: string,
+): { href: string; archivePath: string } {
+  const sanitized = rawName.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const dot = sanitized.lastIndexOf('.');
+  const stem = dot > 0 ? sanitized.slice(0, dot) : sanitized;
+  const ext = dot > 0 ? sanitized.slice(dot + 1).toLowerCase() : 'png';
+  const existingImg = opf.manifest.find((i) => i.mediaType.startsWith('image/'));
+  const dir = existingImg?.href.includes('/')
+    ? existingImg.href.slice(0, existingImg.href.lastIndexOf('/'))
+    : 'images';
+
+  let attempt = 0;
+  while (true) {
+    const fname = attempt === 0 ? `${stem}.${ext}` : `${stem}-${attempt}.${ext}`;
+    const href = dir ? `${dir}/${fname}` : fname;
+    const archivePath = resolveOpfHref(opfPath, href);
+    if (!entries.has(archivePath)) return { href, archivePath };
+    attempt++;
+  }
+}
+
+export function nextUniqueManifestId(opf: OpfDocument, rawName: string): string {
+  const base = rawName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const prefix = /^[a-zA-Z]/.test(base) ? base : `img_${base}`;
+  let attempt = 0;
+  while (true) {
+    const candidate = attempt === 0 ? prefix : `${prefix}_${attempt}`;
+    if (!opf.manifest.some((i) => i.id === candidate)) return candidate;
+    attempt++;
+  }
+}
+
+export async function measureImageSize(
+  bytes: Uint8Array,
+  mediaType: string,
+): Promise<{ width?: number; height?: number; objectUrl: string }> {
+  const safeBytes = new Uint8Array(bytes.byteLength);
+  safeBytes.set(bytes);
+  const blob = new Blob([safeBytes.buffer], { type: mediaType });
+  const objectUrl = URL.createObjectURL(blob);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      resolve({ width: img.naturalWidth, height: img.naturalHeight, objectUrl });
+    };
+    img.onerror = () => resolve({ objectUrl });
+    img.src = objectUrl;
+  });
+}
+
+export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]> {
+  const coverId = getActiveCoverId(book.opf);
+  const decoder = new TextDecoder();
+  const xhtmlDocs: string[] = [];
+  for (const [p, bytes] of book.entries) {
+    if (p.endsWith('.xhtml') || p.endsWith('.html') || p.endsWith('.htm')) {
+      xhtmlDocs.push(decoder.decode(bytes));
+    }
+  }
+
+  const seen = new Set<string>();
+  const assets: ImageAsset[] = [];
+
+  for (const item of book.opf.manifest) {
+    if (!item.mediaType.toLowerCase().startsWith('image/')) continue;
+    const archivePath = resolveOpfHref(book.opfPath, item.href);
+    seen.add(archivePath);
+    const bytes = book.entries.get(archivePath) ?? new Uint8Array();
+    const { width, height, objectUrl } = await measureImageSize(bytes, item.mediaType);
+    const baseName = archivePath.split('/').pop() ?? archivePath;
+    const xhtmlRefs = xhtmlDocs.filter(
+      (d) => d.includes(baseName) || d.includes(item.href),
+    ).length;
+
+    assets.push({
+      id: item.id,
+      href: item.href,
+      archivePath,
+      mediaType: item.mediaType,
+      sizeBytes: bytes.length,
+      width,
+      height,
+      isCover: coverId === item.id,
+      isOrphan: false,
+      xhtmlRefs,
+      objectUrl,
+    });
+  }
+
+  for (const [path, bytes] of book.entries) {
+    if (seen.has(path)) continue;
+    const mime = mimeForImageName(path);
+    if (!mime) continue;
+    const { width, height, objectUrl } = await measureImageSize(bytes, mime);
+    assets.push({
+      id: '(orphan)',
+      href: path,
+      archivePath: path,
+      mediaType: mime,
+      sizeBytes: bytes.length,
+      width,
+      height,
+      isCover: false,
+      isOrphan: true,
+      xhtmlRefs: 0,
+      objectUrl,
+    });
+  }
+
+  assets.sort((a, b) => Number(b.isCover) - Number(a.isCover) || a.archivePath.localeCompare(b.archivePath));
+  return assets;
+}
+
+/**
+ * Exports an OCF-compliant EPUB with `mimetype` stored first and all other files
+ * compressed with DEFLATE level 9 (maximum compression).
+ */
+export async function exportMaxCompressedEpub(
+  book: EpubBook,
+  targetFileName: string,
+  prefs: Prefs,
+): Promise<SaveResult> {
+  const opf = prefs.autoUpdateModified ? touchModifiedNow(book.opf) : book.opf;
+  const opfXml = serializeOpfXml(opf);
+  const encoder = new TextEncoder();
+
+  const entries = new Map(book.entries);
+  entries.set(book.opfPath, encoder.encode(opfXml));
+
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
+
+  let entryCount = 1;
+  for (const [path, bytes] of entries) {
+    if (path === 'mimetype') continue;
+    zip.file(path, bytes, {
+      compression: 'DEFLATE',
+      compressionOptions: { level: 9 },
+    });
+    entryCount++;
+  }
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    mimeType: 'application/epub+zip',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 9 },
+  });
+
+  const savedBytes = blob.size;
+  const originalBytes = book.originalSizeBytes;
+  const savingsPct =
+    originalBytes > 0 ? ((originalBytes - savedBytes) / originalBytes) * 100 : 0;
+
+  return {
+    blob,
+    fileName: targetFileName,
+    originalBytes,
+    savedBytes,
+    savingsPct,
+    entryCount,
+  };
+}
+
+async function fetchBytes(url: string): Promise<Uint8Array> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to fetch sample asset: ${url}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** Creates an authentic sample EPUB 3 book using the generated monochrome woodcut assets. */
+export async function createSampleEpubBook(): Promise<EpubBook> {
+  const encoder = new TextEncoder();
+  const [lighthouse, compass, mapImg] = await Promise.all([
+    fetchBytes('/src/assets/images/sample_cover_lighthouse_1797763894625.jpg'),
+    fetchBytes('/src/assets/images/sample_cover_compass_1797763894065.jpg'),
+    fetchBytes('/src/assets/images/sample_chapter_map_1797763895254.jpg'),
+  ]);
+
+  const containerXml = `<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>`;
+
+  const opfXml = `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-uid" xml:lang="en">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-uid">urn:isbn:9780998472104</dc:identifier>
+    <dc:title id="title-main">The Northern Crossing</dc:title>
+    <meta refines="#title-main" property="title-type">main</meta>
+    <meta refines="#title-main" property="file-as">Northern Crossing, The</meta>
+    <dc:title id="title-sub">A Winter Voyage Across the Labrador Sea</dc:title>
+    <meta refines="#title-sub" property="title-type">subtitle</meta>
+    <dc:creator id="creator-1">Henrik Lindholm</dc:creator>
+    <meta refines="#creator-1" property="role" scheme="marc:relators">aut</meta>
+    <meta refines="#creator-1" property="file-as">Lindholm, Henrik</meta>
+    <dc:language>en</dc:language>
+    <dc:publisher>Nufolio Press</dc:publisher>
+    <dc:date>2026-10-14</dc:date>
+    <dc:subject>Maritime History</dc:subject>
+    <dc:subject>North Atlantic</dc:subject>
+    <dc:rights>Copyright © 2026 Nufolio Press. All rights reserved.</dc:rights>
+    <dc:description>An illustrated field chronicle documenting beacons, soundings, and winter crossings between St. John's and the Faroe Islands.</dc:description>
+    <meta id="series-1" property="belongs-to-collection">North Atlantic Chronicles</meta>
+    <meta refines="#series-1" property="collection-type">series</meta>
+    <meta refines="#series-1" property="group-position">1</meta>
+    <meta property="dcterms:modified">2026-12-18T14:22:00Z</meta>
+    <meta name="cover" content="cover-lighthouse"/>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="cover-lighthouse" href="images/cover-lighthouse.jpg" media-type="image/jpeg" properties="cover-image"/>
+    <item id="alt-compass" href="images/alt-compass.jpg" media-type="image/jpeg"/>
+    <item id="ch1-map" href="images/ch1-fjord-map.jpg" media-type="image/jpeg"/>
+    <item id="cover-page" href="text/cover.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch1" href="text/chapter-01.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="cover-page"/>
+    <itemref idref="ch1"/>
+  </spine>
+  <guide>
+    <reference type="cover" title="Cover" href="text/cover.xhtml"/>
+  </guide>
+</package>`;
+
+  const entries = new Map<string, Uint8Array>();
+  entries.set('META-INF/container.xml', encoder.encode(containerXml));
+  entries.set('OEBPS/content.opf', encoder.encode(opfXml));
+  entries.set('OEBPS/images/cover-lighthouse.jpg', lighthouse);
+  entries.set('OEBPS/images/alt-compass.jpg', compass);
+  entries.set('OEBPS/images/ch1-fjord-map.jpg', mapImg);
+  entries.set(
+    'OEBPS/nav.xhtml',
+    encoder.encode(
+      '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Contents</title></head><body><nav epub:type="toc"><ol><li><a href="text/chapter-01.xhtml">Chapter 1: Departure</a></li></ol></nav></body></html>',
+    ),
+  );
+  entries.set(
+    'OEBPS/text/cover.xhtml',
+    encoder.encode(
+      '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Cover</title></head><body><img src="../images/cover-lighthouse.jpg" alt="Cover"/></body></html>',
+    ),
+  );
+  entries.set(
+    'OEBPS/text/chapter-01.xhtml',
+    encoder.encode(
+      '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Chapter 1</title></head><body><h1>Chapter 1: Departure</h1><p>At dusk the harbour bell cleared the fog bank above Signal Hill.</p><img src="../images/ch1-fjord-map.jpg" alt="Fjord Chart"/></body></html>',
+    ),
+  );
+
+  const rawSize = Array.from(entries.values()).reduce((sum, b) => sum + b.length, 0);
+
+  return {
+    fileName: 'the-northern-crossing.epub',
+    originalSizeBytes: rawSize,
+    opfPath: 'OEBPS/content.opf',
+    opf: parseOpfXml(opfXml),
+    entries,
+    dirty: false,
+  };
+}
