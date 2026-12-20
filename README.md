@@ -2,7 +2,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button or drag-and-drop), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **maximum DEFLATE level 9 ZIP compression**.
 
-> **v0.0.3:** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.0.4:** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -55,9 +55,9 @@ cargo run --release
 ```
 
 To build three ad-hoc signed macOS `.dmg` disk images in `dist/`:
-- `dist/Nufolio-0.0.3-universal.dmg` (`arm64` + `x86_64`)
-- `dist/Nufolio-0.0.3-apple-silicon.dmg` (`arm64`)
-- `dist/Nufolio-0.0.3-intel.dmg` (`x86_64`)
+- `dist/Nufolio-0.0.4-universal.dmg` (`arm64` + `x86_64`)
+- `dist/Nufolio-0.0.4-apple-silicon.dmg` (`arm64`)
+- `dist/Nufolio-0.0.4-intel.dmg` (`x86_64`)
 
 ```sh
 bash scripts/build-universal.sh
@@ -72,7 +72,7 @@ bash scripts/build-universal.sh
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
-This builds the Windows x64 portable archive `dist\Nufolio-0.0.3-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nufolio.iss` to produce `dist\Nufolio-0.0.3-windows-x64-setup.exe`.
+This builds the Windows x64 portable archive `dist\Nufolio-0.0.4-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nufolio.iss` to produce `dist\Nufolio-0.0.4-windows-x64-setup.exe`.
 
 ### Linux (`x86_64` & `aarch64` AppImage)
 - **Ubuntu 22.04+ / Debian 12+ / Fedora / Arch / Raspberry Pi OS (64-bit)** with X11 or Wayland + OpenGL/EGL
@@ -84,16 +84,16 @@ sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxkbcommon-dev pkg
 bash scripts/build-appimage.sh
 ```
 
-This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nufolio-0.0.3-linux-x86_64.AppImage` or `dist/Nufolio-0.0.3-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nufolio-epub-editor.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nufolio-epub-editor.metainfo.xml`.
+This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nufolio-0.0.4-linux-x86_64.AppImage` or `dist/Nufolio-0.0.4-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nufolio-epub-editor.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nufolio-epub-editor.metainfo.xml`.
 
 Release artifacts:
-- `dist/Nufolio-0.0.3-universal.dmg` (macOS `arm64` + `x86_64`)
-- `dist/Nufolio-0.0.3-apple-silicon.dmg` (macOS `arm64`)
-- `dist/Nufolio-0.0.3-intel.dmg` (macOS `x86_64`)
-- `dist/Nufolio-0.0.3-linux-x86_64.AppImage` (Linux `x86_64`)
-- `dist/Nufolio-0.0.3-linux-aarch64.AppImage` (Linux `aarch64`)
-- `dist/Nufolio-0.0.3-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
-- `dist/Nufolio-0.0.3-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
+- `dist/Nufolio-0.0.4-universal.dmg` (macOS `arm64` + `x86_64`)
+- `dist/Nufolio-0.0.4-apple-silicon.dmg` (macOS `arm64`)
+- `dist/Nufolio-0.0.4-intel.dmg` (macOS `x86_64`)
+- `dist/Nufolio-0.0.4-linux-x86_64.AppImage` (Linux `x86_64`)
+- `dist/Nufolio-0.0.4-linux-aarch64.AppImage` (Linux `aarch64`)
+- `dist/Nufolio-0.0.4-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
+- `dist/Nufolio-0.0.4-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
 
 ## Unit and regression tests
 
@@ -109,7 +109,7 @@ The codebase includes **29 standalone integration tests** across 7 per-module fi
 
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates.
 
-Run checks locally before creating release `v0.0.3`:
+Run checks locally before creating release `v0.0.4`:
 
 ```sh
 cargo fmt --check
