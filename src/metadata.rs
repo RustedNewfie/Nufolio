@@ -3,7 +3,7 @@ use anyhow::{bail, Result};
 use chrono::Utc;
 use quick_xml::{
     events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event},
-    Reader, Writer,
+    Reader, Writer, XmlVersion,
 };
 use std::{collections::BTreeMap, io::Cursor};
 
@@ -29,7 +29,9 @@ impl OpfDocument {
     }
 
     pub fn unique_identifier_id(&self) -> Option<&str> {
-        self.package_attrs.get("unique-identifier").map(|s| s.as_str())
+        self.package_attrs
+            .get("unique-identifier")
+            .map(|s| s.as_str())
     }
 
     /// Detects the active cover item ID matching Sigil's EPUB 3 / EPUB 2 precedence.
@@ -85,8 +87,12 @@ impl OpfDocument {
         }
         if self.version == EpubVersion::V3 {
             let uid = self.alloc_uid();
-            self.metadata
-                .push(MetaEntry::new_meta_epub3(uid, "dcterms:modified", iso_utc, None));
+            self.metadata.push(MetaEntry::new_meta_epub3(
+                uid,
+                "dcterms:modified",
+                iso_utc,
+                None,
+            ));
         }
     }
 
@@ -188,7 +194,9 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
             }
             Ok(Event::Text(t)) => {
                 if let Some(entry) = active_entry.as_mut() {
-                    entry.value.push_str(&t.unescape()?);
+                    entry
+                        .value
+                        .push_str(&quick_xml::escape::unescape(&t.xml10_content()?)?);
                 }
             }
             Ok(Event::End(e)) => {
@@ -218,8 +226,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
         .unwrap_or_else(|| "3.0".into());
     let version = EpubVersion::from_opf_version(&raw_version);
 
-    let spine_raw = extract_section(&raw_xml, "spine")
-        .unwrap_or_else(|| "  <spine/>".into());
+    let spine_raw = extract_section(&raw_xml, "spine").unwrap_or_else(|| "  <spine/>".into());
     let guide_raw = extract_section(&raw_xml, "guide");
 
     if !package_attrs.contains_key("xmlns") {
@@ -305,7 +312,7 @@ fn read_attrs(e: &BytesStart<'_>) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
     for attr in e.attributes().flatten() {
         let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
-        if let Ok(val) = attr.unescape_value() {
+        if let Ok(val) = attr.normalized_value(XmlVersion::Implicit1_0) {
             map.insert(key, val.into_owned());
         }
     }

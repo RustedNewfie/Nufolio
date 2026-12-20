@@ -7,7 +7,7 @@ use crate::{
     },
 };
 use anyhow::{bail, Context, Result};
-use quick_xml::{events::Event, Reader};
+use quick_xml::{events::Event, Reader, XmlVersion};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
@@ -47,7 +47,7 @@ impl EpubBook {
             if entry.is_dir() {
                 continue;
             }
-            let name = entry.name().to_string();
+            let name = entry.name()?.into_owned();
             if !is_safe_zip_path(&name) {
                 bail!("Rejected unsafe ZIP entry path: {name}");
             }
@@ -88,7 +88,12 @@ impl EpubBook {
 
     /// Sets the active cover image using Sigil-compatible EPUB 2 & 3 semantics.
     pub fn set_cover(&mut self, manifest_id: &str, write_epub2_fallback: bool) -> Result<()> {
-        if !self.opf.manifest.iter().any(|item| item.id == manifest_id && item.is_image()) {
+        if !self
+            .opf
+            .manifest
+            .iter()
+            .any(|item| item.id == manifest_id && item.is_image())
+        {
             bail!("Manifest image item '{manifest_id}' not found");
         }
         self.opf.set_cover_id(manifest_id, write_epub2_fallback);
@@ -97,16 +102,28 @@ impl EpubBook {
     }
 
     /// Imports a new image file from disk into the EPUB and registers it in the OPF manifest.
-    pub fn add_image_from_path(&mut self, image_path: &Path, make_cover: bool, write_epub2_fallback: bool) -> Result<String> {
-        let media_type = mime_for_image_path(image_path)
-            .ok_or_else(|| anyhow::anyhow!("Unsupported image extension: {}", image_path.display()))?;
+    pub fn add_image_from_path(
+        &mut self,
+        image_path: &Path,
+        make_cover: bool,
+        write_epub2_fallback: bool,
+    ) -> Result<String> {
+        let media_type = mime_for_image_path(image_path).ok_or_else(|| {
+            anyhow::anyhow!("Unsupported image extension: {}", image_path.display())
+        })?;
         let bytes = fs::read(image_path)
             .with_context(|| format!("Unable to read image: {}", image_path.display()))?;
         let file_name = image_path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("image.png");
-        self.add_image_bytes(file_name, media_type, bytes, make_cover, write_epub2_fallback)
+        self.add_image_bytes(
+            file_name,
+            media_type,
+            bytes,
+            make_cover,
+            write_epub2_fallback,
+        )
     }
 
     /// Adds raw image bytes into the EPUB archive and OPF manifest.
@@ -255,7 +272,7 @@ pub fn parse_container_rootfile(xml_bytes: &[u8]) -> Result<String> {
                 if e.local_name().as_ref() == b"rootfile" {
                     for attr in e.attributes().flatten() {
                         if attr.key.as_ref() == b"full-path" {
-                            let val = attr.unescape_value()?.into_owned();
+                            let val = attr.normalized_value(XmlVersion::Implicit1_0)?.into_owned();
                             if !val.trim().is_empty() {
                                 return Ok(val.trim().to_string());
                             }

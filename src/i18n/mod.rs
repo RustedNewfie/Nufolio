@@ -327,16 +327,28 @@ impl Language {
         }
     }
 
-    pub const fn theme_light_label(self) -> &'static str { self.tr().theme_light_label }
-    pub const fn theme_dark_label(self) -> &'static str { self.tr().theme_dark_label }
-    pub const fn appearance_heading(self) -> &'static str { self.tr().appearance_heading }
-    pub const fn appearance_desc(self) -> &'static str { self.tr().appearance_desc }
-    pub const fn label_icons_credit(self) -> &'static str { self.tr().label_icons_credit }
+    pub const fn theme_light_label(self) -> &'static str {
+        self.tr().theme_light_label
+    }
+    pub const fn theme_dark_label(self) -> &'static str {
+        self.tr().theme_dark_label
+    }
+    pub const fn appearance_heading(self) -> &'static str {
+        self.tr().appearance_heading
+    }
+    pub const fn appearance_desc(self) -> &'static str {
+        self.tr().appearance_desc
+    }
+    pub const fn label_icons_credit(self) -> &'static str {
+        self.tr().label_icons_credit
+    }
 }
 
 pub fn parse_macos_apple_languages(output: &str) -> Option<Language> {
     for line in output.lines() {
-        let token = line.trim().trim_matches(|c| matches!(c, '"' | '\'' | ',' | '(' | ')'));
+        let token = line
+            .trim()
+            .trim_matches(|c| matches!(c, '"' | '\'' | ',' | '(' | ')'));
         if !token.is_empty() {
             if let Some(lang) = Language::from_locale(token) {
                 return Some(lang);
@@ -610,9 +622,11 @@ const TR_SV: Translations = Translations {
     btn_about: "Om",
     settings_title: "Inställningar",
     settings_lang_heading: "Språk",
-    settings_lang_desc: "Välj språk för gränssnitt och macOS-meny (Återställ använder systemets språk).",
+    settings_lang_desc:
+        "Välj språk för gränssnitt och macOS-meny (Återställ använder systemets språk).",
     label_app_language: "Appspråk:",
-    tooltip_app_language: "Byter fönster och menyrad direkt; klicka Spara som standard för att minnas mellan starter.",
+    tooltip_app_language:
+        "Byter fönster och menyrad direkt; klicka Spara som standard för att minnas mellan starter.",
     btn_save_default: "Spara som standard",
     btn_reset_defaults: "Återställ standard",
     btn_close: "Stäng",
@@ -638,9 +652,11 @@ const TR_FI: Translations = Translations {
     btn_about: "Tietoja",
     settings_title: "Asetukset",
     settings_lang_heading: "Kieli",
-    settings_lang_desc: "Valitse käyttöliittymän ja macOS-valikon kieli (Palauta käyttää järjestelmän kieltä).",
+    settings_lang_desc:
+        "Valitse käyttöliittymän ja macOS-valikon kieli (Palauta käyttää järjestelmän kieltä).",
     label_app_language: "Sovelluksen kieli:",
-    tooltip_app_language: "Vaihtaa ikkunan ja macOS-valikon heti; napsauta Tallenna oletuksena muistaaksesi valinnan.",
+    tooltip_app_language:
+        "Vaihtaa ikkunan ja macOS-valikon heti; napsauta Tallenna oletuksena muistaaksesi valinnan.",
     btn_save_default: "Tallenna oletuksena",
     btn_reset_defaults: "Palauta oletukset",
     btn_close: "Sulje",
@@ -666,9 +682,11 @@ const TR_NB: Translations = Translations {
     btn_about: "Om",
     settings_title: "Innstillinger",
     settings_lang_heading: "Språk",
-    settings_lang_desc: "Velg språk for grensesnitt og macOS-meny (Tilbakestill bruker systemets språk).",
+    settings_lang_desc:
+        "Velg språk for grensesnitt og macOS-meny (Tilbakestill bruker systemets språk).",
     label_app_language: "Appspråk:",
-    tooltip_app_language: "Bytter vindu og menylinje umiddelbart; klikk Lagre som standard for å huske valget.",
+    tooltip_app_language:
+        "Bytter vindu og menylinje umiddelbart; klikk Lagre som standard for å huske valget.",
     btn_save_default: "Lagre som standard",
     btn_reset_defaults: "Tilbakestill standarder",
     btn_close: "Lukk",
@@ -696,7 +714,8 @@ const TR_DA: Translations = Translations {
     settings_lang_heading: "Sprog",
     settings_lang_desc: "Vælg sprog til brugerflade og macOS-menu (Nulstil gendanner systemsprog).",
     label_app_language: "Appsprog:",
-    tooltip_app_language: "Skifter vindue og menulinje med det samme; klik Gem som standard for at huske valget.",
+    tooltip_app_language:
+        "Skifter vindue og menulinje med det samme; klik Gem som standard for at huske valget.",
     btn_save_default: "Gem som standard",
     btn_reset_defaults: "Nulstil standarder",
     btn_close: "Luk",
@@ -834,9 +853,11 @@ const TR_NL: Translations = Translations {
     btn_about: "Over",
     settings_title: "Instellingen",
     settings_lang_heading: "Taal",
-    settings_lang_desc: "Kies de taal voor interface en macOS-menu (Herstellen gebruikt systeemdetectie).",
+    settings_lang_desc:
+        "Kies de taal voor interface en macOS-menu (Herstellen gebruikt systeemdetectie).",
     label_app_language: "App-taal:",
-    tooltip_app_language: "Past venster en menubalk direct aan; klik Opslaan als standaard om de keuze te onthouden.",
+    tooltip_app_language:
+        "Past venster en menubalk direct aan; klik Opslaan als standaard om de keuze te onthouden.",
     btn_save_default: "Opslaan als standaard",
     btn_reset_defaults: "Standaard herstellen",
     btn_close: "Sluiten",
@@ -974,9 +995,11 @@ const TR_ET: Translations = Translations {
     btn_about: "Teave",
     settings_title: "Seaded",
     settings_lang_heading: "Keel",
-    settings_lang_desc: "Valige kasutajaliidese ja macOS-i menüü keel (Lähtesta taastab süsteemi keele).",
+    settings_lang_desc:
+        "Valige kasutajaliidese ja macOS-i menüü keel (Lähtesta taastab süsteemi keele).",
     label_app_language: "Rakenduse keel:",
-    tooltip_app_language: "Muudab akent ja macOS-i menüüriba kohe; meeldejätmiseks klõpsake Salvesta vaikeväärtuseks.",
+    tooltip_app_language:
+        "Muudab akent ja macOS-i menüüriba kohe; meeldejätmiseks klõpsake Salvesta vaikeväärtuseks.",
     btn_save_default: "Salvesta vaikeväärtuseks",
     btn_reset_defaults: "Lähtesta vaikeväärtused",
     btn_close: "Sulge",
@@ -1002,9 +1025,11 @@ const TR_IS: Translations = Translations {
     btn_about: "Um forritið",
     settings_title: "Stillingar",
     settings_lang_heading: "Tungumál",
-    settings_lang_desc: "Veldu tungumál viðmóts og macOS valmyndar (Endurstilla notar tungumál kerfisins).",
+    settings_lang_desc:
+        "Veldu tungumál viðmóts og macOS valmyndar (Endurstilla notar tungumál kerfisins).",
     label_app_language: "Tungumál forrits:",
-    tooltip_app_language: "Breytir glugga og valmynd strax; smelltu Vista sem sjálfgefið til að muna milli ræsinga.",
+    tooltip_app_language:
+        "Breytir glugga og valmynd strax; smelltu Vista sem sjálfgefið til að muna milli ræsinga.",
     btn_save_default: "Vista sem sjálfgefið",
     btn_reset_defaults: "Endurstilla sjálfgefið",
     btn_close: "Loka",

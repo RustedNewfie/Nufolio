@@ -222,10 +222,7 @@ impl App {
                     {
                         self.prefs.language = Some(self.lang);
                         let _ = save_prefs(&self.prefs);
-                        self.push_log(
-                            super::console::LogKind::Success,
-                            tr.msg_saved_defaults,
-                        );
+                        self.push_log(super::console::LogKind::Success, tr.msg_saved_defaults);
                         refresh_menu = true;
                     }
                     if ui.button(tr.btn_reset_defaults).clicked() {
