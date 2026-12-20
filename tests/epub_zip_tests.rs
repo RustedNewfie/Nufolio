@@ -113,7 +113,9 @@ fn rejects_empty_image_and_missing_remove_without_dirtying() {
         .is_err());
     assert!(!book.dirty);
 
-    assert!(book.remove_image("OEBPS/images/does-not-exist.png").is_err());
+    assert!(book
+        .remove_image("OEBPS/images/does-not-exist.png")
+        .is_err());
     assert!(!book.dirty);
 }
 
