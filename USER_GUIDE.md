@@ -1,4 +1,4 @@
-# Nufolio User Guide (`v0.0.2`)
+# Nufolio User Guide (`v0.0.3`)
 
 Welcome to **Nufolio - EPUB Metadata & Cover Editor**, a focused single-book editor modeled on Sigil's EPUB 2 & 3 metadata standards and Nuflow's crisp monochrome E-Ink interface.
 
