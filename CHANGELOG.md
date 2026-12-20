@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 - README: added the same `## Author` section as Nuflow (website, contact, sign-off).
+- README: aligned structure and tone with the companion [Nuflow](https://github.com/RustedNewfie/Nuflow) README (Metadata and cover handling, Requirements and building, Unit and regression tests, Safety and known limitations, and Repository structure sections; updated Newfoundland magnifying-glass icon description); no information removed.
 - Bumped application, installer, web preview, and documentation version from `0.0.2` to `0.0.3`.
 
 ## [0.0.2] - 2026-12-20
