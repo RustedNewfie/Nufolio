@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **44-language editor/menu localization & unsaved-changes guards**: extended all 44 locales in both `src/i18n/mod.rs` and `src/preview/i18n.ts` with 20 editor, File menu, tab, and dialog strings; added `Close Book` and inline E-Ink **Unsaved Changes** confirmation dialogs (`Save` / `Discard Changes` / `Cancel`) before opening another file or closing a dirty book in both Rust and the web preview.
 - **Modular web preview & corpus test suite**: split `EInkEditorPreview.tsx` into `themeTokens.ts`, `CoverPanel.tsx`, `MetadataPanel.tsx`, and `EditorModals.tsx`; added `tests/corpus_tests.rs` with built-in synthetic EPUB 2/3 & adversarial corpora plus an optional non-destructive `NUFOLIO_CORPUS_DIR` runner matching Nuflow's corpus workflow.
 - **CI after hardening commit**: applied `cargo fmt`, fixed the `qname`/`local_name` borrow error in OPF parsing, replaced deprecated egui `size_vec2()` with `resolution_vec2()`, made `parse_opf_document` reject unclosed/mismatched elements, and resolved quick-xml `GeneralRef` events so entities in metadata values (`&amp;`, `&lt;`, numeric refs) are preserved.
+- **quick-xml 0.42**: migrated OPF/container parsing to the 0.42 API (`QName`/`LocalName`/attribute keys are `&str` via `as_ref()`, `xml10_content()` returns `Cow<str>` directly); supersedes Dependabot PR #4, which was stuck on an old base.
 
 ## [0.0.1] - 2026-12-20
 

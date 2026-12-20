@@ -143,7 +143,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => {
-                let qname = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                let qname = e.name().as_ref().to_owned();
                 open_elements.push(qname.clone());
                 let local = local_name(&qname).to_owned();
                 let attrs = read_attrs(&e);
@@ -166,7 +166,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                 }
             }
             Ok(Event::Empty(e)) => {
-                let qname = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                let qname = e.name().as_ref().to_owned();
                 let local = local_name(&qname).to_owned();
                 let attrs = read_attrs(&e);
                 if in_metadata && metadata_depth == 0 {
@@ -179,19 +179,19 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                 if let Some(entry) = active_entry.as_mut() {
                     entry
                         .value
-                        .push_str(&quick_xml::escape::unescape(&t.xml10_content()?)?);
+                        .push_str(&quick_xml::escape::unescape(&t.xml10_content())?);
                 }
             }
             Ok(Event::GeneralRef(r)) => {
                 if let Some(entry) = active_entry.as_mut() {
-                    let reference = format!("&{};", r.xml10_content()?);
+                    let reference = format!("&{};", r.xml10_content());
                     entry
                         .value
                         .push_str(&quick_xml::escape::unescape(&reference)?);
                 }
             }
             Ok(Event::End(e)) => {
-                let qname = String::from_utf8_lossy(e.name().as_ref()).into_owned();
+                let qname = e.name().as_ref().to_owned();
                 match open_elements.pop() {
                     Some(open) if open == qname => {}
                     _ => bail!("OPF XML parse error: unexpected closing tag </{qname}>"),
@@ -319,7 +319,7 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
 fn read_attrs(e: &BytesStart<'_>) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
     for attr in e.attributes().flatten() {
-        let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
+        let key = attr.key.as_ref().to_owned();
         if let Ok(val) = attr.normalized_value(XmlVersion::Implicit1_0) {
             map.insert(key, val.into_owned());
         }

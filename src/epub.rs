@@ -283,9 +283,9 @@ pub fn parse_container_rootfile(xml_bytes: &[u8]) -> Result<String> {
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Empty(e)) | Ok(Event::Start(e)) => {
-                if e.local_name().as_ref() == b"rootfile" {
+                if e.local_name().as_ref() == "rootfile" {
                     for attr in e.attributes().flatten() {
-                        if attr.key.as_ref() == b"full-path" {
+                        if attr.key.as_ref() == "full-path" {
                             let val = attr.normalized_value(XmlVersion::Implicit1_0)?.into_owned();
                             if !val.trim().is_empty() {
                                 return Ok(val.trim().to_string());

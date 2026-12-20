@@ -10,7 +10,7 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 ## Core Modules
 
 - `src/types.rs` — `AppTheme` (`Paper (Light)` / `Inverted (Dark)`), `EpubVersion`, `MetaEntry`, `MetaKind`, `ManifestItem`, `ImageAsset`, `SaveReport`, `Prefs`, `settings.cfg` load/save, POSIX + Windows ZIP path-traversal guards (`is_safe_zip_path`), `resolve_opf_href`, and `MARC_RELATORS`.
-- `src/metadata.rs` — Structure-preserving EPUB 2 & 3 OPF XML parser/serializer built on `quick-xml 0.41`. Preserves unknown metadata elements, namespaces, `<spine>`, and `<guide>`. Handles `active_cover_id`, `set_cover_id` (with optional EPUB 2 fallback), and `dcterms:modified` UTC timestamps.
+- `src/metadata.rs` — Structure-preserving EPUB 2 & 3 OPF XML parser/serializer built on `quick-xml 0.42`. Preserves unknown metadata elements, namespaces, `<spine>`, and `<guide>`. Handles `active_cover_id`, `set_cover_id` (with optional EPUB 2 fallback), and `dcterms:modified` UTC timestamps.
 - `src/cover.rs` — Scans both OPF manifest `image/*` items and orphan archive images, measures dimensions via `image 0.25`, counts XHTML references, and computes collision-free manifest IDs and `href` paths.
 - `src/epub.rs` — `EpubBook` OCF container reader/writer. Writes `mimetype` first with `CompressionMethod::Stored` and every remaining entry with `CompressionMethod::Deflated` at level `9`. Saves atomically via `tempfile::NamedTempFile`.
 - `src/menu.rs` — Native macOS application/file/edit menu via `muda 0.22`.
@@ -24,15 +24,15 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 - **Typography**: `BitterPro-Regular.ttf`, `BitterPro-Bold.ttf`, `DejaVuSans.ttf` fallback, monospace for XML/IDs/sizes.
 - **Icons**: Lucide monochrome icons (`assets/icons/`, ISC licensed) and 512×512 Newfoundland dog line-art icon (`assets/icon.png` / `assets/icon.ico`).
 
-## API Notes (egui 0.38 / zip 9.9 / quick-xml 0.41 / muda 0.22)
+## API Notes (egui 0.38 / zip 9.9 / quick-xml 0.42 / muda 0.22)
 
 - Panels use the unified `egui::Panel::top(id)` / `Panel::bottom(id)` with `.show(ui, ...)`; `TopBottomPanel` no longer exists and `show_inside` is deprecated (also on `CentralPanel`).
 - Dropped files: `DroppedFile::path()` is a method returning `&Path`.
 - `zip::read::ZipFile::name()` returns `Result<Cow<'_, str>, ZipError>` — propagate with `?`.
-- quick-xml 0.41: `BytesText` has no `unescape()`; decode text via `quick_xml::escape::unescape(&text.xml10_content()?)` and attribute values via `attr.normalized_value(XmlVersion::Implicit1_0)`.
+- quick-xml: `BytesText` has no `unescape()`; decode text via `quick_xml::escape::unescape(&text.xml10_content())` and attribute values via `attr.normalized_value(XmlVersion::Implicit1_0)`.
 - muda 0.22: `MenuEvent::set_event_handler` takes `Option<Arc<dyn Fn(MenuEvent) + Send + Sync>>` and returns the previous handler.
 - `Cargo.lock` and `package-lock.json` are committed; CI preview uses `npm ci`.
-- quick-xml 0.41 emits entity references in text as separate `Event::GeneralRef` events; `parse_opf_document` resolves them (and rejects unclosed/mismatched elements via an open-element stack), otherwise `&amp;`/`&lt;` in metadata values are silently dropped.
+- quick-xml 0.42: `QName`/`LocalName`/attribute `key` `.as_ref()` returns `&str` (not `&[u8]`) and `xml10_content()` returns `Cow<str>` directly (not `Result`). Entity references in text are separate `Event::GeneralRef` events; `parse_opf_document` resolves them (and rejects unclosed/mismatched elements via an open-element stack), otherwise `&amp;`/`&lt;` in metadata values are silently dropped.
 - Dependabot opens weekly PRs for Cargo, npm, and GitHub Actions; review migrations one at a time, rebase to current `main` first, and regenerate lockfiles when a bump changes features.
 
 ## Release & Verification Commands
