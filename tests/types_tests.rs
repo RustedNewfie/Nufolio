@@ -1,6 +1,8 @@
 use nufolio_epub_editor::types::{
-    is_safe_zip_path, parse_prefs, resolve_opf_href, serialize_prefs, AppTheme, Prefs,
+    format_bytes, is_safe_zip_path, mime_for_image_path, parse_prefs, resolve_opf_href,
+    serialize_prefs, AppTheme, ManifestItem, Prefs, SaveReport,
 };
+use std::path::{Path, PathBuf};
 
 #[test]
 fn guards_against_posix_and_windows_zip_traversal() {
@@ -37,4 +39,63 @@ fn roundtrips_settings_cfg_prefs_and_theme_aliases() {
     };
     let text = serialize_prefs(&prefs);
     assert_eq!(parse_prefs(&text), prefs);
+}
+
+#[test]
+fn preserves_defaults_for_invalid_bools_comments_and_unknown_keys() {
+    let raw = r#"
+# Nufolio settings
+unknown_key = something
+auto_update_modified = maybe
+write_epub2_cover_meta = no
+theme = inverted
+"#;
+    let parsed = parse_prefs(raw);
+    assert_eq!(parsed.theme, AppTheme::Dark);
+    assert!(parsed.auto_update_modified);
+    assert!(!parsed.write_epub2_cover_meta);
+}
+
+#[test]
+fn formats_bytes_resolves_mimes_and_toggles_manifest_properties() {
+    assert_eq!(format_bytes(512), "512 B");
+    assert_eq!(format_bytes(2048), "2.0 KB");
+    assert_eq!(format_bytes(1024 * 1024 * 2), "2.00 MB");
+
+    assert_eq!(
+        mime_for_image_path(Path::new("COVER.JPEG")),
+        Some("image/jpeg")
+    );
+    assert_eq!(mime_for_image_path(Path::new("book.epub")), None);
+
+    let mut item = ManifestItem {
+        id: "img1".into(),
+        href: "cover.svg".into(),
+        media_type: "image/svg+xml".into(),
+        properties: Some("svg".into()),
+    };
+    item.set_property("cover-image", true);
+    assert!(item.has_property("svg"));
+    assert!(item.has_property("cover-image"));
+    item.set_property("cover-image", false);
+    assert_eq!(item.properties.as_deref(), Some("svg"));
+
+    let report = SaveReport {
+        path: PathBuf::from("out.epub"),
+        original_bytes: 1000,
+        saved_bytes: 750,
+        compression_level: 9,
+        entry_count: 5,
+    };
+    assert_eq!(report.delta_bytes(), -250);
+    assert!((report.savings_pct() - 25.0).abs() < 0.01);
+
+    let zero_report = SaveReport {
+        path: PathBuf::from("empty.epub"),
+        original_bytes: 0,
+        saved_bytes: 100,
+        compression_level: 9,
+        entry_count: 1,
+    };
+    assert_eq!(zero_report.savings_pct(), 0.0);
 }

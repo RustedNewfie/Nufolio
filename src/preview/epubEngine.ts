@@ -68,6 +68,7 @@ export interface SaveResult {
   savedBytes: number;
   savingsPct: number;
   entryCount: number;
+  opf: OpfDocument;
 }
 
 export const MARC_RELATORS: ReadonlyArray<[string, string]> = [
@@ -427,6 +428,9 @@ export function parseOpfXml(xmlText: string): OpfDocument {
     throw new Error(`OPF XML parse error: ${parseErr.textContent?.slice(0, 120) ?? 'Invalid XML'}`);
   }
   const pkg = doc.documentElement;
+  if (pkg.localName !== 'package') {
+    throw new Error(`Expected <package> root element in OPF, found <${pkg.tagName}>`);
+  }
   const packageAttrs: Record<string, string> = {};
   for (const attr of Array.from(pkg.attributes)) {
     packageAttrs[attr.name] = attr.value;
@@ -583,8 +587,10 @@ export function nextUniqueImageLocation(
 ): { href: string; archivePath: string } {
   const sanitized = rawName.replace(/[^a-zA-Z0-9._-]/g, '_');
   const dot = sanitized.lastIndexOf('.');
-  const stem = dot > 0 ? sanitized.slice(0, dot) : sanitized;
-  const ext = dot > 0 ? sanitized.slice(dot + 1).toLowerCase() : 'png';
+  const rawStem = dot >= 0 ? sanitized.slice(0, dot) : sanitized;
+  const rawExt = dot >= 0 ? sanitized.slice(dot + 1).toLowerCase() : 'png';
+  const stem = rawStem.replace(/^_+|_+$/g, '') ? rawStem : 'image';
+  const ext = rawExt || 'png';
   const existingImg = opf.manifest.find((i) => i.mediaType.startsWith('image/'));
   const dir = existingImg?.href.includes('/')
     ? existingImg.href.slice(0, existingImg.href.lastIndexOf('/'))
@@ -601,7 +607,8 @@ export function nextUniqueImageLocation(
 }
 
 export function nextUniqueManifestId(opf: OpfDocument, rawName: string): string {
-  const base = rawName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const sanitized = rawName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const base = sanitized.replace(/^_+|_+$/g, '') ? sanitized : 'image';
   const prefix = /^[a-zA-Z]/.test(base) ? base : `img_${base}`;
   let attempt = 0;
   while (true) {
@@ -629,12 +636,40 @@ export async function measureImageSize(
   });
 }
 
+function isXhtmlPath(path: string): boolean {
+  const lower = path.toLowerCase();
+  return lower.endsWith('.xhtml') || lower.endsWith('.html') || lower.endsWith('.htm');
+}
+
+function docContainsBounded(doc: string, needle: string): boolean {
+  if (!needle) return false;
+  const isNameChar = (ch: string | undefined) =>
+    ch !== undefined && /[a-zA-Z0-9._-]/.test(ch);
+  let from = 0;
+  while (from < doc.length) {
+    const idx = doc.indexOf(needle, from);
+    if (idx < 0) return false;
+    const prev = idx > 0 ? doc[idx - 1] : undefined;
+    const next = idx + needle.length < doc.length ? doc[idx + needle.length] : undefined;
+    if (!isNameChar(prev) && !isNameChar(next)) return true;
+    from = idx + Math.max(needle.length, 1);
+  }
+  return false;
+}
+
+function countXhtmlRefs(xhtmlDocs: string[], archivePath: string, href: string): number {
+  const baseName = archivePath.split('/').pop() ?? archivePath;
+  return xhtmlDocs.filter(
+    (d) => docContainsBounded(d, baseName) || docContainsBounded(d, href),
+  ).length;
+}
+
 export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]> {
   const coverId = getActiveCoverId(book.opf);
   const decoder = new TextDecoder();
   const xhtmlDocs: string[] = [];
   for (const [p, bytes] of book.entries) {
-    if (p.endsWith('.xhtml') || p.endsWith('.html') || p.endsWith('.htm')) {
+    if (isXhtmlPath(p)) {
       xhtmlDocs.push(decoder.decode(bytes));
     }
   }
@@ -648,10 +683,7 @@ export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]>
     seen.add(archivePath);
     const bytes = book.entries.get(archivePath) ?? new Uint8Array();
     const { width, height, objectUrl } = await measureImageSize(bytes, item.mediaType);
-    const baseName = archivePath.split('/').pop() ?? archivePath;
-    const xhtmlRefs = xhtmlDocs.filter(
-      (d) => d.includes(baseName) || d.includes(item.href),
-    ).length;
+    const xhtmlRefs = countXhtmlRefs(xhtmlDocs, archivePath, item.href);
 
     assets.push({
       id: item.id,
@@ -673,6 +705,7 @@ export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]>
     const mime = mimeForImageName(path);
     if (!mime) continue;
     const { width, height, objectUrl } = await measureImageSize(bytes, mime);
+    const xhtmlRefs = countXhtmlRefs(xhtmlDocs, path, path);
     assets.push({
       id: '(orphan)',
       href: path,
@@ -683,7 +716,7 @@ export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]>
       height,
       isCover: false,
       isOrphan: true,
-      xhtmlRefs: 0,
+      xhtmlRefs,
       objectUrl,
     });
   }
@@ -740,6 +773,7 @@ export async function exportMaxCompressedEpub(
     savedBytes,
     savingsPct,
     entryCount,
+    opf,
   };
 }
 

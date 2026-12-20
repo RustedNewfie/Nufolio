@@ -52,7 +52,7 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
     use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
     let menu = Menu::new();
-    let app_submenu = Submenu::new("Nufolio - EPUB Metadata & Cover Editor", true);
+    let app_submenu = Submenu::new(crate::types::APP_NAME, true);
     let about_item = MenuItem::new(tr.about_title, true, None);
     let about_id = about_item.id().clone();
     let settings_item = MenuItem::new(tr.menu_settings, true, None);
@@ -70,12 +70,14 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
     let _ = app_submenu.append(&PredefinedMenuItem::separator());
     let _ = app_submenu.append(&PredefinedMenuItem::quit(Some(tr.menu_quit)));
 
-    let file_submenu = Submenu::new("File", true);
-    let open_item = MenuItem::new("Open EPUB…", true, None);
+    let file_submenu = Submenu::new(tr.menu_file, true);
+    let open_label = format!("{}…", tr.btn_open_epub);
+    let save_as_label = format!("{}…", tr.btn_save_as);
+    let open_item = MenuItem::new(&open_label, true, None);
     let open_id = open_item.id().clone();
-    let save_item = MenuItem::new("Save", true, None);
+    let save_item = MenuItem::new(tr.btn_save, true, None);
     let save_id = save_item.id().clone();
-    let save_as_item = MenuItem::new("Save As…", true, None);
+    let save_as_item = MenuItem::new(&save_as_label, true, None);
     let save_as_id = save_as_item.id().clone();
     let _ = file_submenu.append(&open_item);
     let _ = file_submenu.append(&PredefinedMenuItem::separator());
@@ -83,7 +85,7 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
     let _ = file_submenu.append(&save_as_item);
 
     let edit_submenu = Submenu::with_items(
-        "Edit",
+        tr.menu_edit,
         true,
         &[
             &PredefinedMenuItem::cut(None),

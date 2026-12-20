@@ -87,3 +87,53 @@ fn parses_epub2_and_adds_custom_dc_entry() {
     let out = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
     assert!(out.contains("<dc:subject>Maritime</dc:subject>"));
 }
+
+#[test]
+fn escapes_xml_special_chars_and_handles_comments_and_self_closing_sections() {
+    let xml = r##"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uid">
+  <!-- <spine><itemref idref="wrong"/></spine> -->
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:esc</dc:identifier>
+    <dc:title>Sea &amp; Sky &lt;Illustrated&gt;</dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine-notes>ignore</spine-notes>
+  <spine/>
+  <guide type="toc" href="nav.xhtml"/>
+</package>"##;
+
+    let mut doc = parse_opf_document(xml.as_bytes()).unwrap();
+    assert_eq!(doc.version, EpubVersion::V3);
+    assert_eq!(doc.first_dc("dc:title"), Some("Sea & Sky <Illustrated>"));
+    assert_eq!(doc.spine_raw.trim(), "<spine/>");
+    assert_eq!(
+        doc.guide_raw.as_deref().map(str::trim),
+        Some("<guide type=\"toc\" href=\"nav.xhtml\"/>")
+    );
+
+    doc.set_first_dc("dc:title", "A & B <C> \"D\"");
+    let out = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
+    assert!(out.contains("A &amp; B &lt;C&gt;"));
+}
+
+#[test]
+fn rejects_malformed_xml_and_manages_cover_without_epub2_fallback() {
+    assert!(parse_opf_document(b"<package><unclosed>").is_err());
+
+    let mut doc = parse_opf_document(SAMPLE_OPF_3.as_bytes()).unwrap();
+    doc.set_cover_id("alt", false);
+    assert_eq!(doc.active_cover_id().as_deref(), Some("alt"));
+    assert!(!doc
+        .metadata
+        .iter()
+        .any(|m| m.kind == MetaKind::Meta && m.meta_name() == Some("cover")));
+
+    doc.clear_cover_if_matches("cover");
+    assert_eq!(doc.active_cover_id().as_deref(), Some("alt"));
+    doc.clear_cover_if_matches("alt");
+    assert!(doc.active_cover_id().is_none());
+}

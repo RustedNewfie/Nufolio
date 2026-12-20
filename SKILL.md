@@ -38,6 +38,7 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 
 - `cargo fmt --check`
 - `cargo test`
+- `NUFOLIO_CORPUS_DIR=/path/to/epubs cargo test --test corpus_tests -- --nocapture` (optional real-world EPUB corpus runner; never modifies source files)
 - `cargo clippy --all-targets -- -D warnings`
 - `bash scripts/check-version-sync.sh`
 - `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`)

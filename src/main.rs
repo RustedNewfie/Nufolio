@@ -1,13 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use eframe::egui;
-use nufolio_epub_editor::app::{load_app_icon_data, App};
+use nufolio_epub_editor::{
+    app::{load_app_icon_data, App},
+    types::APP_NAME,
+};
 
 fn main() -> eframe::Result<()> {
     let icon = load_app_icon_data();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Nufolio - EPUB Metadata & Cover Editor")
+            .with_title(APP_NAME)
             .with_inner_size([1180.0, 760.0])
             .with_min_inner_size([920.0, 620.0])
             .with_drag_and_drop(true)
@@ -16,7 +19,7 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "Nufolio - EPUB Metadata & Cover Editor",
+        APP_NAME,
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
     )

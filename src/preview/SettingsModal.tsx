@@ -184,7 +184,7 @@ export function SettingsModal({
           <div className={`pt-4 border-t space-y-3 ${divider}`}>
             <h3 className="text-sm font-bold flex items-center gap-2">
               <SlidersHorizontal className="w-4 h-4" />
-              <span>EPUB Save Behavior</span>
+              <span>{tr.heading_save_behavior}</span>
             </h3>
 
             <label className="flex items-start gap-2.5 text-xs cursor-pointer">

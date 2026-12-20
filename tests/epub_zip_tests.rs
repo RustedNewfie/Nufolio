@@ -88,10 +88,110 @@ fn save_in_place_and_add_remove_image_roundtrip() {
     assert_eq!(report.compression_level, 9);
 
     let mut reopened = EpubBook::open(&epub_path).unwrap();
+    assert!(!reopened.dirty);
+    assert_eq!(
+        reopened.opf.active_cover_id().as_deref(),
+        Some(img_id.as_str())
+    );
     let images = reopened.list_images();
     assert_eq!(images.len(), 1);
     let path = images[0].archive_path.clone();
     reopened.remove_image(&path).unwrap();
     assert!(reopened.list_images().is_empty());
     assert!(reopened.opf.active_cover_id().is_none());
+}
+
+#[test]
+fn rejects_empty_image_and_missing_remove_without_dirtying() {
+    let dir = tempdir().unwrap();
+    let epub_path = dir.path().join("guards.epub");
+    write_max_compressed_epub(File::create(&epub_path).unwrap(), &build_fixture_entries()).unwrap();
+
+    let mut book = EpubBook::open(&epub_path).unwrap();
+    assert!(book
+        .add_image_bytes("empty.png", "image/png", Vec::new(), false, true)
+        .is_err());
+    assert!(!book.dirty);
+
+    assert!(book.remove_image("OEBPS/images/does-not-exist.png").is_err());
+    assert!(!book.dirty);
+}
+
+#[test]
+fn save_to_writes_copy_and_preserves_original_and_manual_timestamp() {
+    let dir = tempdir().unwrap();
+    let orig_path = dir.path().join("original.epub");
+    let copy_path = dir.path().join("copy.epub");
+    let mut entries = build_fixture_entries();
+    entries.insert(
+        "OEBPS/content.opf".into(),
+        br#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:fixture-2</dc:identifier>
+    <dc:title>Original Title</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2024-05-01T12:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#
+            .to_vec(),
+    );
+    write_max_compressed_epub(File::create(&orig_path).unwrap(), &entries).unwrap();
+
+    let mut book = EpubBook::open(&orig_path).unwrap();
+    book.opf.set_first_dc("dc:title", "Updated Copy Title");
+    book.dirty = true;
+    let prefs = Prefs {
+        auto_update_modified: false,
+        ..Prefs::default()
+    };
+    let report = book.save_to(&copy_path, &prefs).unwrap();
+    assert_eq!(report.path, copy_path);
+    assert!(!book.dirty);
+
+    let orig = EpubBook::open(&orig_path).unwrap();
+    assert_eq!(orig.opf.first_dc("dc:title"), Some("Original Title"));
+
+    let copy = EpubBook::open(&copy_path).unwrap();
+    assert_eq!(copy.opf.first_dc("dc:title"), Some("Updated Copy Title"));
+    assert!(copy
+        .serialized_opf_xml()
+        .unwrap()
+        .contains("2024-05-01T12:00:00Z"));
+}
+
+#[test]
+fn rejects_corrupt_zip_missing_container_and_path_traversal() {
+    use std::io::Write;
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    let dir = tempdir().unwrap();
+
+    let corrupt = dir.path().join("corrupt.epub");
+    std::fs::write(&corrupt, b"not a zip archive").unwrap();
+    assert!(EpubBook::open(&corrupt).is_err());
+
+    let no_container = dir.path().join("no-container.epub");
+    {
+        let mut z = ZipWriter::new(File::create(&no_container).unwrap());
+        z.start_file("OEBPS/content.opf", SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(b"<package/>").unwrap();
+        z.finish().unwrap();
+    }
+    assert!(EpubBook::open(&no_container).is_err());
+
+    let traversal = dir.path().join("traversal.epub");
+    {
+        let mut z = ZipWriter::new(File::create(&traversal).unwrap());
+        z.start_file("../evil.xml", SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(b"<evil/>").unwrap();
+        z.finish().unwrap();
+    }
+    assert!(EpubBook::open(&traversal).is_err());
 }

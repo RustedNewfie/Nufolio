@@ -1,6 +1,7 @@
 use eframe::egui;
 use nufolio_epub_editor::app::{
-    eink_visuals, made_with_layout_job, ABOUT_HEART_COLOR, DEFAULT_APP_ICON_BYTES,
+    eink_visuals, log_line_color, made_with_layout_job, LogKind, ABOUT_HEART_COLOR,
+    DEFAULT_APP_ICON_BYTES,
 };
 use nufolio_epub_editor::types::AppTheme;
 
@@ -28,6 +29,42 @@ fn about_heart_color_matches_nuflow_crimson() {
         .sections
         .iter()
         .any(|s| s.format.color == ABOUT_HEART_COLOR));
+
+    let emoji_job = made_with_layout_job(
+        "Made with \u{2764}\u{FE0F} by RustedNewfie",
+        egui::FontId::proportional(13.0),
+        egui::Color32::WHITE,
+    );
+    assert!(emoji_job
+        .sections
+        .iter()
+        .any(|s| s.format.color == ABOUT_HEART_COLOR));
+
+    let plain_job = made_with_layout_job(
+        "Made by RustedNewfie",
+        egui::FontId::proportional(13.0),
+        egui::Color32::BLACK,
+    );
+    assert_eq!(plain_job.sections.len(), 1);
+    assert_eq!(plain_job.sections[0].format.color, egui::Color32::BLACK);
+}
+
+#[test]
+fn log_colors_adapt_to_light_and_dark_themes() {
+    assert_eq!(log_line_color(LogKind::Info, false), egui::Color32::BLACK);
+    assert_eq!(log_line_color(LogKind::Info, true), egui::Color32::WHITE);
+    assert_ne!(
+        log_line_color(LogKind::Error, false),
+        log_line_color(LogKind::Error, true)
+    );
+    assert_ne!(
+        log_line_color(LogKind::Warning, false),
+        log_line_color(LogKind::Warning, true)
+    );
+    assert_ne!(
+        log_line_color(LogKind::Success, false),
+        log_line_color(LogKind::Success, true)
+    );
 }
 
 #[test]

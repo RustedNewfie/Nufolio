@@ -56,3 +56,56 @@ fn generates_collision_free_paths_and_manifest_ids() {
     let id = next_unique_manifest_id(&opf, "cover.png");
     assert_eq!(id, "cover_1");
 }
+
+#[test]
+fn matches_xhtml_refs_case_insensitively_with_boundaries_and_counts_orphans() {
+    let opf = make_opf();
+    let mut entries = BTreeMap::new();
+    entries.insert("OEBPS/images/cover.png".into(), vec![1, 2]);
+    entries.insert("OEBPS/images/orphan.jpg".into(), vec![3, 4]);
+    entries.insert(
+        "OEBPS/text/CH1.XHTML".into(),
+        b"<img src=\"../images/my-cover.png\"/><img src=\"../images/orphan.jpg\"/>".to_vec(),
+    );
+
+    let inv = build_image_inventory("OEBPS/content.opf", &opf, &entries);
+    let cover = inv.iter().find(|a| a.id == "cover").unwrap();
+    assert_eq!(cover.xhtml_refs, 0);
+
+    let orphan = inv.iter().find(|a| a.is_orphan).unwrap();
+    assert_eq!(orphan.xhtml_refs, 1);
+}
+
+#[test]
+fn sanitizes_dotfiles_and_defaults_empty_manifest_image_dir() {
+    let empty_opf = parse_opf_document(
+        br#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:empty</dc:identifier>
+    <dc:title>Empty</dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest/>
+  <spine/>
+</package>"#,
+    )
+    .unwrap();
+    let entries = BTreeMap::new();
+
+    let (href, archive_path) =
+        next_unique_image_location("OEBPS/content.opf", &empty_opf, &entries, ".png");
+    assert_eq!(href, "images/image.png");
+    assert_eq!(archive_path, "OEBPS/images/image.png");
+
+    let (special_href, _) = next_unique_image_location(
+        "OEBPS/content.opf",
+        &empty_opf,
+        &entries,
+        "my cover (final)!.JPG",
+    );
+    assert_eq!(special_href, "images/my_cover__final__.jpg");
+
+    assert_eq!(next_unique_manifest_id(&empty_opf, ".png"), "image");
+    assert_eq!(next_unique_manifest_id(&empty_opf, "123.png"), "img_123");
+}

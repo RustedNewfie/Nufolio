@@ -204,7 +204,7 @@ impl App {
                 ui.separator();
                 ui.horizontal(|ui| {
                     draw_icon(ui, self.icons.as_ref().map(|i| &i.sliders), 17.0);
-                    ui.heading("EPUB Save Behavior");
+                    ui.heading(tr.heading_save_behavior);
                 });
                 ui.checkbox(
                     &mut self.prefs.auto_update_modified,
@@ -221,15 +221,32 @@ impl App {
                         .clicked()
                     {
                         self.prefs.language = Some(self.lang);
-                        let _ = save_prefs(&self.prefs);
-                        self.push_log(super::console::LogKind::Success, tr.msg_saved_defaults);
+                        match save_prefs(&self.prefs) {
+                            Ok(()) => {
+                                self.push_log(
+                                    super::console::LogKind::Success,
+                                    tr.msg_saved_defaults,
+                                );
+                            }
+                            Err(err) => {
+                                self.push_log(
+                                    super::console::LogKind::Error,
+                                    format!("Could not save settings: {err}"),
+                                );
+                            }
+                        }
                         refresh_menu = true;
                     }
                     if ui.button(tr.btn_reset_defaults).clicked() {
                         self.prefs = Prefs::default();
                         self.lang = i18n::detect_system_language();
                         ctx.set_visuals(eink_visuals(self.prefs.theme));
-                        let _ = save_prefs(&self.prefs);
+                        if let Err(err) = save_prefs(&self.prefs) {
+                            self.push_log(
+                                super::console::LogKind::Warning,
+                                format!("Reset in memory, but failed to persist settings: {err}"),
+                            );
+                        }
                         refresh_menu = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

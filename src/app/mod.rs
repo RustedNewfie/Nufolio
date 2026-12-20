@@ -29,6 +29,13 @@ pub enum EditorTab {
     OpfXml,
 }
 
+#[derive(Clone, Debug)]
+enum PendingBookAction {
+    OpenPath(PathBuf),
+    PickOpen,
+    CloseBook,
+}
+
 pub struct App {
     pub book: Option<EpubBook>,
     pub selected_image_path: Option<String>,
@@ -38,6 +45,7 @@ pub struct App {
     pub show_about: bool,
     pub show_settings: bool,
     pub pending_remove_image: Option<String>,
+    pending_action: Option<PendingBookAction>,
     pub log: Vec<LogLine>,
     icons: Option<AppIcons>,
     app_icon_texture: Option<egui::TextureHandle>,
@@ -106,6 +114,7 @@ impl App {
             show_about: false,
             show_settings: false,
             pending_remove_image: None,
+            pending_action: None,
             log: Vec::new(),
             icons,
             app_icon_texture,
@@ -157,6 +166,27 @@ impl App {
             }
             Err(err) => {
                 self.push_log(LogKind::Error, format!("Failed to open EPUB: {err}"));
+            }
+        }
+    }
+
+    fn request_action(&mut self, action: PendingBookAction) {
+        if self.book.as_ref().is_some_and(|b| b.dirty) {
+            self.pending_action = Some(action);
+        } else {
+            self.execute_book_action(action);
+        }
+    }
+
+    fn execute_book_action(&mut self, action: PendingBookAction) {
+        match action {
+            PendingBookAction::OpenPath(path) => self.open_epub_path(&path),
+            PendingBookAction::PickOpen => self.pick_open_file(),
+            PendingBookAction::CloseBook => {
+                self.book = None;
+                self.selected_image_path = None;
+                self.cover_texture = None;
+                self.push_log(LogKind::Info, "Closed current EPUB.");
             }
         }
     }
@@ -251,15 +281,20 @@ impl App {
             self.cover_texture = None;
             return;
         };
-        if let Ok(decoded) = image::load_from_memory(bytes) {
-            let rgba = decoded.to_rgba8();
-            let size = [rgba.width() as usize, rgba.height() as usize];
-            let tex = ctx.load_texture(
-                format!("preview_{path}"),
-                egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
-                egui::TextureOptions::LINEAR,
-            );
-            self.cover_texture = Some((path, tex));
+        match image::load_from_memory(bytes) {
+            Ok(decoded) => {
+                let rgba = decoded.to_rgba8();
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                let tex = ctx.load_texture(
+                    format!("preview_{path}"),
+                    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
+                    egui::TextureOptions::LINEAR,
+                );
+                self.cover_texture = Some((path, tex));
+            }
+            Err(_) => {
+                self.cover_texture = None;
+            }
         }
     }
 
@@ -277,7 +312,424 @@ impl App {
                 .map(|e| e.eq_ignore_ascii_case("epub"))
                 .unwrap_or(false)
         }) {
-            self.open_epub_path(&first);
+            self.request_action(PendingBookAction::OpenPath(first));
+        }
+    }
+
+    fn render_header(&mut self, ui: &mut egui::Ui) {
+        let tr = self.lang.tr();
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if let Some(tex) = self.app_icon_texture.as_ref() {
+                let sized = egui::load::SizedTexture::new(tex.id(), egui::vec2(26.0, 26.0));
+                ui.add(egui::Image::from_texture(sized).fit_to_exact_size(egui::vec2(26.0, 26.0)));
+            }
+            ui.heading(APP_NAME);
+            if let Some(book) = &self.book {
+                ui.separator();
+                let name = book
+                    .source_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("book.epub");
+                ui.monospace(format!(
+                    "{name} · {}{}",
+                    book.opf.version.label(),
+                    if book.dirty {
+                        format!(" · {}", tr.label_unsaved)
+                    } else {
+                        String::new()
+                    }
+                ));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let tr = self.lang.tr();
+                if ui
+                    .add(secondary_icon_button(
+                        self.icons.as_ref().map(|i| &i.about),
+                        tr.btn_about,
+                        ui,
+                        true,
+                    ))
+                    .clicked()
+                {
+                    self.show_about = true;
+                }
+                if ui
+                    .add(secondary_icon_button(
+                        self.icons.as_ref().map(|i| &i.settings),
+                        tr.btn_settings,
+                        ui,
+                        true,
+                    ))
+                    .clicked()
+                {
+                    self.show_settings = true;
+                }
+                let has_book = self.book.is_some();
+                if ui
+                    .add(secondary_icon_button(
+                        self.icons.as_ref().map(|i| &i.folder),
+                        tr.btn_save_as,
+                        ui,
+                        has_book,
+                    ))
+                    .clicked()
+                {
+                    self.save_current(true);
+                }
+                if ui
+                    .add(primary_icon_button(
+                        self.icons.as_ref().map(|i| &i.compress),
+                        tr.btn_save,
+                        ui,
+                        has_book,
+                    ))
+                    .clicked()
+                {
+                    self.save_current(false);
+                }
+                if ui
+                    .add(secondary_icon_button(
+                        self.icons.as_ref().map(|i| &i.add_files),
+                        tr.btn_open_epub,
+                        ui,
+                        true,
+                    ))
+                    .clicked()
+                {
+                    self.request_action(PendingBookAction::PickOpen);
+                }
+            });
+        });
+        ui.add_space(6.0);
+    }
+
+    fn render_empty_state(&mut self, ui: &mut egui::Ui) {
+        let tr = self.lang.tr();
+        ui.centered_and_justified(|ui| {
+            eink_card_frame(ui).show(ui, |ui| {
+                ui.set_max_width(440.0);
+                ui.vertical_centered(|ui| {
+                    draw_icon(ui, self.icons.as_ref().map(|i| &i.book), 32.0);
+                    ui.add_space(8.0);
+                    ui.heading(tr.heading_drop_epub);
+                    ui.add_space(4.0);
+                    ui.label("One file at a time. Saves back to the original file with maximum DEFLATE level 9 compression.");
+                    ui.add_space(12.0);
+                    let open_label = format!("{}…", tr.btn_open_epub);
+                    if ui
+                        .add(primary_icon_button(
+                            self.icons.as_ref().map(|i| &i.add_files),
+                            &open_label,
+                            ui,
+                            true,
+                        ))
+                        .clicked()
+                    {
+                        self.pick_open_file();
+                    }
+                });
+            });
+        });
+    }
+
+    fn render_cover_panel(&mut self, ui: &mut egui::Ui) {
+        let tr = self.lang.tr();
+        let mut set_cover_req: Option<(String, String)> = None;
+        eink_card_frame(ui).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                draw_icon(ui, self.icons.as_ref().map(|i| &i.preview), 16.0);
+                ui.heading(tr.heading_cover_images);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.add_files),
+                            tr.btn_add_image,
+                            ui,
+                            true,
+                        ))
+                        .clicked()
+                    {
+                        self.pick_add_image();
+                    }
+                });
+            });
+            ui.separator();
+            if let Some((_, tex)) = &self.cover_texture {
+                let nat = tex.size_vec2();
+                let sized = egui::load::SizedTexture::new(tex.id(), nat);
+                ui.centered_and_justified(|ui| {
+                    ui.add(
+                        egui::Image::from_texture(sized)
+                            .max_size(egui::vec2(300.0, 380.0))
+                            .maintain_aspect_ratio(true),
+                    );
+                });
+            } else {
+                ui.label("No previewable image selected.");
+            }
+            ui.add_space(8.0);
+            let images = self
+                .book
+                .as_ref()
+                .map(|b| b.list_images())
+                .unwrap_or_default();
+            egui::ScrollArea::vertical()
+                .max_height(210.0)
+                .show(ui, |ui| {
+                    for asset in images {
+                        let selected =
+                            self.selected_image_path.as_deref() == Some(asset.archive_path.as_str());
+                        ui.horizontal(|ui| {
+                            let label = format!(
+                                "{}{}",
+                                if asset.is_cover { "[Cover] " } else { "" },
+                                asset.archive_path
+                            );
+                            if ui.selectable_label(selected, label).clicked() {
+                                self.selected_image_path = Some(asset.archive_path.clone());
+                            }
+                            if !asset.is_cover
+                                && !asset.is_orphan
+                                && ui.small_button(tr.btn_set_cover).clicked()
+                            {
+                                set_cover_req = Some((asset.id.clone(), asset.archive_path.clone()));
+                            }
+                            if ui.small_button(tr.btn_remove).clicked() {
+                                self.pending_remove_image = Some(asset.archive_path.clone());
+                            }
+                        });
+                    }
+                });
+        });
+
+        if let Some((id, archive_path)) = set_cover_req {
+            let write_fb = self.prefs.write_epub2_cover_meta;
+            let result = self
+                .book
+                .as_mut()
+                .map(|book| book.set_cover(&id, write_fb));
+            match result {
+                Some(Ok(())) => {
+                    self.selected_image_path = Some(archive_path.clone());
+                    self.push_log(LogKind::Success, format!("Set '{archive_path}' as active cover."));
+                }
+                Some(Err(err)) => {
+                    self.push_log(LogKind::Error, format!("Could not set cover: {err}"));
+                }
+                None => {}
+            }
+        }
+    }
+
+    fn render_metadata_panel(&mut self, ui: &mut egui::Ui) {
+        let tr = self.lang.tr();
+        let mut close_book_clicked = false;
+        eink_card_frame(ui).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.active_tab, EditorTab::Metadata, tr.tab_metadata);
+                ui.selectable_value(&mut self.active_tab, EditorTab::AllTags, tr.tab_all_tags);
+                ui.selectable_value(&mut self.active_tab, EditorTab::OpfXml, tr.tab_opf_xml);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button(tr.btn_close_book).clicked() {
+                        close_book_clicked = true;
+                    }
+                });
+            });
+            ui.separator();
+
+            match self.active_tab {
+                EditorTab::Metadata => {
+                    if let Some(book) = self.book.as_mut() {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            for (label, tag) in [
+                                ("Title", "dc:title"),
+                                ("Author", "dc:creator"),
+                                ("Language", "dc:language"),
+                                ("Identifier", "dc:identifier"),
+                                ("Publisher", "dc:publisher"),
+                                ("Date", "dc:date"),
+                                ("Rights", "dc:rights"),
+                                ("Description", "dc:description"),
+                            ] {
+                                let mut val = book.opf.first_dc(tag).unwrap_or("").to_string();
+                                ui.label(label);
+                                let changed = if tag == "dc:description" {
+                                    ui.text_edit_multiline(&mut val).changed()
+                                } else {
+                                    ui.text_edit_singleline(&mut val).changed()
+                                };
+                                if changed {
+                                    book.opf.set_first_dc(tag, &val);
+                                    book.dirty = true;
+                                }
+                                ui.add_space(4.0);
+                            }
+                        });
+                    }
+                }
+                EditorTab::AllTags => {
+                    if let Some(book) = self.book.as_mut() {
+                        if ui.small_button("+ Add Dublin Core Entry").clicked() {
+                            let uid = book.opf.alloc_uid();
+                            book.add_meta_entry(MetaEntry::new_dc(uid, "dc:subject", ""));
+                        }
+                        let mut remove_idx: Option<usize> = None;
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            for (idx, entry) in book.opf.metadata.iter_mut().enumerate() {
+                                ui.horizontal(|ui| {
+                                    ui.monospace(&entry.name);
+                                    let changed = if entry.kind == MetaKind::Meta
+                                        && entry.attrs.contains_key("content")
+                                    {
+                                        let mut c = entry
+                                            .attrs
+                                            .get("content")
+                                            .cloned()
+                                            .unwrap_or_default();
+                                        let res = ui.text_edit_singleline(&mut c).changed();
+                                        if res {
+                                            entry.attrs.insert("content".into(), c);
+                                        }
+                                        res
+                                    } else {
+                                        ui.text_edit_singleline(&mut entry.value).changed()
+                                    };
+                                    if changed {
+                                        book.dirty = true;
+                                    }
+                                    if ui.small_button("×").clicked() {
+                                        remove_idx = Some(idx);
+                                    }
+                                });
+                            }
+                        });
+                        if let Some(idx) = remove_idx {
+                            book.opf.metadata.remove(idx);
+                            book.dirty = true;
+                        }
+                    }
+                }
+                EditorTab::OpfXml => {
+                    if let Some(book) = &self.book {
+                        let xml = book.serialized_opf_xml().unwrap_or_default();
+                        egui::ScrollArea::both().show(ui, |ui| {
+                            ui.monospace(xml);
+                        });
+                    }
+                }
+            }
+        });
+        if close_book_clicked {
+            self.request_action(PendingBookAction::CloseBook);
+        }
+    }
+
+    fn render_remove_image_dialog(&mut self, ctx: &egui::Context) {
+        let Some(path_to_remove) = self.pending_remove_image.clone() else {
+            return;
+        };
+        let tr = self.lang.tr();
+        let mut removed_result: Option<anyhow::Result<()>> = None;
+        egui::Window::new(tr.remove_image_title)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label(format!("Remove '{path_to_remove}' from this EPUB archive?"));
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(primary_icon_button(
+                            self.icons.as_ref().map(|i| &i.clear),
+                            tr.btn_remove,
+                            ui,
+                            true,
+                        ))
+                        .clicked()
+                    {
+                        removed_result = self
+                            .book
+                            .as_mut()
+                            .map(|book| book.remove_image(&path_to_remove));
+                        if matches!(removed_result, Some(Ok(())))
+                            && self.selected_image_path.as_deref() == Some(path_to_remove.as_str())
+                        {
+                            self.selected_image_path = None;
+                            self.cover_texture = None;
+                        }
+                        self.pending_remove_image = None;
+                    }
+                    if ui.button(tr.btn_cancel).clicked() {
+                        self.pending_remove_image = None;
+                    }
+                });
+            });
+
+        match removed_result {
+            Some(Ok(())) => {
+                self.push_log(
+                    LogKind::Warning,
+                    format!("Removed '{path_to_remove}' from EPUB archive."),
+                );
+            }
+            Some(Err(err)) => {
+                self.push_log(LogKind::Error, format!("Could not remove image: {err}"));
+            }
+            None => {}
+        }
+    }
+
+    fn render_unsaved_dialog(&mut self, ctx: &egui::Context) {
+        let Some(action) = self.pending_action.clone() else {
+            return;
+        };
+        let tr = self.lang.tr();
+        let mut save_and_continue = false;
+        let mut discard_and_continue = false;
+        let mut cancel = false;
+
+        egui::Window::new(tr.unsaved_title)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(380.0);
+                ui.label(tr.unsaved_prompt);
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(primary_icon_button(
+                            self.icons.as_ref().map(|i| &i.compress),
+                            tr.btn_save,
+                            ui,
+                            true,
+                        ))
+                        .clicked()
+                    {
+                        save_and_continue = true;
+                    }
+                    if ui.button(tr.btn_discard).clicked() {
+                        discard_and_continue = true;
+                    }
+                    if ui.button(tr.btn_cancel).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+
+        if cancel {
+            self.pending_action = None;
+        } else if discard_and_continue {
+            self.pending_action = None;
+            self.execute_book_action(action);
+        } else if save_and_continue {
+            self.save_current(false);
+            if !self.book.as_ref().is_some_and(|b| b.dirty) {
+                self.pending_action = None;
+                self.execute_book_action(action);
+            }
         }
     }
 }
@@ -288,12 +740,17 @@ impl eframe::App for App {
         self.poll_dropped_files(&ctx);
 
         #[cfg(target_os = "macos")]
-        if let Some(menu) = &self.native_menu {
-            for action in menu.poll_actions() {
+        {
+            let actions = self
+                .native_menu
+                .as_ref()
+                .map(|m| m.poll_actions())
+                .unwrap_or_default();
+            for action in actions {
                 match action {
                     menu::MenuAction::About => self.show_about = true,
                     menu::MenuAction::Settings => self.show_settings = true,
-                    menu::MenuAction::Open => self.pick_open_file(),
+                    menu::MenuAction::Open => self.request_action(PendingBookAction::PickOpen),
                     menu::MenuAction::Save => self.save_current(false),
                     menu::MenuAction::SaveAs => self.save_current(true),
                 }
@@ -302,96 +759,15 @@ impl eframe::App for App {
 
         self.ensure_preview_texture(&ctx);
 
-        egui::Panel::top("nufolio_header").show(ui, |ui| {
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if let Some(tex) = self.app_icon_texture.as_ref() {
-                    let sized = egui::load::SizedTexture::new(tex.id(), egui::vec2(26.0, 26.0));
-                    ui.add(
-                        egui::Image::from_texture(sized).fit_to_exact_size(egui::vec2(26.0, 26.0)),
-                    );
-                }
-                ui.heading(APP_NAME);
-                if let Some(book) = &self.book {
-                    ui.separator();
-                    let name = book
-                        .source_path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("book.epub");
-                    ui.monospace(format!(
-                        "{name} · {}{}",
-                        book.opf.version.label(),
-                        if book.dirty { " · Unsaved" } else { "" }
-                    ));
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let tr = self.lang.tr();
-                    if ui
-                        .add(secondary_icon_button(
-                            self.icons.as_ref().map(|i| &i.about),
-                            tr.btn_about,
-                            ui,
-                            true,
-                        ))
-                        .clicked()
-                    {
-                        self.show_about = true;
-                    }
-                    if ui
-                        .add(secondary_icon_button(
-                            self.icons.as_ref().map(|i| &i.settings),
-                            tr.btn_settings,
-                            ui,
-                            true,
-                        ))
-                        .clicked()
-                    {
-                        self.show_settings = true;
-                    }
-                    let has_book = self.book.is_some();
-                    if ui
-                        .add(secondary_icon_button(
-                            self.icons.as_ref().map(|i| &i.folder),
-                            "Save As",
-                            ui,
-                            has_book,
-                        ))
-                        .clicked()
-                    {
-                        self.save_current(true);
-                    }
-                    if ui
-                        .add(primary_icon_button(
-                            self.icons.as_ref().map(|i| &i.compress),
-                            "Save",
-                            ui,
-                            has_book,
-                        ))
-                        .clicked()
-                    {
-                        self.save_current(false);
-                    }
-                    if ui
-                        .add(secondary_icon_button(
-                            self.icons.as_ref().map(|i| &i.add_files),
-                            "Open EPUB",
-                            ui,
-                            true,
-                        ))
-                        .clicked()
-                    {
-                        self.pick_open_file();
-                    }
-                });
-            });
-            ui.add_space(6.0);
-        });
+        egui::Panel::top("nufolio_header").show(ui, |ui| self.render_header(ui));
 
         egui::Panel::bottom("nufolio_log").show(ui, |ui| {
             ui.add_space(4.0);
             if let Some(last) = self.log.last() {
-                ui.colored_label(log_line_color(last.kind, self.prefs.theme.is_dark()), &last.message);
+                ui.colored_label(
+                    log_line_color(last.kind, self.prefs.theme.is_dark()),
+                    &last.message,
+                );
             } else {
                 ui.small("Ready · Open or drop a single .epub file to inspect and edit metadata & cover.");
             }
@@ -400,204 +776,17 @@ impl eframe::App for App {
 
         egui::CentralPanel::default().show(ui, |ui| {
             if self.book.is_none() {
-                ui.centered_and_justified(|ui| {
-                    eink_card_frame(ui).show(ui, |ui| {
-                        ui.set_max_width(440.0);
-                        ui.vertical_centered(|ui| {
-                            draw_icon(ui, self.icons.as_ref().map(|i| &i.book), 32.0);
-                            ui.add_space(8.0);
-                            ui.heading("Drop an EPUB file here");
-                            ui.add_space(4.0);
-                            ui.label("One file at a time. Saves back to the original file with maximum DEFLATE level 9 compression.");
-                            ui.add_space(12.0);
-                            if ui
-                                .add(primary_icon_button(self.icons.as_ref().map(|i| &i.add_files), "Open EPUB…", ui, true))
-                                .clicked()
-                            {
-                                self.pick_open_file();
-                            }
-                        });
-                    });
-                });
+                self.render_empty_state(ui);
                 return;
             }
-
             ui.columns(2, |cols| {
-                // Left column: Cover Preview & Image Manager
-                eink_card_frame(&cols[0]).show(&mut cols[0], |ui| {
-                    ui.horizontal(|ui| {
-                        draw_icon(ui, self.icons.as_ref().map(|i| &i.preview), 16.0);
-                        ui.heading("Cover Preview & Images");
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .add(secondary_icon_button(self.icons.as_ref().map(|i| &i.add_files), "Add Image", ui, true))
-                                .clicked()
-                            {
-                                self.pick_add_image();
-                            }
-                        });
-                    });
-                    ui.separator();
-                    if let Some((_, tex)) = &self.cover_texture {
-                        let sized = egui::load::SizedTexture::new(tex.id(), egui::vec2(260.0, 340.0));
-                        ui.centered_and_justified(|ui| {
-                            ui.add(egui::Image::from_texture(sized).max_size(egui::vec2(300.0, 380.0)));
-                        });
-                    } else {
-                        ui.label("No cover image selected.");
-                    }
-                    ui.add_space(8.0);
-                    let images = self.book.as_ref().map(|b| b.list_images()).unwrap_or_default();
-                    egui::ScrollArea::vertical().max_height(210.0).show(ui, |ui| {
-                        for asset in images {
-                            let selected = self.selected_image_path.as_deref() == Some(asset.archive_path.as_str());
-                            ui.horizontal(|ui| {
-                                let label = format!(
-                                    "{}{}",
-                                    if asset.is_cover { "[Cover] " } else { "" },
-                                    asset.archive_path
-                                );
-                                if ui.selectable_label(selected, label).clicked() {
-                                    self.selected_image_path = Some(asset.archive_path.clone());
-                                }
-                                if !asset.is_cover && !asset.is_orphan && ui.small_button("Set Cover").clicked() {
-                                    if let Some(book) = self.book.as_mut() {
-                                        let _ = book.set_cover(&asset.id, self.prefs.write_epub2_cover_meta);
-                                    }
-                                }
-                                if ui.small_button("Remove").clicked() {
-                                    self.pending_remove_image = Some(asset.archive_path.clone());
-                                }
-                            });
-                        }
-                    });
-                });
-
-                // Right column: Sigil-style Metadata Editor
-                eink_card_frame(&cols[1]).show(&mut cols[1], |ui| {
-                    ui.horizontal(|ui| {
-                        ui.selectable_value(&mut self.active_tab, EditorTab::Metadata, "Metadata");
-                        ui.selectable_value(&mut self.active_tab, EditorTab::AllTags, "All Tags");
-                        ui.selectable_value(&mut self.active_tab, EditorTab::OpfXml, "OPF XML");
-                    });
-                    ui.separator();
-
-                    match self.active_tab {
-                        EditorTab::Metadata => {
-                            if let Some(book) = self.book.as_mut() {
-                                egui::ScrollArea::vertical().show(ui, |ui| {
-                                    for (label, tag) in [
-                                        ("Title", "dc:title"),
-                                        ("Author", "dc:creator"),
-                                        ("Language", "dc:language"),
-                                        ("Identifier", "dc:identifier"),
-                                        ("Publisher", "dc:publisher"),
-                                        ("Date", "dc:date"),
-                                        ("Rights", "dc:rights"),
-                                        ("Description", "dc:description"),
-                                    ] {
-                                        let mut val = book.opf.first_dc(tag).unwrap_or("").to_string();
-                                        ui.label(label);
-                                        let changed = if tag == "dc:description" {
-                                            ui.text_edit_multiline(&mut val).changed()
-                                        } else {
-                                            ui.text_edit_singleline(&mut val).changed()
-                                        };
-                                        if changed {
-                                            book.opf.set_first_dc(tag, &val);
-                                            book.dirty = true;
-                                        }
-                                        ui.add_space(4.0);
-                                    }
-                                });
-                            }
-                        }
-                        EditorTab::AllTags => {
-                            if let Some(book) = self.book.as_mut() {
-                                if ui.small_button("+ Add Dublin Core Entry").clicked() {
-                                    let uid = book.opf.alloc_uid();
-                                    book.add_meta_entry(MetaEntry::new_dc(uid, "dc:subject", ""));
-                                }
-                                let mut remove_idx: Option<usize> = None;
-                                egui::ScrollArea::vertical().show(ui, |ui| {
-                                    for (idx, entry) in book.opf.metadata.iter_mut().enumerate() {
-                                        ui.horizontal(|ui| {
-                                            ui.monospace(&entry.name);
-                                            let changed = if entry.kind == MetaKind::Meta
-                                                && entry.attrs.contains_key("content")
-                                            {
-                                                let mut c = entry.attrs.get("content").cloned().unwrap_or_default();
-                                                let res = ui.text_edit_singleline(&mut c).changed();
-                                                if res {
-                                                    entry.attrs.insert("content".into(), c);
-                                                }
-                                                res
-                                            } else {
-                                                ui.text_edit_singleline(&mut entry.value).changed()
-                                            };
-                                            if changed {
-                                                book.dirty = true;
-                                            }
-                                            if ui.small_button("×").clicked() {
-                                                remove_idx = Some(idx);
-                                            }
-                                        });
-                                    }
-                                });
-                                if let Some(idx) = remove_idx {
-                                    book.opf.metadata.remove(idx);
-                                    book.dirty = true;
-                                }
-                            }
-                        }
-                        EditorTab::OpfXml => {
-                            if let Some(book) = &self.book {
-                                let xml = book.serialized_opf_xml().unwrap_or_default();
-                                egui::ScrollArea::both().show(ui, |ui| {
-                                    ui.monospace(xml);
-                                });
-                            }
-                        }
-                    }
-                });
+                self.render_cover_panel(&mut cols[0]);
+                self.render_metadata_panel(&mut cols[1]);
             });
         });
 
-        if let Some(path_to_remove) = self.pending_remove_image.clone() {
-            egui::Window::new("Remove Image")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                .show(&ctx, |ui| {
-                    ui.label(format!("Remove '{path_to_remove}' from this EPUB archive?"));
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add(primary_icon_button(
-                                self.icons.as_ref().map(|i| &i.clear),
-                                "Remove",
-                                ui,
-                                true,
-                            ))
-                            .clicked()
-                        {
-                            if let Some(book) = self.book.as_mut() {
-                                let _ = book.remove_image(&path_to_remove);
-                            }
-                            if self.selected_image_path.as_deref() == Some(path_to_remove.as_str())
-                            {
-                                self.selected_image_path = None;
-                                self.cover_texture = None;
-                            }
-                            self.pending_remove_image = None;
-                        }
-                        if ui.button("Cancel").clicked() {
-                            self.pending_remove_image = None;
-                        }
-                    });
-                });
-        }
-
+        self.render_unsaved_dialog(&ctx);
+        self.render_remove_image_dialog(&ctx);
         self.render_about_window(&ctx);
         self.render_settings_window(&ctx);
     }

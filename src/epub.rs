@@ -19,6 +19,7 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 pub const MIMETYPE_BYTES: &[u8] = b"application/epub+zip";
 pub const MAX_DEFLATE_LEVEL: i64 = 9;
+const MAX_PREALLOC_BYTES: usize = 4 * 1024 * 1024;
 
 /// In-memory representation of a single open EPUB file.
 #[derive(Clone, Debug)]
@@ -54,7 +55,10 @@ impl EpubBook {
             if name == "mimetype" {
                 continue;
             }
-            let mut buf = Vec::with_capacity(entry.size() as usize);
+            let prealloc = usize::try_from(entry.size())
+                .unwrap_or(MAX_PREALLOC_BYTES)
+                .min(MAX_PREALLOC_BYTES);
+            let mut buf = Vec::with_capacity(prealloc);
             entry.read_to_end(&mut buf)?;
             entries.insert(name, buf);
         }
@@ -135,6 +139,9 @@ impl EpubBook {
         make_cover: bool,
         write_epub2_fallback: bool,
     ) -> Result<String> {
+        if bytes.is_empty() {
+            bail!("Cannot add an empty image file: {file_name}");
+        }
         let (href, archive_path) =
             next_unique_image_location(&self.opf_path, &self.opf, &self.entries, file_name);
         let id = next_unique_manifest_id(&self.opf, file_name);
@@ -163,7 +170,10 @@ impl EpubBook {
             .find(|item| resolve_opf_href(&self.opf_path, &item.href) == archive_path)
             .map(|item| item.id.clone());
 
-        self.entries.remove(archive_path);
+        let removed_entry = self.entries.remove(archive_path).is_some();
+        if !removed_entry && removed_id.is_none() {
+            bail!("Image '{archive_path}' not found in EPUB archive");
+        }
         if let Some(id) = removed_id {
             self.opf.manifest.retain(|item| item.id != id);
             self.opf.clear_cover_if_matches(&id);
@@ -186,11 +196,13 @@ impl EpubBook {
 
     /// Saves atomically to a chosen destination path using maximum DEFLATE level 9 compression.
     pub fn save_to(&mut self, target_path: &Path, prefs: &Prefs) -> Result<SaveReport> {
+        let mut staged_opf = self.opf.clone();
         if prefs.auto_update_modified {
-            self.opf.touch_modified_now();
+            staged_opf.touch_modified_now();
         }
-        let opf_bytes = serialize_opf_document(&self.opf)?;
-        self.entries.insert(self.opf_path.clone(), opf_bytes);
+        let opf_bytes = serialize_opf_document(&staged_opf)?;
+        let mut staged_entries = self.entries.clone();
+        staged_entries.insert(self.opf_path.clone(), opf_bytes.clone());
 
         let parent_dir = target_path
             .parent()
@@ -200,7 +212,7 @@ impl EpubBook {
 
         let mut tmp = NamedTempFile::new_in(parent_dir)
             .with_context(|| format!("Unable to create temp file in {}", parent_dir.display()))?;
-        let entry_count = write_max_compressed_epub(tmp.as_file_mut(), &self.entries)?;
+        let entry_count = write_max_compressed_epub(tmp.as_file_mut(), &staged_entries)?;
         tmp.as_file_mut().flush()?;
 
         let saved_bytes = tmp.as_file().metadata()?.len();
@@ -208,6 +220,8 @@ impl EpubBook {
         tmp.persist(target_path)
             .map_err(|e| anyhow::anyhow!("Atomic save failed: {}", e.error))?;
 
+        self.opf = staged_opf;
+        self.entries.insert(self.opf_path.clone(), opf_bytes);
         self.source_path = target_path.to_path_buf();
         self.original_size_bytes = saved_bytes;
         self.dirty = false;

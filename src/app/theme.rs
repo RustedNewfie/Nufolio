@@ -80,10 +80,14 @@ impl AppIcons {
     }
 }
 
-pub fn load_app_icon_data() -> std::sync::Arc<egui::IconData> {
-    let decoded = image::load_from_memory(DEFAULT_APP_ICON_BYTES)
+fn decode_app_icon() -> image::RgbaImage {
+    image::load_from_memory(DEFAULT_APP_ICON_BYTES)
         .expect("bundled app icon PNG must decode")
-        .to_rgba8();
+        .to_rgba8()
+}
+
+pub fn load_app_icon_data() -> std::sync::Arc<egui::IconData> {
+    let decoded = decode_app_icon();
     let (width, height) = decoded.dimensions();
     std::sync::Arc::new(egui::IconData {
         rgba: decoded.into_raw(),
@@ -93,9 +97,7 @@ pub fn load_app_icon_data() -> std::sync::Arc<egui::IconData> {
 }
 
 pub fn load_app_icon_texture(ctx: &egui::Context) -> egui::TextureHandle {
-    let decoded = image::load_from_memory(DEFAULT_APP_ICON_BYTES)
-        .expect("bundled app icon PNG must decode")
-        .to_rgba8();
+    let decoded = decode_app_icon();
     let size = [decoded.width() as usize, decoded.height() as usize];
     let img = egui::ColorImage::from_rgba_unmultiplied(size, decoded.as_raw());
     ctx.load_texture("nufolio_app_icon", img, egui::TextureOptions::LINEAR)

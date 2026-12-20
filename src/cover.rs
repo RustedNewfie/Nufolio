@@ -17,7 +17,7 @@ pub fn build_image_inventory(
     let cover_id = opf.active_cover_id();
     let xhtml_blobs: Vec<String> = entries
         .iter()
-        .filter(|(p, _)| p.ends_with(".xhtml") || p.ends_with(".html") || p.ends_with(".htm"))
+        .filter(|(p, _)| is_xhtml_path(p))
         .map(|(_, data)| String::from_utf8_lossy(data).into_owned())
         .collect();
 
@@ -33,11 +33,7 @@ pub fn build_image_inventory(
         let data = entries.get(&archive_path);
         let size_bytes = data.map(|d| d.len()).unwrap_or(0);
         let dimensions = data.and_then(|d| decode_dimensions(d));
-        let file_name = archive_path.rsplit('/').next().unwrap_or(&archive_path);
-        let xhtml_refs = xhtml_blobs
-            .iter()
-            .filter(|doc| doc.contains(file_name) || doc.contains(&item.href))
-            .count();
+        let xhtml_refs = count_xhtml_refs(&xhtml_blobs, &archive_path, &item.href);
 
         assets.push(ImageAsset {
             id: item.id.clone(),
@@ -59,6 +55,7 @@ pub fn build_image_inventory(
         let Some(mime) = mime_for_image_path(Path::new(path)) else {
             continue;
         };
+        let xhtml_refs = count_xhtml_refs(&xhtml_blobs, path, path);
         assets.push(ImageAsset {
             id: "(orphan)".into(),
             href: path.clone(),
@@ -68,7 +65,7 @@ pub fn build_image_inventory(
             dimensions: decode_dimensions(data),
             is_cover: false,
             is_orphan: true,
-            xhtml_refs: 0,
+            xhtml_refs,
         });
     }
 
@@ -80,10 +77,65 @@ pub fn build_image_inventory(
     assets
 }
 
+fn is_xhtml_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm")
+}
+
+fn is_name_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '.' || ch == '-' || ch == '_'
+}
+
+fn doc_contains_bounded(doc: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let mut from = 0usize;
+    while let Some(rel) = doc[from..].find(needle) {
+        let start = from + rel;
+        let end = start + needle.len();
+        let prev_ok = doc[..start]
+            .chars()
+            .next_back()
+            .map(|c| !is_name_char(c))
+            .unwrap_or(true);
+        let next_ok = doc[end..]
+            .chars()
+            .next()
+            .map(|c| !is_name_char(c))
+            .unwrap_or(true);
+        if prev_ok && next_ok {
+            return true;
+        }
+        from = start + needle.len().max(1);
+    }
+    false
+}
+
+fn count_xhtml_refs(xhtml_blobs: &[String], archive_path: &str, href: &str) -> usize {
+    let file_name = archive_path.rsplit('/').next().unwrap_or(archive_path);
+    xhtml_blobs
+        .iter()
+        .filter(|doc| doc_contains_bounded(doc, file_name) || doc_contains_bounded(doc, href))
+        .count()
+}
+
 fn decode_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     image::load_from_memory(bytes)
         .ok()
         .map(|img| (img.width(), img.height()))
+}
+
+fn sanitize_segment(raw: &str, allow_dot: bool) -> String {
+    raw.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || (allow_dot && c == '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 /// Computes a collision-free `(href, archive_path)` inside the EPUB's image folder.
@@ -93,19 +145,20 @@ pub fn next_unique_image_location(
     entries: &BTreeMap<String, Vec<u8>>,
     raw_name: &str,
 ) -> (String, String) {
-    let sanitized: String = raw_name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let (stem, ext) = match sanitized.rsplit_once('.') {
+    let sanitized = sanitize_segment(raw_name, true);
+    let (raw_stem, raw_ext) = match sanitized.rsplit_once('.') {
         Some((s, e)) => (s, e.to_ascii_lowercase()),
         None => (sanitized.as_str(), "png".into()),
+    };
+    let stem = if raw_stem.trim_matches('_').is_empty() {
+        "image"
+    } else {
+        raw_stem
+    };
+    let ext = if raw_ext.is_empty() {
+        "png".to_string()
+    } else {
+        raw_ext
     };
 
     let image_dir = opf
@@ -137,19 +190,13 @@ pub fn next_unique_image_location(
 
 /// Generates a unique XML-safe manifest ID for an imported image.
 pub fn next_unique_manifest_id(opf: &OpfDocument, raw_name: &str) -> String {
-    let base: String = raw_name
-        .rsplit_once('.')
-        .map(|(s, _)| s)
-        .unwrap_or(raw_name)
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let stem = raw_name.rsplit_once('.').map(|(s, _)| s).unwrap_or(raw_name);
+    let sanitized = sanitize_segment(stem, false);
+    let base = if sanitized.trim_matches('_').is_empty() {
+        "image".to_string()
+    } else {
+        sanitized
+    };
     let prefix = if base.starts_with(|c: char| c.is_ascii_alphabetic()) {
         base
     } else {

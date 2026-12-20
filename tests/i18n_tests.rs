@@ -9,7 +9,18 @@ fn exposes_all_44_nuflow_languages_with_unique_codes() {
     for lang in Language::ALL {
         assert!(seen.insert(lang.code()), "duplicate code: {}", lang.code());
         assert!(!lang.native_name().is_empty());
-        assert!(!lang.tr().settings_title.is_empty());
+        let tr = lang.tr();
+        assert!(!tr.settings_title.is_empty());
+        assert!(!tr.menu_file.is_empty());
+        assert!(!tr.btn_open_epub.is_empty());
+        assert!(!tr.btn_save.is_empty());
+        assert!(!tr.btn_save_as.is_empty());
+        assert!(!tr.btn_close_book.is_empty());
+        assert!(!tr.unsaved_title.is_empty());
+        assert!(!tr.unsaved_prompt.is_empty());
+        assert!(!tr.btn_discard.is_empty());
+        assert!(!tr.heading_cover_images.is_empty());
+        assert!(!tr.heading_save_behavior.is_empty());
         assert!(!lang.theme_light_label().is_empty());
         assert!(!lang.theme_dark_label().is_empty());
     }

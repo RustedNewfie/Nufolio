@@ -135,6 +135,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
 
     let mut in_metadata = false;
     let mut in_manifest = false;
+    let mut metadata_depth = 0usize;
     let mut active_entry: Option<MetaEntry> = None;
     let mut buf = Vec::new();
 
@@ -142,52 +143,32 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => {
                 let qname = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                let local = qname.rsplit(':').next().unwrap_or(&qname);
+                let local = local_name(&qname);
                 let attrs = read_attrs(&e);
 
                 if local == "package" {
                     package_attrs = attrs;
-                } else if local == "metadata" {
+                } else if local == "metadata" && !in_metadata {
                     in_metadata = true;
+                    metadata_depth = 0;
                     metadata_attrs = attrs;
-                } else if local == "manifest" {
+                } else if local == "manifest" && !in_manifest {
                     in_manifest = true;
                 } else if in_metadata {
-                    let kind = if local == "meta" {
-                        MetaKind::Meta
-                    } else {
-                        MetaKind::DublinCore
-                    };
-                    active_entry = Some(MetaEntry {
-                        uid: next_uid,
-                        kind,
-                        name: qname,
-                        value: String::new(),
-                        attrs,
-                    });
-                    next_uid += 1;
+                    if metadata_depth == 0 {
+                        active_entry = Some(make_meta_entry(&mut next_uid, qname, local, attrs));
+                    }
+                    metadata_depth += 1;
                 } else if in_manifest && local == "item" {
                     manifest.push(item_from_attrs(attrs));
                 }
             }
             Ok(Event::Empty(e)) => {
                 let qname = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                let local = qname.rsplit(':').next().unwrap_or(&qname);
+                let local = local_name(&qname);
                 let attrs = read_attrs(&e);
-                if in_metadata {
-                    let kind = if local == "meta" {
-                        MetaKind::Meta
-                    } else {
-                        MetaKind::DublinCore
-                    };
-                    metadata.push(MetaEntry {
-                        uid: next_uid,
-                        kind,
-                        name: qname,
-                        value: String::new(),
-                        attrs,
-                    });
-                    next_uid += 1;
+                if in_metadata && metadata_depth == 0 {
+                    metadata.push(make_meta_entry(&mut next_uid, qname, local, attrs));
                 } else if in_manifest && local == "item" {
                     manifest.push(item_from_attrs(attrs));
                 }
@@ -201,15 +182,23 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
             }
             Ok(Event::End(e)) => {
                 let qname = String::from_utf8_lossy(e.name().as_ref()).into_owned();
-                let local = qname.rsplit(':').next().unwrap_or(&qname);
-                if local == "metadata" {
-                    in_metadata = false;
-                } else if local == "manifest" {
-                    in_manifest = false;
-                } else if in_metadata {
+                let local = local_name(&qname);
+                if local == "metadata" && in_metadata {
                     if let Some(mut entry) = active_entry.take() {
                         entry.value = entry.value.trim().to_string();
                         metadata.push(entry);
+                    }
+                    metadata_depth = 0;
+                    in_metadata = false;
+                } else if local == "manifest" && in_manifest {
+                    in_manifest = false;
+                } else if in_metadata && metadata_depth > 0 {
+                    metadata_depth -= 1;
+                    if metadata_depth == 0 {
+                        if let Some(mut entry) = active_entry.take() {
+                            entry.value = entry.value.trim().to_string();
+                            metadata.push(entry);
+                        }
                     }
                 }
             }
@@ -328,10 +317,83 @@ fn item_from_attrs(attrs: BTreeMap<String, String>) -> ManifestItem {
     }
 }
 
+fn local_name(qname: &str) -> &str {
+    qname.rsplit(':').next().unwrap_or(qname)
+}
+
+fn make_meta_entry(
+    next_uid: &mut u64,
+    name: String,
+    local: &str,
+    attrs: BTreeMap<String, String>,
+) -> MetaEntry {
+    let uid = *next_uid;
+    *next_uid += 1;
+    let kind = if local == "meta" {
+        MetaKind::Meta
+    } else {
+        MetaKind::DublinCore
+    };
+    MetaEntry {
+        uid,
+        kind,
+        name,
+        value: String::new(),
+        attrs,
+    }
+}
+
 fn extract_section(xml: &str, tag: &str) -> Option<String> {
     let open = format!("<{tag}");
     let close = format!("</{tag}>");
-    let start = xml.find(&open)?;
-    let end = xml[start..].find(&close)?;
-    Some(format!("  {}", &xml[start..start + end + close.len()]))
+    let mut search_from = 0usize;
+
+    while search_from < xml.len() {
+        let rest = &xml[search_from..];
+        let next_comment = rest.find("<!--");
+        let next_open = rest.find(&open);
+
+        if let Some(comment_rel) = next_comment {
+            if next_open.map(|o| comment_rel < o).unwrap_or(true) {
+                let comment_start = search_from + comment_rel;
+                let comment_end = xml[comment_start + 4..].find("-->")?;
+                search_from = comment_start + 4 + comment_end + 3;
+                continue;
+            }
+        }
+
+        let open_rel = next_open?;
+        let start = search_from + open_rel;
+        let after_name = start + open.len();
+        let next_ch = xml[after_name..].chars().next()?;
+        if !(next_ch.is_ascii_whitespace() || next_ch == '>' || next_ch == '/') {
+            search_from = after_name;
+            continue;
+        }
+
+        // Find the end of the opening tag while ignoring `>` inside quoted attribute values.
+        let mut quote: Option<char> = None;
+        let mut tag_end: Option<usize> = None;
+        for (offset, ch) in xml[after_name..].char_indices() {
+            match quote {
+                Some(q) if ch == q => quote = None,
+                Some(_) => {}
+                None if ch == '"' || ch == '\'' => quote = Some(ch),
+                None if ch == '>' => {
+                    tag_end = Some(after_name + offset);
+                    break;
+                }
+                None => {}
+            }
+        }
+        let open_gt = tag_end?;
+        if xml[..open_gt].trim_end().ends_with('/') {
+            return Some(format!("  {}", &xml[start..=open_gt]));
+        }
+
+        let close_rel = xml[open_gt + 1..].find(&close)?;
+        let end = open_gt + 1 + close_rel + close.len();
+        return Some(format!("  {}", &xml[start..end]));
+    }
+    None
 }

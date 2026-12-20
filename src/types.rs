@@ -312,17 +312,27 @@ pub fn parse_prefs(content: &str) -> Prefs {
                 }
             }
             "auto_update_modified" => {
-                prefs.auto_update_modified =
-                    matches!(val.to_ascii_lowercase().as_str(), "true" | "1" | "yes");
+                if let Some(enabled) = parse_bool(val) {
+                    prefs.auto_update_modified = enabled;
+                }
             }
             "write_epub2_cover_meta" => {
-                prefs.write_epub2_cover_meta =
-                    matches!(val.to_ascii_lowercase().as_str(), "true" | "1" | "yes");
+                if let Some(enabled) = parse_bool(val) {
+                    prefs.write_epub2_cover_meta = enabled;
+                }
             }
             _ => {}
         }
     }
     prefs
+}
+
+fn parse_bool(val: &str) -> Option<bool> {
+    match val.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Some(true),
+        "false" | "0" | "no" | "off" => Some(false),
+        _ => None,
+    }
 }
 
 pub fn serialize_prefs(prefs: &Prefs) -> String {
