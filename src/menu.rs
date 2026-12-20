@@ -103,10 +103,10 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
 
     let (tx, rx) = mpsc::channel();
     let repaint_ctx = Arc::new(ctx.clone());
-    MenuEvent::set_event_handler(Some(move |event| {
+    let _ = MenuEvent::set_event_handler(Some(Arc::new(move |event| {
         let _ = tx.send(event);
         repaint_ctx.request_repaint();
-    }));
+    })));
 
     Some(NativeMenu {
         _menu: menu,
