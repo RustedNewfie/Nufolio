@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 - README: added the same `## Author` section as Nuflow (website, contact, sign-off).
 - Bumped application, installer, web preview, and documentation version from `0.0.2` to `0.0.3`.
+- **New app icon:** monochrome woodcut Newfoundland dog inspecting a book tag with a magnifying glass (modeled on the author's own dog), replacing `assets/icon.png`, the 7-resolution Windows `assets/icon.ico`, and `public/icon.png`; part of a matching icon pair with Nuflow.
 
 ## [0.0.2] - 2026-12-20
 
