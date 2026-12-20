@@ -24,6 +24,14 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 - **Typography**: `BitterPro-Regular.ttf`, `BitterPro-Bold.ttf`, `DejaVuSans.ttf` fallback, monospace for XML/IDs/sizes.
 - **Icons**: Lucide monochrome icons (`assets/icons/`, ISC licensed) and 512×512 Newfoundland dog line-art icon (`assets/icon.png` / `assets/icon.ico`).
 
+## API Notes (egui 0.38 / zip 9.9 / quick-xml 0.41)
+
+- Panels use the unified `egui::Panel::top(id)` / `Panel::bottom(id)` with `.show(ui, ...)`; `TopBottomPanel` no longer exists and `show_inside` is deprecated (also on `CentralPanel`).
+- Dropped files: `DroppedFile::path()` is a method returning `&Path`.
+- `zip::read::ZipFile::name()` returns `Result<Cow<'_, str>, ZipError>` — propagate with `?`.
+- quick-xml 0.41: `BytesText` has no `unescape()`; decode text via `quick_xml::escape::unescape(&text.xml10_content()?)` and attribute values via `attr.normalized_value(XmlVersion::Implicit1_0)`.
+- `Cargo.lock` and `package-lock.json` are committed; CI preview uses `npm ci`.
+
 ## Release & Verification Commands
 
 - `cargo fmt --check`

@@ -143,7 +143,10 @@ impl MetaEntry {
     }
 
     pub fn id(&self) -> Option<&str> {
-        self.attrs.get("id").map(|s| s.as_str()).filter(|s| !s.is_empty())
+        self.attrs
+            .get("id")
+            .map(|s| s.as_str())
+            .filter(|s| !s.is_empty())
     }
 
     pub fn property(&self) -> Option<&str> {
@@ -309,10 +312,12 @@ pub fn parse_prefs(content: &str) -> Prefs {
                 }
             }
             "auto_update_modified" => {
-                prefs.auto_update_modified = matches!(val.to_ascii_lowercase().as_str(), "true" | "1" | "yes");
+                prefs.auto_update_modified =
+                    matches!(val.to_ascii_lowercase().as_str(), "true" | "1" | "yes");
             }
             "write_epub2_cover_meta" => {
-                prefs.write_epub2_cover_meta = matches!(val.to_ascii_lowercase().as_str(), "true" | "1" | "yes");
+                prefs.write_epub2_cover_meta =
+                    matches!(val.to_ascii_lowercase().as_str(), "true" | "1" | "yes");
             }
             _ => {}
         }

@@ -15,7 +15,6 @@ pub struct AppIcons {
     pub layout: egui::TextureHandle,
     pub translate: egui::TextureHandle,
     pub sliders: egui::TextureHandle,
-    pub image_resizer: egui::TextureHandle,
 }
 
 fn load_icon_texture(ctx: &egui::Context, name: &str, png_bytes: &[u8]) -> egui::TextureHandle {
@@ -24,7 +23,11 @@ fn load_icon_texture(ctx: &egui::Context, name: &str, png_bytes: &[u8]) -> egui:
         .to_rgba8();
     let size = [decoded.width() as usize, decoded.height() as usize];
     let color_image = egui::ColorImage::from_rgba_unmultiplied(size, decoded.as_raw());
-    ctx.load_texture(format!("lucide_{name}"), color_image, egui::TextureOptions::LINEAR)
+    ctx.load_texture(
+        format!("lucide_{name}"),
+        color_image,
+        egui::TextureOptions::LINEAR,
+    )
 }
 
 impl AppIcons {
@@ -72,11 +75,6 @@ impl AppIcons {
                 ctx,
                 "sliders",
                 include_bytes!("../../assets/icons/sliders.png"),
-            ),
-            image_resizer: load_icon_texture(
-                ctx,
-                "image_resizer",
-                include_bytes!("../../assets/icons/image_resizer.png"),
             ),
         }
     }

@@ -4,6 +4,12 @@ All notable changes to **Nufolio - EPUB Metadata & Cover Editor** are documented
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **CI build**: updated the GUI to the egui 0.38 unified `Panel` API (`Panel::top`/`bottom`, `show` instead of deprecated `show_inside`), `DroppedFile::path()` method call, zip 9.9 `ZipFile::name()` returning `Result<Cow<str>>`, and quick-xml 0.41 text/attribute decoding (`escape::unescape` over `xml10_content()`, `normalized_value(XmlVersion::Implicit1_0)` instead of deprecated `unescape_value()`). Fixed a raw-string delimiter collision in `tests/metadata_tests.rs` (`"#t1"` terminated the `r#"..."#` literal) and removed the unused `regex` dependency and unused `image_resizer` icon texture.
+- **Lockfiles**: added `Cargo.lock` and `package-lock.json` so CI (`npm ci`, reproducible Rust builds) can run; `package.json` name/version synced to `nufolio-epub-editor` / `0.0.1`, unused `esbuild` devDependency removed (its `^0.25.0` range conflicted with vite 8's peer range and blocked lockfile generation), and `target/` added to `.gitignore`.
+
 ## [0.0.1] - 2026-12-20
 
 ### Added

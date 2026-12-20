@@ -54,7 +54,7 @@ fn writes_mimetype_stored_first_and_deflates_other_entries() {
 
     let mut archive = ZipArchive::new(File::open(&epub_path).unwrap()).unwrap();
     let mut first = archive.by_index(0).unwrap();
-    assert_eq!(first.name(), "mimetype");
+    assert_eq!(first.name().unwrap(), "mimetype");
     assert_eq!(first.compression(), CompressionMethod::Stored);
     let mut mime = Vec::new();
     first.read_to_end(&mut mime).unwrap();
@@ -74,7 +74,13 @@ fn save_in_place_and_add_remove_image_roundtrip() {
 
     let mut book = EpubBook::open(&epub_path).unwrap();
     let img_id = book
-        .add_image_bytes("poster.png", "image/png", vec![137, 80, 78, 71, 13, 10, 26, 10], true, true)
+        .add_image_bytes(
+            "poster.png",
+            "image/png",
+            vec![137, 80, 78, 71, 13, 10, 26, 10],
+            true,
+            true,
+        )
         .unwrap();
     assert_eq!(book.opf.active_cover_id().as_deref(), Some(img_id.as_str()));
 

@@ -1,4 +1,6 @@
-use nufolio_epub_editor::i18n::{detect_language_from_candidates, parse_macos_apple_languages, Language};
+use nufolio_epub_editor::i18n::{
+    detect_language_from_candidates, parse_macos_apple_languages, Language,
+};
 
 #[test]
 fn exposes_all_44_nuflow_languages_with_unique_codes() {

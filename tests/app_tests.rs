@@ -1,6 +1,8 @@
-use nufolio_epub_editor::app::{eink_visuals, made_with_layout_job, ABOUT_HEART_COLOR, DEFAULT_APP_ICON_BYTES};
-use nufolio_epub_editor::types::AppTheme;
 use eframe::egui;
+use nufolio_epub_editor::app::{
+    eink_visuals, made_with_layout_job, ABOUT_HEART_COLOR, DEFAULT_APP_ICON_BYTES,
+};
+use nufolio_epub_editor::types::AppTheme;
 
 #[test]
 fn eink_themes_use_pure_monochrome_canvas_and_zero_rounding() {
@@ -22,7 +24,10 @@ fn about_heart_color_matches_nuflow_crimson() {
         egui::FontId::proportional(13.0),
         egui::Color32::BLACK,
     );
-    assert!(job.sections.iter().any(|s| s.format.color == ABOUT_HEART_COLOR));
+    assert!(job
+        .sections
+        .iter()
+        .any(|s| s.format.color == ABOUT_HEART_COLOR));
 }
 
 #[test]

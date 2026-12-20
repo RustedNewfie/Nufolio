@@ -146,7 +146,9 @@ impl App {
                 self.cover_texture = None;
                 let msg = format!(
                     "Opened {} · {} · {} images",
-                    path.file_name().and_then(|n| n.to_str()).unwrap_or("book.epub"),
+                    path.file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("book.epub"),
                     book.opf.version.label(),
                     images.len()
                 );
@@ -224,7 +226,8 @@ impl App {
                 Ok(id) => {
                     let msg = format!("Added image manifest item '{id}'.");
                     if let Some(item) = book.opf.manifest.iter().find(|i| i.id == id) {
-                        self.selected_image_path = Some(crate::types::resolve_opf_href(&book.opf_path, &item.href));
+                        self.selected_image_path =
+                            Some(crate::types::resolve_opf_href(&book.opf_path, &item.href));
                         self.cover_texture = None;
                     }
                     self.push_log(LogKind::Success, msg);
@@ -265,13 +268,15 @@ impl App {
             i.raw
                 .dropped_files
                 .iter()
-                .filter_map(|f| f.path.clone())
+                .map(|f| f.path().to_path_buf())
                 .collect()
         });
-        if let Some(first) = dropped
-            .into_iter()
-            .find(|p| p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("epub")).unwrap_or(false))
-        {
+        if let Some(first) = dropped.into_iter().find(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("epub"))
+                .unwrap_or(false)
+        }) {
             self.open_epub_path(&first);
         }
     }
@@ -297,12 +302,14 @@ impl eframe::App for App {
 
         self.ensure_preview_texture(&ctx);
 
-        egui::TopBottomPanel::top("nufolio_header").show_inside(ui, |ui| {
+        egui::Panel::top("nufolio_header").show(ui, |ui| {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if let Some(tex) = self.app_icon_texture.as_ref() {
                     let sized = egui::load::SizedTexture::new(tex.id(), egui::vec2(26.0, 26.0));
-                    ui.add(egui::Image::from_texture(sized).fit_to_exact_size(egui::vec2(26.0, 26.0)));
+                    ui.add(
+                        egui::Image::from_texture(sized).fit_to_exact_size(egui::vec2(26.0, 26.0)),
+                    );
                 }
                 ui.heading(APP_NAME);
                 if let Some(book) = &self.book {
@@ -312,37 +319,66 @@ impl eframe::App for App {
                         .file_name()
                         .and_then(|n| n.to_str())
                         .unwrap_or("book.epub");
-                    ui.monospace(format!("{name} · {}{}", book.opf.version.label(), if book.dirty { " · Unsaved" } else { "" }));
+                    ui.monospace(format!(
+                        "{name} · {}{}",
+                        book.opf.version.label(),
+                        if book.dirty { " · Unsaved" } else { "" }
+                    ));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let tr = self.lang.tr();
                     if ui
-                        .add(secondary_icon_button(self.icons.as_ref().map(|i| &i.about), tr.btn_about, ui, true))
+                        .add(secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.about),
+                            tr.btn_about,
+                            ui,
+                            true,
+                        ))
                         .clicked()
                     {
                         self.show_about = true;
                     }
                     if ui
-                        .add(secondary_icon_button(self.icons.as_ref().map(|i| &i.settings), tr.btn_settings, ui, true))
+                        .add(secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.settings),
+                            tr.btn_settings,
+                            ui,
+                            true,
+                        ))
                         .clicked()
                     {
                         self.show_settings = true;
                     }
                     let has_book = self.book.is_some();
                     if ui
-                        .add(secondary_icon_button(self.icons.as_ref().map(|i| &i.folder), "Save As", ui, has_book))
+                        .add(secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.folder),
+                            "Save As",
+                            ui,
+                            has_book,
+                        ))
                         .clicked()
                     {
                         self.save_current(true);
                     }
                     if ui
-                        .add(primary_icon_button(self.icons.as_ref().map(|i| &i.compress), "Save", ui, has_book))
+                        .add(primary_icon_button(
+                            self.icons.as_ref().map(|i| &i.compress),
+                            "Save",
+                            ui,
+                            has_book,
+                        ))
                         .clicked()
                     {
                         self.save_current(false);
                     }
                     if ui
-                        .add(secondary_icon_button(self.icons.as_ref().map(|i| &i.add_files), "Open EPUB", ui, true))
+                        .add(secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.add_files),
+                            "Open EPUB",
+                            ui,
+                            true,
+                        ))
                         .clicked()
                     {
                         self.pick_open_file();
@@ -352,7 +388,7 @@ impl eframe::App for App {
             ui.add_space(6.0);
         });
 
-        egui::TopBottomPanel::bottom("nufolio_log").show_inside(ui, |ui| {
+        egui::Panel::bottom("nufolio_log").show(ui, |ui| {
             ui.add_space(4.0);
             if let Some(last) = self.log.last() {
                 ui.colored_label(log_line_color(last.kind, self.prefs.theme.is_dark()), &last.message);
@@ -362,7 +398,7 @@ impl eframe::App for App {
             ui.add_space(4.0);
         });
 
-        egui::CentralPanel::default().show_inside(ui, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             if self.book.is_none() {
                 ui.centered_and_justified(|ui| {
                     eink_card_frame(ui).show(ui, |ui| {
@@ -536,11 +572,20 @@ impl eframe::App for App {
                     ui.label(format!("Remove '{path_to_remove}' from this EPUB archive?"));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if ui.add(primary_icon_button(self.icons.as_ref().map(|i| &i.clear), "Remove", ui, true)).clicked() {
+                        if ui
+                            .add(primary_icon_button(
+                                self.icons.as_ref().map(|i| &i.clear),
+                                "Remove",
+                                ui,
+                                true,
+                            ))
+                            .clicked()
+                        {
                             if let Some(book) = self.book.as_mut() {
                                 let _ = book.remove_image(&path_to_remove);
                             }
-                            if self.selected_image_path.as_deref() == Some(path_to_remove.as_str()) {
+                            if self.selected_image_path.as_deref() == Some(path_to_remove.as_str())
+                            {
                                 self.selected_image_path = None;
                                 self.cover_texture = None;
                             }

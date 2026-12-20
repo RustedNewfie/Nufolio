@@ -33,10 +33,7 @@ pub fn build_image_inventory(
         let data = entries.get(&archive_path);
         let size_bytes = data.map(|d| d.len()).unwrap_or(0);
         let dimensions = data.and_then(|d| decode_dimensions(d));
-        let file_name = archive_path
-            .rsplit('/')
-            .next()
-            .unwrap_or(&archive_path);
+        let file_name = archive_path.rsplit('/').next().unwrap_or(&archive_path);
         let xhtml_refs = xhtml_blobs
             .iter()
             .filter(|doc| doc.contains(file_name) || doc.contains(&item.href))
@@ -75,7 +72,11 @@ pub fn build_image_inventory(
         });
     }
 
-    assets.sort_by(|a, b| b.is_cover.cmp(&a.is_cover).then(a.archive_path.cmp(&b.archive_path)));
+    assets.sort_by(|a, b| {
+        b.is_cover
+            .cmp(&a.is_cover)
+            .then(a.archive_path.cmp(&b.archive_path))
+    });
     assets
 }
 
@@ -94,7 +95,13 @@ pub fn next_unique_image_location(
 ) -> (String, String) {
     let sanitized: String = raw_name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let (stem, ext) = match sanitized.rsplit_once('.') {
         Some((s, e)) => (s, e.to_ascii_lowercase()),
@@ -135,7 +142,13 @@ pub fn next_unique_manifest_id(opf: &OpfDocument, raw_name: &str) -> String {
         .map(|(s, _)| s)
         .unwrap_or(raw_name)
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let prefix = if base.starts_with(|c: char| c.is_ascii_alphabetic()) {
         base

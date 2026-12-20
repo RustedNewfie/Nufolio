@@ -3,7 +3,7 @@ use nufolio_epub_editor::{
     types::{EpubVersion, MetaEntry, MetaKind},
 };
 
-const SAMPLE_OPF_3: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+const SAMPLE_OPF_3: &str = r##"<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
     <dc:identifier id="uid">urn:uuid:12345678-1234-1234-1234-1234567890ab</dc:identifier>
@@ -23,7 +23,7 @@ const SAMPLE_OPF_3: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   <spine>
     <itemref idref="ch1"/>
   </spine>
-</package>"#;
+</package>"##;
 
 #[test]
 fn parses_and_roundtrips_epub3_preserving_unknown_meta() {
@@ -62,7 +62,7 @@ fn switches_cover_with_epub2_fallback_for_sigil_parity() {
 
 #[test]
 fn parses_epub2_and_adds_custom_dc_entry() {
-    let opf2 = r#"<?xml version="1.0" encoding="utf-8"?>
+    let opf2 = r##"<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="BookId">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
     <dc:title>Fjord Almanac</dc:title>
@@ -75,14 +75,15 @@ fn parses_epub2_and_adds_custom_dc_entry() {
     <item id="cover-img" href="cover.png" media-type="image/png"/>
   </manifest>
   <spine/>
-</package>"#;
+</package>"##;
 
     let mut doc = parse_opf_document(opf2.as_bytes()).unwrap();
     assert_eq!(doc.version, EpubVersion::V2);
     assert_eq!(doc.active_cover_id().as_deref(), Some("cover-img"));
 
     let uid = doc.alloc_uid();
-    doc.metadata.push(MetaEntry::new_dc(uid, "dc:subject", "Maritime"));
+    doc.metadata
+        .push(MetaEntry::new_dc(uid, "dc:subject", "Maritime"));
     let out = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
     assert!(out.contains("<dc:subject>Maritime</dc:subject>"));
 }
