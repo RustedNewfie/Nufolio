@@ -79,7 +79,7 @@ export function AboutModal({
             <div>
               <h3 className="text-sm font-bold">Nufolio - EPUB Metadata &amp; Cover Editor</h3>
               <p className={`text-xs font-mono tabular-nums mt-0.5 ${muted}`}>
-                {tr.label_version} 0.0.3 (MIT License)
+                {tr.label_version} 0.0.4 (MIT License)
               </p>
               <p className={`text-xs mt-1.5 leading-relaxed ${muted}`}>
                 Native macOS &amp; Windows Rust GUI (eframe/egui) with Nuflow&apos;s E-Ink
