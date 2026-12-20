@@ -68,3 +68,10 @@ Release artifacts:
 MIT License — © RustedNewfie (`RustedNewfie@iCloud.com`).  
 Icons: [Lucide Icons](https://lucide.dev) (ISC License).  
 Typography: Bitter Pro & DejaVu Sans (see `assets/FONT-LICENSE.txt`).
+
+## Author
+
+- Website: [RustedNewfie.github.io](https://RustedNewfie.github.io)
+- Contact: [RustedNewfie@iCloud.com](mailto:RustedNewfie@iCloud.com)
+
+Made with ❤️ by RustedNewfie
