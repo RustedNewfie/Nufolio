@@ -99,14 +99,6 @@ impl App {
                     ui.label(tr.label_email);
                     ui.hyperlink_to(AUTHOR_EMAIL, format!("mailto:{AUTHOR_EMAIL}"));
                 });
-                ui.horizontal(|ui| {
-                    ui.small(self.lang.label_icons_credit());
-                    ui.hyperlink_to("Lucide Icons (ISC)", "https://lucide.dev");
-                });
-                ui.horizontal(|ui| {
-                    ui.small(tr.about_spec_reference);
-                    ui.hyperlink_to("Sigil-Ebook/Sigil", "https://github.com/Sigil-Ebook/Sigil");
-                });
                 ui.add_space(6.0);
                 let body_font = ui
                     .style()
@@ -231,7 +223,10 @@ impl App {
                             Err(err) => {
                                 self.push_log(
                                     super::console::LogKind::Error,
-                                    format!("Could not save settings: {err}"),
+                                    i18n::fill(
+                                        tr.log_settings_save_failed,
+                                        &[("err", &err.to_string())],
+                                    ),
                                 );
                             }
                         }
@@ -244,7 +239,10 @@ impl App {
                         if let Err(err) = save_prefs(&self.prefs) {
                             self.push_log(
                                 super::console::LogKind::Warning,
-                                format!("Reset in memory, but failed to persist settings: {err}"),
+                                i18n::fill(
+                                    tr.log_settings_reset_failed,
+                                    &[("err", &err.to_string())],
+                                ),
                             );
                         }
                         refresh_menu = true;

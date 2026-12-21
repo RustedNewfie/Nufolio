@@ -153,19 +153,27 @@ impl App {
                     .or_else(|| images.first())
                     .map(|i| i.archive_path.clone());
                 self.cover_texture = None;
-                let msg = format!(
-                    "Opened {} · {} · {} images",
-                    path.file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("book.epub"),
-                    book.opf.version.label(),
-                    images.len()
+                let msg = i18n::fill(
+                    self.lang.tr().log_opened,
+                    &[
+                        (
+                            "name",
+                            path.file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("book.epub"),
+                        ),
+                        ("version", book.opf.version.label()),
+                        ("count", &images.len().to_string()),
+                    ],
                 );
                 self.book = Some(book);
                 self.push_log(LogKind::Info, msg);
             }
             Err(err) => {
-                self.push_log(LogKind::Error, format!("Failed to open EPUB: {err}"));
+                self.push_log(
+                    LogKind::Error,
+                    i18n::fill(self.lang.tr().log_open_failed, &[("err", &err.to_string())]),
+                );
             }
         }
     }
@@ -186,7 +194,7 @@ impl App {
                 self.book = None;
                 self.selected_image_path = None;
                 self.cover_texture = None;
-                self.push_log(LogKind::Info, "Closed current EPUB.");
+                self.push_log(LogKind::Info, self.lang.tr().log_closed);
             }
         }
     }
@@ -221,22 +229,30 @@ impl App {
         if let Some(path) = target {
             match book.save_to(&path, &self.prefs) {
                 Ok(report) => {
-                    let msg = format!(
-                        "Saved {} · {} → {} ({:+.1}%) · DEFLATE level {}",
-                        report
-                            .path
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("book.epub"),
-                        format_bytes(report.original_bytes),
-                        format_bytes(report.saved_bytes),
-                        -report.savings_pct(),
-                        report.compression_level
+                    let msg = i18n::fill(
+                        self.lang.tr().log_saved,
+                        &[
+                            (
+                                "name",
+                                report
+                                    .path
+                                    .file_name()
+                                    .and_then(|n| n.to_str())
+                                    .unwrap_or("book.epub"),
+                            ),
+                            ("from", &format_bytes(report.original_bytes)),
+                            ("to", &format_bytes(report.saved_bytes)),
+                            ("pct", &format!("{:+.1}", -report.savings_pct())),
+                            ("level", &report.compression_level.to_string()),
+                        ],
                     );
                     self.push_log(LogKind::Success, msg);
                 }
                 Err(err) => {
-                    self.push_log(LogKind::Error, format!("Save failed: {err}"));
+                    self.push_log(
+                        LogKind::Error,
+                        i18n::fill(self.lang.tr().log_save_failed, &[("err", &err.to_string())]),
+                    );
                 }
             }
         }
@@ -254,7 +270,7 @@ impl App {
         if let Some(book) = self.book.as_mut() {
             match book.add_image_from_path(&path, false, write_fb) {
                 Ok(id) => {
-                    let msg = format!("Added image manifest item '{id}'.");
+                    let msg = i18n::fill(self.lang.tr().log_image_added, &[("id", &id)]);
                     if let Some(item) = book.opf.manifest.iter().find(|i| i.id == id) {
                         self.selected_image_path =
                             Some(crate::types::resolve_opf_href(&book.opf_path, &item.href));
@@ -263,7 +279,13 @@ impl App {
                     self.push_log(LogKind::Success, msg);
                 }
                 Err(err) => {
-                    self.push_log(LogKind::Error, format!("Could not add image: {err}"));
+                    self.push_log(
+                        LogKind::Error,
+                        i18n::fill(
+                            self.lang.tr().log_image_add_failed,
+                            &[("err", &err.to_string())],
+                        ),
+                    );
                 }
             }
         }
@@ -332,15 +354,27 @@ impl App {
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("book.epub");
-                ui.monospace(format!(
-                    "{name} · {}{}",
+                // Reserve room for the header buttons so a long file
+                // name truncates with an ellipsis instead of sliding
+                // underneath them.
+                let suffix = format!(
+                    " · {}{}",
                     book.opf.version.label(),
                     if book.dirty {
                         format!(" · {}", tr.label_unsaved)
                     } else {
                         String::new()
                     }
-                ));
+                );
+                let max_chars = ((ui.available_width() - 580.0) / 7.5).max(8.0) as usize;
+                let shown_name: String = if name.chars().count() > max_chars {
+                    let keep = max_chars.saturating_sub(1);
+                    format!("{}…", name.chars().take(keep).collect::<String>())
+                } else {
+                    name.to_string()
+                };
+                ui.monospace(format!("{shown_name}{suffix}"))
+                    .on_hover_text(name);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let tr = self.lang.tr();
@@ -488,7 +522,11 @@ impl App {
                         ui.horizontal(|ui| {
                             let label = format!(
                                 "{}{}",
-                                if asset.is_cover { "[Cover] " } else { "" },
+                                if asset.is_cover {
+                                    tr.label_cover_badge
+                                } else {
+                                    ""
+                                },
                                 asset.archive_path
                             );
                             if ui.selectable_label(selected, label).clicked() {
@@ -517,11 +555,17 @@ impl App {
                     self.selected_image_path = Some(archive_path.clone());
                     self.push_log(
                         LogKind::Success,
-                        format!("Set '{archive_path}' as active cover."),
+                        i18n::fill(self.lang.tr().log_cover_set, &[("path", &archive_path)]),
                     );
                 }
                 Some(Err(err)) => {
-                    self.push_log(LogKind::Error, format!("Could not set cover: {err}"));
+                    self.push_log(
+                        LogKind::Error,
+                        i18n::fill(
+                            self.lang.tr().log_cover_set_failed,
+                            &[("err", &err.to_string())],
+                        ),
+                    );
                 }
                 None => {}
             }
@@ -549,14 +593,14 @@ impl App {
                     if let Some(book) = self.book.as_mut() {
                         egui::ScrollArea::vertical().show(ui, |ui| {
                             for (label, tag) in [
-                                ("Title", "dc:title"),
-                                ("Author", "dc:creator"),
-                                ("Language", "dc:language"),
-                                ("Identifier", "dc:identifier"),
-                                ("Publisher", "dc:publisher"),
-                                ("Date", "dc:date"),
-                                ("Rights", "dc:rights"),
-                                ("Description", "dc:description"),
+                                (tr.field_title, "dc:title"),
+                                (tr.field_author, "dc:creator"),
+                                (tr.field_language, "dc:language"),
+                                (tr.field_identifier, "dc:identifier"),
+                                (tr.field_publisher, "dc:publisher"),
+                                (tr.field_date, "dc:date"),
+                                (tr.field_rights, "dc:rights"),
+                                (tr.field_description, "dc:description"),
                             ] {
                                 let mut val = book.opf.first_dc(tag).unwrap_or("").to_string();
                                 ui.label(label);
@@ -576,7 +620,7 @@ impl App {
                 }
                 EditorTab::AllTags => {
                     if let Some(book) = self.book.as_mut() {
-                        if ui.small_button("+ Add Dublin Core Entry").clicked() {
+                        if ui.small_button(tr.btn_add_dc_entry).clicked() {
                             let uid = book.opf.alloc_uid();
                             book.add_meta_entry(MetaEntry::new_dc(uid, "dc:subject", ""));
                         }
@@ -639,7 +683,10 @@ impl App {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(format!("Remove '{path_to_remove}' from this EPUB archive?"));
+                ui.label(i18n::fill(
+                    tr.remove_image_prompt,
+                    &[("path", &path_to_remove)],
+                ));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if ui
@@ -673,11 +720,20 @@ impl App {
             Some(Ok(())) => {
                 self.push_log(
                     LogKind::Warning,
-                    format!("Removed '{path_to_remove}' from EPUB archive."),
+                    i18n::fill(
+                        self.lang.tr().log_image_removed,
+                        &[("path", &path_to_remove)],
+                    ),
                 );
             }
             Some(Err(err)) => {
-                self.push_log(LogKind::Error, format!("Could not remove image: {err}"));
+                self.push_log(
+                    LogKind::Error,
+                    i18n::fill(
+                        self.lang.tr().log_image_remove_failed,
+                        &[("err", &err.to_string())],
+                    ),
+                );
             }
             None => {}
         }
