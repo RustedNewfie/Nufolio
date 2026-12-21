@@ -415,7 +415,7 @@ impl App {
                     ui.add_space(8.0);
                     ui.heading(tr.heading_drop_epub);
                     ui.add_space(4.0);
-                    ui.label("One file at a time. Saves back to the original file with maximum DEFLATE level 9 compression.");
+                    ui.label(tr.drop_hint);
                     ui.add_space(12.0);
                     let open_label = format!("{}…", tr.btn_open_epub);
                     if ui
@@ -467,7 +467,7 @@ impl App {
                     );
                 });
             } else {
-                ui.label("No previewable image selected.");
+                ui.label(tr.label_no_image);
             }
             ui.add_space(8.0);
             let images = self
@@ -735,6 +735,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        let tr = self.lang.tr();
         self.poll_dropped_files(&ctx);
 
         #[cfg(target_os = "macos")]
@@ -767,7 +768,7 @@ impl eframe::App for App {
                     &last.message,
                 );
             } else {
-                ui.small("Ready · Open or drop a single .epub file to inspect and edit metadata & cover.");
+                ui.small(tr.status_ready);
             }
             ui.add_space(4.0);
         });

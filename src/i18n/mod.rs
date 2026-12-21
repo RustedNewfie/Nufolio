@@ -94,6 +94,13 @@ pub struct Translations {
     pub unsaved_prompt: &'static str,
     pub remove_image_title: &'static str,
     pub heading_save_behavior: &'static str,
+    pub drop_hint: &'static str,
+    pub status_ready: &'static str,
+    pub settings_auto_modified: &'static str,
+    pub settings_cover_fallback: &'static str,
+    pub about_desc: &'static str,
+    pub about_spec_reference: &'static str,
+    pub label_no_image: &'static str,
 }
 
 impl Language {
@@ -455,6 +462,13 @@ const TR_EN: Translations = Translations {
     unsaved_prompt: "You have unsaved changes. Discard them and continue?",
     remove_image_title: "Remove Image",
     heading_save_behavior: "EPUB Save Behavior",
+    drop_hint: "One file at a time. Saves back to the original file with maximum DEFLATE level 9 compression.",
+    status_ready: "Ready · Open or drop a single .epub file to inspect and edit metadata & cover.",
+    settings_auto_modified: "Auto-update dcterms:modified UTC timestamp on save (EPUB 3)",
+    settings_cover_fallback: "Write EPUB 2 <meta name=\"cover\"> fallback on EPUB 3 books (Sigil parity)",
+    about_desc: "Sigil-compatible EPUB 2 & 3 metadata and cover editor with maximum DEFLATE level 9 compression.",
+    about_spec_reference: "Spec reference:",
+    label_no_image: "No previewable image selected.",
 };
 
 const TR_ES: Translations = Translations {
@@ -503,6 +517,13 @@ const TR_ES: Translations = Translations {
     unsaved_prompt: "Tienes cambios sin guardar. ¿Descartarlos y continuar?",
     remove_image_title: "Eliminar imagen",
     heading_save_behavior: "Comportamiento al guardar EPUB",
+    drop_hint: "Un archivo a la vez. Guarda en el archivo original con compresión DEFLATE máxima de nivel 9.",
+    status_ready: "Listo · Abre o suelta un solo archivo .epub para inspeccionar y editar los metadatos y la portada.",
+    settings_auto_modified: "Actualizar automáticamente la marca de tiempo UTC dcterms:modified al guardar (EPUB 3)",
+    settings_cover_fallback: "Escribir el respaldo EPUB 2 <meta name=\"cover\"> en libros EPUB 3 (paridad con Sigil)",
+    about_desc: "Editor de metadatos y portadas EPUB 2 y 3 compatible con Sigil, con compresión DEFLATE máxima de nivel 9.",
+    about_spec_reference: "Referencia de la especificación:",
+    label_no_image: "No se ha seleccionado ninguna imagen previsualizable.",
 };
 
 const TR_FR: Translations = Translations {
@@ -551,6 +572,13 @@ const TR_FR: Translations = Translations {
     unsaved_prompt: "Vous avez des modifications non enregistrées. Les ignorer et continuer ?",
     remove_image_title: "Supprimer l’image",
     heading_save_behavior: "Options d’enregistrement EPUB",
+    drop_hint: "Un fichier à la fois. Enregistre dans le fichier d’origine avec une compression DEFLATE maximale de niveau 9.",
+    status_ready: "Prêt · Ouvrez ou déposez un seul fichier .epub pour inspecter et modifier les métadonnées et la couverture.",
+    settings_auto_modified: "Mettre à jour automatiquement l’horodatage UTC dcterms:modified lors de l’enregistrement (EPUB 3)",
+    settings_cover_fallback: "Écrire le repli EPUB 2 <meta name=\"cover\"> dans les livres EPUB 3 (parité avec Sigil)",
+    about_desc: "Éditeur de métadonnées et de couvertures EPUB 2 et 3 compatible avec Sigil, avec compression DEFLATE maximale de niveau 9.",
+    about_spec_reference: "Référence de la spécification :",
+    label_no_image: "Aucune image prévisualisable sélectionnée.",
 };
 
 const TR_PT: Translations = Translations {
@@ -599,6 +627,13 @@ const TR_PT: Translations = Translations {
     unsaved_prompt: "Há alterações não salvas. Descartar e continuar?",
     remove_image_title: "Remover imagem",
     heading_save_behavior: "Comportamento ao salvar EPUB",
+    drop_hint: "Um arquivo de cada vez. Salva no arquivo original com compressão DEFLATE máxima de nível 9.",
+    status_ready: "Pronto · Abra ou solte um único arquivo .epub para inspecionar e editar os metadados e a capa.",
+    settings_auto_modified: "Atualizar automaticamente o carimbo de data/hora UTC dcterms:modified ao salvar (EPUB 3)",
+    settings_cover_fallback: "Gravar o fallback EPUB 2 <meta name=\"cover\"> em livros EPUB 3 (paridade com o Sigil)",
+    about_desc: "Editor de metadados e capas EPUB 2 e 3 compatível com o Sigil, com compressão DEFLATE máxima de nível 9.",
+    about_spec_reference: "Referência da especificação:",
+    label_no_image: "Nenhuma imagem visualizável selecionada.",
 };
 
 const TR_DE: Translations = Translations {
@@ -647,6 +682,13 @@ const TR_DE: Translations = Translations {
     unsaved_prompt: "Es gibt ungespeicherte Änderungen. Verwerfen und fortfahren?",
     remove_image_title: "Bild entfernen",
     heading_save_behavior: "EPUB-Speicherverhalten",
+    drop_hint: "Eine Datei nach der anderen. Speichert in die Originaldatei mit maximaler DEFLATE-Komprimierung der Stufe 9.",
+    status_ready: "Bereit · Öffnen oder ziehen Sie eine einzelne .epub-Datei hierher, um Metadaten und Cover zu prüfen und zu bearbeiten.",
+    settings_auto_modified: "UTC-Zeitstempel dcterms:modified beim Speichern automatisch aktualisieren (EPUB 3)",
+    settings_cover_fallback: "EPUB-2-Fallback <meta name=\"cover\"> in EPUB-3-Bücher schreiben (Sigil-Parität)",
+    about_desc: "Sigil-kompatibler Editor für EPUB-2- und EPUB-3-Metadaten und Cover mit maximaler DEFLATE-Komprimierung der Stufe 9.",
+    about_spec_reference: "Spezifikationsreferenz:",
+    label_no_image: "Kein Bild mit Vorschau ausgewählt.",
 };
 
 const TR_TR: Translations = Translations {
@@ -695,6 +737,13 @@ const TR_TR: Translations = Translations {
     unsaved_prompt: "Kaydedilmemiş değişiklikler var. Atılıp devam edilsin mi?",
     remove_image_title: "Görseli Kaldır",
     heading_save_behavior: "EPUB Kaydetme Davranışı",
+    drop_hint: "Her seferinde tek dosya. En yüksek DEFLATE seviye 9 sıkıştırmasıyla özgün dosyaya kaydeder.",
+    status_ready: "Hazır · Meta verileri ve kapağı inceleyip düzenlemek için tek bir .epub dosyası açın veya buraya bırakın.",
+    settings_auto_modified: "Kaydederken dcterms:modified UTC zaman damgasını otomatik güncelle (EPUB 3)",
+    settings_cover_fallback: "EPUB 3 kitaplarına EPUB 2 <meta name=\"cover\"> yedeğini yaz (Sigil uyumu)",
+    about_desc: "En yüksek DEFLATE seviye 9 sıkıştırmasıyla Sigil uyumlu EPUB 2 ve 3 meta veri ve kapak düzenleyicisi.",
+    about_spec_reference: "Spesifikasyon referansı:",
+    label_no_image: "Önizlenebilir bir görsel seçilmedi.",
 };
 
 const TR_PL: Translations = Translations {
@@ -743,6 +792,13 @@ const TR_PL: Translations = Translations {
     unsaved_prompt: "Masz niezapisane zmiany. Odrzucić je i kontynuować?",
     remove_image_title: "Usuń obraz",
     heading_save_behavior: "Zachowanie zapisu EPUB",
+    drop_hint: "Jeden plik naraz. Zapisuje z powrotem do oryginalnego pliku z maksymalną kompresją DEFLATE poziomu 9.",
+    status_ready: "Gotowe · Otwórz lub upuść jeden plik .epub, aby sprawdzić i edytować metadane i okładkę.",
+    settings_auto_modified: "Automatycznie aktualizuj znacznik czasu UTC dcterms:modified przy zapisie (EPUB 3)",
+    settings_cover_fallback: "Zapisuj zapasowe EPUB 2 <meta name=\"cover\"> w książkach EPUB 3 (zgodność z Sigil)",
+    about_desc: "Zgodny z Sigil edytor metadanych i okładek EPUB 2 i 3 z maksymalną kompresją DEFLATE poziomu 9.",
+    about_spec_reference: "Specyfikacja:",
+    label_no_image: "Nie wybrano obrazu do podglądu.",
 };
 
 const TR_CS: Translations = Translations {
@@ -791,6 +847,13 @@ const TR_CS: Translations = Translations {
     unsaved_prompt: "Máte neuložené změny. Zahodit je a pokračovat?",
     remove_image_title: "Odebrat obrázek",
     heading_save_behavior: "Chování ukládání EPUB",
+    drop_hint: "Vždy jeden soubor. Ukládá do původního souboru s maximální kompresí DEFLATE úrovně 9.",
+    status_ready: "Připraveno · Otevřete nebo sem přetáhněte jeden soubor .epub pro kontrolu a úpravu metadat a obálky.",
+    settings_auto_modified: "Při uložení automaticky aktualizovat časové razítko UTC dcterms:modified (EPUB 3)",
+    settings_cover_fallback: "Zapsat záložní EPUB 2 <meta name=\"cover\"> do knih EPUB 3 (parita se Sigil)",
+    about_desc: "Editor metadat a obálek EPUB 2 a 3 kompatibilní se Sigil, s maximální kompresí DEFLATE úrovně 9.",
+    about_spec_reference: "Odkaz na specifikaci:",
+    label_no_image: "Není vybrán žádný obrázek s náhledem.",
 };
 
 const TR_SV: Translations = Translations {
@@ -841,6 +904,13 @@ const TR_SV: Translations = Translations {
     unsaved_prompt: "Du har osparade ändringar. Ignorera dem och fortsätt?",
     remove_image_title: "Ta bort bild",
     heading_save_behavior: "Sparbeteende för EPUB",
+    drop_hint: "En fil i taget. Sparar till originalfilen med maximal DEFLATE-komprimering på nivå 9.",
+    status_ready: "Klar · Öppna eller släpp en enda .epub-fil för att granska och redigera metadata och omslag.",
+    settings_auto_modified: "Uppdatera automatiskt UTC-tidsstämpeln dcterms:modified vid sparande (EPUB 3)",
+    settings_cover_fallback: "Skriv EPUB 2-reserven <meta name=\"cover\"> i EPUB 3-böcker (Sigil-paritet)",
+    about_desc: "Sigil-kompatibel redigerare för EPUB 2- och 3-metadata och omslag med maximal DEFLATE-komprimering på nivå 9.",
+    about_spec_reference: "Specifikationsreferens:",
+    label_no_image: "Ingen bild med förhandsvisning vald.",
 };
 
 const TR_FI: Translations = Translations {
@@ -891,6 +961,13 @@ const TR_FI: Translations = Translations {
     unsaved_prompt: "Sinulla on tallentamattomia muutoksia. Hylätäänkö ne ja jatketaanko?",
     remove_image_title: "Poista kuva",
     heading_save_behavior: "EPUB-tallennustapa",
+    drop_hint: "Yksi tiedosto kerrallaan. Tallentaa alkuperäiseen tiedostoon suurimmalla DEFLATE-tason 9 pakkauksella.",
+    status_ready: "Valmis · Avaa tai pudota yksi .epub-tiedosto metatietojen ja kannen tarkastelua ja muokkausta varten.",
+    settings_auto_modified: "Päivitä dcterms:modified UTC -aikaleima automaattisesti tallennettaessa (EPUB 3)",
+    settings_cover_fallback: "Kirjoita EPUB 2 -varavaihtoehto <meta name=\"cover\"> EPUB 3 -kirjoihin (Sigil-yhteensopivuus)",
+    about_desc: "Sigil-yhteensopiva EPUB 2- ja 3-metatietojen ja kansien muokkain suurimmalla DEFLATE-tason 9 pakkauksella.",
+    about_spec_reference: "Määrittelyviite:",
+    label_no_image: "Esikatseltavaa kuvaa ei ole valittu.",
 };
 
 const TR_NB: Translations = Translations {
@@ -941,6 +1018,13 @@ const TR_NB: Translations = Translations {
     unsaved_prompt: "Du har ulagrede endringer. Forkaste dem og fortsette?",
     remove_image_title: "Fjern bilde",
     heading_save_behavior: "Lagringsvalg for EPUB",
+    drop_hint: "Én fil om gangen. Lagrer til originalfilen med maksimal DEFLATE-komprimering på nivå 9.",
+    status_ready: "Klar · Åpne eller slipp én .epub-fil for å inspisere og redigere metadata og omslag.",
+    settings_auto_modified: "Oppdater UTC-tidsstempelet dcterms:modified automatisk ved lagring (EPUB 3)",
+    settings_cover_fallback: "Skriv EPUB 2-reserven <meta name=\"cover\"> i EPUB 3-bøker (Sigil-paritet)",
+    about_desc: "Sigil-kompatibel redigerer for EPUB 2- og 3-metadata og omslag med maksimal DEFLATE-komprimering på nivå 9.",
+    about_spec_reference: "Spesifikasjonsreferanse:",
+    label_no_image: "Ingen bilde med forhåndsvisning valgt.",
 };
 
 const TR_DA: Translations = Translations {
@@ -990,6 +1074,13 @@ const TR_DA: Translations = Translations {
     unsaved_prompt: "Du har ugemte ændringer. Kassér dem og fortsæt?",
     remove_image_title: "Fjern billede",
     heading_save_behavior: "Gemmeindstillinger for EPUB",
+    drop_hint: "Én fil ad gangen. Gemmer i den oprindelige fil med maksimal DEFLATE-komprimering på niveau 9.",
+    status_ready: "Klar · Åbn eller slip en enkelt .epub-fil for at inspicere og redigere metadata og omslag.",
+    settings_auto_modified: "Opdater automatisk UTC-tidsstemplet dcterms:modified ved gemning (EPUB 3)",
+    settings_cover_fallback: "Skriv EPUB 2-reserven <meta name=\"cover\"> i EPUB 3-bøger (Sigil-paritet)",
+    about_desc: "Sigil-kompatibel editor til EPUB 2- og 3-metadata og omslag med maksimal DEFLATE-komprimering på niveau 9.",
+    about_spec_reference: "Specifikationsreference:",
+    label_no_image: "Intet billede med forhåndsvisning valgt.",
 };
 
 const TR_SK: Translations = Translations {
@@ -1038,6 +1129,13 @@ const TR_SK: Translations = Translations {
     unsaved_prompt: "Máte neuložené zmeny. Zahodiť ich a pokračovať?",
     remove_image_title: "Odstrániť obrázok",
     heading_save_behavior: "Správanie ukladania EPUB",
+    drop_hint: "Vždy jeden súbor. Ukladá do pôvodného súboru s maximálnou kompresiou DEFLATE úrovne 9.",
+    status_ready: "Pripravené · Otvorte alebo sem presuňte jeden súbor .epub na kontrolu a úpravu metadát a obálky.",
+    settings_auto_modified: "Pri uložení automaticky aktualizovať časovú pečiatku UTC dcterms:modified (EPUB 3)",
+    settings_cover_fallback: "Zapísať záložné EPUB 2 <meta name=\"cover\"> do kníh EPUB 3 (parita so Sigil)",
+    about_desc: "Editor metadát a obálok EPUB 2 a 3 kompatibilný so Sigil, s maximálnou kompresiou DEFLATE úrovne 9.",
+    about_spec_reference: "Odkaz na špecifikáciu:",
+    label_no_image: "Nie je vybraný žiadny obrázok s náhľadom.",
 };
 
 const TR_SL: Translations = Translations {
@@ -1086,6 +1184,13 @@ const TR_SL: Translations = Translations {
     unsaved_prompt: "Imate neshranjene spremembe. Jih zavržem in nadaljujem?",
     remove_image_title: "Odstrani sliko",
     heading_save_behavior: "Način shranjevanja EPUB",
+    drop_hint: "Ena datoteka naenkrat. Shrani v izvirno datoteko z največjim stiskanjem DEFLATE stopnje 9.",
+    status_ready: "Pripravljeno · Odprite ali spustite eno datoteko .epub za pregled in urejanje metapodatkov in platnice.",
+    settings_auto_modified: "Ob shranjevanju samodejno posodobi časovni žig UTC dcterms:modified (EPUB 3)",
+    settings_cover_fallback: "Zapiši nadomestni EPUB 2 <meta name=\"cover\"> v knjige EPUB 3 (pariteta s Sigil)",
+    about_desc: "Urejevalnik metapodatkov in platnic EPUB 2 in 3, združljiv s Sigil, z največjim stiskanjem DEFLATE stopnje 9.",
+    about_spec_reference: "Sklic na specifikacijo:",
+    label_no_image: "Ni izbrane slike s predogledom.",
 };
 
 const TR_HR: Translations = Translations {
@@ -1134,6 +1239,13 @@ const TR_HR: Translations = Translations {
     unsaved_prompt: "Imate nespremljene promjene. Odbaciti ih i nastaviti?",
     remove_image_title: "Ukloni sliku",
     heading_save_behavior: "Ponašanje spremanja EPUB-a",
+    drop_hint: "Jedna datoteka odjednom. Sprema u izvornu datoteku s maksimalnom kompresijom DEFLATE razine 9.",
+    status_ready: "Spremno · Otvorite ili ispustite jednu datoteku .epub za pregled i uređivanje metapodataka i naslovnice.",
+    settings_auto_modified: "Automatski ažuriraj UTC vremensku oznaku dcterms:modified pri spremanju (EPUB 3)",
+    settings_cover_fallback: "Zapiši zamjenski EPUB 2 <meta name=\"cover\"> u knjige EPUB 3 (paritet sa Sigilom)",
+    about_desc: "Uređivač metapodataka i naslovnica EPUB 2 i 3 kompatibilan sa Sigilom, s maksimalnom kompresijom DEFLATE razine 9.",
+    about_spec_reference: "Referenca specifikacije:",
+    label_no_image: "Nije odabrana slika s pretpregledom.",
 };
 
 const TR_IT: Translations = Translations {
@@ -1182,6 +1294,13 @@ const TR_IT: Translations = Translations {
     unsaved_prompt: "Hai modifiche non salvate. Scartarle e continuare?",
     remove_image_title: "Rimuovi immagine",
     heading_save_behavior: "Comportamento salvataggio EPUB",
+    drop_hint: "Un file alla volta. Salva nel file originale con compressione DEFLATE massima di livello 9.",
+    status_ready: "Pronto · Apri o rilascia un singolo file .epub per ispezionare e modificare metadati e copertina.",
+    settings_auto_modified: "Aggiorna automaticamente il timestamp UTC dcterms:modified al salvataggio (EPUB 3)",
+    settings_cover_fallback: "Scrivi il fallback EPUB 2 <meta name=\"cover\"> nei libri EPUB 3 (parità con Sigil)",
+    about_desc: "Editor di metadati e copertine EPUB 2 e 3 compatibile con Sigil, con compressione DEFLATE massima di livello 9.",
+    about_spec_reference: "Riferimento alla specifica:",
+    label_no_image: "Nessuna immagine con anteprima selezionata.",
 };
 
 const TR_NL: Translations = Translations {
@@ -1232,6 +1351,13 @@ const TR_NL: Translations = Translations {
     unsaved_prompt: "Je hebt niet-opgeslagen wijzigingen. Negeren en doorgaan?",
     remove_image_title: "Afbeelding verwijderen",
     heading_save_behavior: "EPUB-opslaangedrag",
+    drop_hint: "Eén bestand tegelijk. Slaat op in het originele bestand met maximale DEFLATE-compressie op niveau 9.",
+    status_ready: "Gereed · Open of sleep één .epub-bestand hierheen om metadata en omslag te inspecteren en te bewerken.",
+    settings_auto_modified: "UTC-tijdstempel dcterms:modified automatisch bijwerken bij opslaan (EPUB 3)",
+    settings_cover_fallback: "EPUB 2-terugval <meta name=\"cover\"> schrijven in EPUB 3-boeken (Sigil-pariteit)",
+    about_desc: "Sigil-compatibele editor voor EPUB 2- en 3-metadata en omslagen met maximale DEFLATE-compressie op niveau 9.",
+    about_spec_reference: "Specificatiereferentie:",
+    label_no_image: "Geen afbeelding met voorbeeld geselecteerd.",
 };
 
 const TR_HU: Translations = Translations {
@@ -1280,6 +1406,13 @@ const TR_HU: Translations = Translations {
     unsaved_prompt: "Mentetlen változtatásaid vannak. Elveted és folytatod?",
     remove_image_title: "Kép eltávolítása",
     heading_save_behavior: "EPUB mentési beállítások",
+    drop_hint: "Egyszerre egy fájl. Az eredeti fájlba ment maximális, 9-es szintű DEFLATE-tömörítéssel.",
+    status_ready: "Kész · Nyisson meg vagy dobjon ide egyetlen .epub fájlt a metaadatok és a borító ellenőrzéséhez és szerkesztéséhez.",
+    settings_auto_modified: "Mentéskor automatikusan frissítse a dcterms:modified UTC időbélyeget (EPUB 3)",
+    settings_cover_fallback: "Írja be az EPUB 2 <meta name=\"cover\"> tartalékot az EPUB 3 könyvekbe (Sigil-paritás)",
+    about_desc: "Sigil-kompatibilis EPUB 2 és 3 metaadat- és borítószerkesztő maximális, 9-es szintű DEFLATE-tömörítéssel.",
+    about_spec_reference: "Specifikációs hivatkozás:",
+    label_no_image: "Nincs előnézettel rendelkező kép kiválasztva.",
 };
 
 const TR_RO: Translations = Translations {
@@ -1328,6 +1461,13 @@ const TR_RO: Translations = Translations {
     unsaved_prompt: "Ai modificări nesalvate. Renunți și continui?",
     remove_image_title: "Elimină imaginea",
     heading_save_behavior: "Comportament salvare EPUB",
+    drop_hint: "Un fișier pe rând. Salvează în fișierul original cu compresie DEFLATE maximă de nivel 9.",
+    status_ready: "Gata · Deschideți sau plasați un singur fișier .epub pentru a inspecta și edita metadatele și coperta.",
+    settings_auto_modified: "Actualizează automat marcajul temporal UTC dcterms:modified la salvare (EPUB 3)",
+    settings_cover_fallback: "Scrie rezerva EPUB 2 <meta name=\"cover\"> în cărțile EPUB 3 (paritate cu Sigil)",
+    about_desc: "Editor de metadate și coperte EPUB 2 și 3 compatibil cu Sigil, cu compresie DEFLATE maximă de nivel 9.",
+    about_spec_reference: "Referință la specificație:",
+    label_no_image: "Nicio imagine cu previzualizare selectată.",
 };
 
 const TR_LT: Translations = Translations {
@@ -1376,6 +1516,13 @@ const TR_LT: Translations = Translations {
     unsaved_prompt: "Turite neišsaugotų pakeitimų. Atmesti ir tęsti?",
     remove_image_title: "Pašalinti vaizdą",
     heading_save_behavior: "EPUB saugojimo elgsena",
+    drop_hint: "Po vieną failą. Išsaugo į pradinį failą naudodama didžiausią 9 lygio DEFLATE glaudinimą.",
+    status_ready: "Paruošta · Atidarykite arba numeskite vieną .epub failą, kad patikrintumėte ir redaguotumėte metaduomenis bei viršelį.",
+    settings_auto_modified: "Išsaugant automatiškai atnaujinti dcterms:modified UTC laiko žymą (EPUB 3)",
+    settings_cover_fallback: "Įrašyti EPUB 2 <meta name=\"cover\"> atsarginį variantą į EPUB 3 knygas (Sigil atitiktis)",
+    about_desc: "Su Sigil suderinamas EPUB 2 ir 3 metaduomenų bei viršelių redaktorius su didžiausiu 9 lygio DEFLATE glaudinimu.",
+    about_spec_reference: "Specifikacijos nuoroda:",
+    label_no_image: "Nepasirinktas joks peržiūrimas vaizdas.",
 };
 
 const TR_LV: Translations = Translations {
@@ -1424,6 +1571,13 @@ const TR_LV: Translations = Translations {
     unsaved_prompt: "Jums ir nesaglabātas izmaiņas. Atmest un turpināt?",
     remove_image_title: "Noņemt attēlu",
     heading_save_behavior: "EPUB saglabāšanas režīms",
+    drop_hint: "Pa vienam failam. Saglabā sākotnējā failā ar maksimālu 9. līmeņa DEFLATE saspiešanu.",
+    status_ready: "Gatavs · Atveriet vai nometiet vienu .epub failu, lai pārbaudītu un rediģētu metadatus un vāku.",
+    settings_auto_modified: "Saglabājot automātiski atjaunināt dcterms:modified UTC laika zīmogu (EPUB 3)",
+    settings_cover_fallback: "Ierakstīt EPUB 2 <meta name=\"cover\"> rezerves variantu EPUB 3 grāmatās (Sigil paritāte)",
+    about_desc: "Ar Sigil saderīgs EPUB 2 un 3 metadatu un vāku redaktors ar maksimālu 9. līmeņa DEFLATE saspiešanu.",
+    about_spec_reference: "Specifikācijas atsauce:",
+    label_no_image: "Nav atlasīts neviens priekšskatāms attēls.",
 };
 
 const TR_ET: Translations = Translations {
@@ -1474,6 +1628,13 @@ const TR_ET: Translations = Translations {
     unsaved_prompt: "Sul on salvestamata muudatused. Hüljata ja jätkata?",
     remove_image_title: "Eemalda pilt",
     heading_save_behavior: "EPUB salvestuskäitumine",
+    drop_hint: "Üks fail korraga. Salvestab algfaili maksimaalse 9. taseme DEFLATE-tihendusega.",
+    status_ready: "Valmis · Avage või lohistage siia üks .epub-fail metaandmete ja kaane kontrollimiseks ja redigeerimiseks.",
+    settings_auto_modified: "Uuenda salvestamisel automaatselt dcterms:modified UTC ajatemplit (EPUB 3)",
+    settings_cover_fallback: "Kirjuta EPUB 2 <meta name=\"cover\"> varuvariant EPUB 3 raamatutesse (Sigil-pariteet)",
+    about_desc: "Sigiliga ühilduv EPUB 2 ja 3 metaandmete ja kaante redaktor maksimaalse 9. taseme DEFLATE-tihendusega.",
+    about_spec_reference: "Spetsifikatsiooni viide:",
+    label_no_image: "Eelvaatega pilti pole valitud.",
 };
 
 const TR_IS: Translations = Translations {
@@ -1524,6 +1685,13 @@ const TR_IS: Translations = Translations {
     unsaved_prompt: "Þú átt óvistaðar breytingar. Fleygja þeim og halda áfram?",
     remove_image_title: "Fjarlægja mynd",
     heading_save_behavior: "Vistunarhegðun EPUB",
+    drop_hint: "Ein skrá í einu. Vistar í upprunalegu skrána með hámarks DEFLATE-þjöppun á stigi 9.",
+    status_ready: "Tilbúið · Opnaðu eða slepptu einni .epub-skrá til að skoða og breyta lýsigögnum og kápu.",
+    settings_auto_modified: "Uppfæra sjálfkrafa UTC-tímastimpilinn dcterms:modified við vistun (EPUB 3)",
+    settings_cover_fallback: "Skrifa EPUB 2-varaleiðina <meta name=\"cover\"> í EPUB 3-bækur (Sigil-samhæfi)",
+    about_desc: "Sigil-samhæfur ritill fyrir EPUB 2- og 3-lýsigögn og kápur með hámarks DEFLATE-þjöppun á stigi 9.",
+    about_spec_reference: "Tilvísun í forskrift:",
+    label_no_image: "Engin mynd með forskoðun valin.",
 };
 
 const TR_CA: Translations = Translations {
@@ -1572,6 +1740,13 @@ const TR_CA: Translations = Translations {
     unsaved_prompt: "Tens canvis sense desar. Vols descartar-los i continuar?",
     remove_image_title: "Elimina la imatge",
     heading_save_behavior: "Comportament en desar EPUB",
+    drop_hint: "Un fitxer cada vegada. Desa al fitxer original amb compressió DEFLATE màxima de nivell 9.",
+    status_ready: "A punt · Obre o deixa anar un sol fitxer .epub per inspeccionar i editar les metadades i la portada.",
+    settings_auto_modified: "Actualitza automàticament la marca de temps UTC dcterms:modified en desar (EPUB 3)",
+    settings_cover_fallback: "Escriu la reserva EPUB 2 <meta name=\"cover\"> als llibres EPUB 3 (paritat amb Sigil)",
+    about_desc: "Editor de metadades i portades EPUB 2 i 3 compatible amb Sigil, amb compressió DEFLATE màxima de nivell 9.",
+    about_spec_reference: "Referència de l’especificació:",
+    label_no_image: "No s’ha seleccionat cap imatge amb vista prèvia.",
 };
 
 const TR_EU: Translations = Translations {
@@ -1620,6 +1795,13 @@ const TR_EU: Translations = Translations {
     unsaved_prompt: "Gorde gabeko aldaketak dituzu. Baztertu eta jarraitu?",
     remove_image_title: "Kendu irudia",
     heading_save_behavior: "EPUB gordetzeko portaera",
+    drop_hint: "Fitxategi bat aldi berean. Jatorrizko fitxategian gordetzen du 9. mailako DEFLATE konpresio maximoarekin.",
+    status_ready: "Prest · Ireki edo jaregin .epub fitxategi bakarra metadatuak eta azala ikuskatu eta editatzeko.",
+    settings_auto_modified: "Eguneratu automatikoki dcterms:modified UTC denbora-zigilua gordetzean (EPUB 3)",
+    settings_cover_fallback: "Idatzi EPUB 2 <meta name=\"cover\"> ordezkoa EPUB 3 liburuetan (Sigil parekotasuna)",
+    about_desc: "Sigilekin bateragarria den EPUB 2 eta 3 metadatu eta azal editorea, 9. mailako DEFLATE konpresio maximoarekin.",
+    about_spec_reference: "Zehaztapenaren erreferentzia:",
+    label_no_image: "Ez da aurrebista duen irudirik hautatu.",
 };
 
 const TR_GL: Translations = Translations {
@@ -1668,6 +1850,13 @@ const TR_GL: Translations = Translations {
     unsaved_prompt: "Tes cambios sen gardar. Descartalos e continuar?",
     remove_image_title: "Eliminar imaxe",
     heading_save_behavior: "Comportamento ao gardar EPUB",
+    drop_hint: "Un ficheiro cada vez. Garda no ficheiro orixinal con compresión DEFLATE máxima de nivel 9.",
+    status_ready: "Listo · Abre ou solta un só ficheiro .epub para inspeccionar e editar os metadatos e a portada.",
+    settings_auto_modified: "Actualizar automaticamente a marca de tempo UTC dcterms:modified ao gardar (EPUB 3)",
+    settings_cover_fallback: "Escribir a reserva EPUB 2 <meta name=\"cover\"> nos libros EPUB 3 (paridade con Sigil)",
+    about_desc: "Editor de metadatos e portadas EPUB 2 e 3 compatible con Sigil, con compresión DEFLATE máxima de nivel 9.",
+    about_spec_reference: "Referencia da especificación:",
+    label_no_image: "Non se seleccionou ningunha imaxe con vista previa.",
 };
 
 const TR_CY: Translations = Translations {
@@ -1716,6 +1905,13 @@ const TR_CY: Translations = Translations {
     unsaved_prompt: "Mae gennych newidiadau heb eu cadw. Eu gwrthod a pharhau?",
     remove_image_title: "Dileu delwedd",
     heading_save_behavior: "Ymddygiad cadw EPUB",
+    drop_hint: "Un ffeil ar y tro. Yn cadw yn ôl i’r ffeil wreiddiol gyda chywasgiad DEFLATE uchaf lefel 9.",
+    status_ready: "Yn barod · Agorwch neu gollyngwch un ffeil .epub i archwilio a golygu metadata a’r clawr.",
+    settings_auto_modified: "Diweddaru stamp amser UTC dcterms:modified yn awtomatig wrth gadw (EPUB 3)",
+    settings_cover_fallback: "Ysgrifennu wrth gefn EPUB 2 <meta name=\"cover\"> mewn llyfrau EPUB 3 (cydraddoldeb Sigil)",
+    about_desc: "Golygydd metadata a chloriau EPUB 2 a 3 sy’n gydnaws â Sigil, gyda chywasgiad DEFLATE uchaf lefel 9.",
+    about_spec_reference: "Cyfeirnod y fanyleb:",
+    label_no_image: "Dim delwedd â rhagolwg wedi’i dewis.",
 };
 
 const TR_GA: Translations = Translations {
@@ -1764,6 +1960,13 @@ const TR_GA: Translations = Translations {
     unsaved_prompt: "Tá athruithe gan sábháil agat. Iad a chaitheamh amach agus leanúint ar aghaidh?",
     remove_image_title: "Bain íomhá",
     heading_save_behavior: "Iompar sábhála EPUB",
+    drop_hint: "Comhad amháin ag an am. Sábhálann sé ar ais sa bhunchomhad le comhbhrú DEFLATE uasta leibhéal 9.",
+    status_ready: "Réidh · Oscail nó scaoil comhad .epub amháin chun meiteashonraí agus clúdach a iniúchadh agus a chur in eagar.",
+    settings_auto_modified: "Nuashonraigh stampa ama UTC dcterms:modified go huathoibríoch agus tú ag sábháil (EPUB 3)",
+    settings_cover_fallback: "Scríobh cúltaca EPUB 2 <meta name=\"cover\"> i leabhair EPUB 3 (paireacht Sigil)",
+    about_desc: "Eagarthóir meiteashonraí agus clúdaigh EPUB 2 agus 3 atá comhoiriúnach le Sigil, le comhbhrú DEFLATE uasta leibhéal 9.",
+    about_spec_reference: "Tagairt sonraíochta:",
+    label_no_image: "Níl aon íomhá le réamhamharc roghnaithe.",
 };
 
 const TR_MT: Translations = Translations {
@@ -1812,6 +2015,13 @@ const TR_MT: Translations = Translations {
     unsaved_prompt: "Għandek bidliet mhux salvati. Tarmihom u tkompli?",
     remove_image_title: "Neħħi l-immaġni",
     heading_save_behavior: "Imġiba tas-salvataġġ EPUB",
+    drop_hint: "Fajl wieħed kull darba. Issejvja lura fil-fajl oriġinali b’kompressjoni DEFLATE massima ta’ livell 9.",
+    status_ready: "Lest · Iftaħ jew waqqa’ fajl .epub wieħed biex tispezzjona u teditja l-metadata u l-qoxra.",
+    settings_auto_modified: "Aġġorna awtomatikament il-marka tal-ħin UTC dcterms:modified mas-salvataġġ (EPUB 3)",
+    settings_cover_fallback: "Ikteb ir-riżerva EPUB 2 <meta name=\"cover\"> fil-kotba EPUB 3 (parità ma’ Sigil)",
+    about_desc: "Editur tal-metadata u l-qxur EPUB 2 u 3 kompatibbli ma’ Sigil, b’kompressjoni DEFLATE massima ta’ livell 9.",
+    about_spec_reference: "Referenza tal-ispeċifikazzjoni:",
+    label_no_image: "L-ebda immaġni b’anteprima magħżula.",
 };
 
 const TR_SQ: Translations = Translations {
@@ -1860,6 +2070,13 @@ const TR_SQ: Translations = Translations {
     unsaved_prompt: "Keni ndryshime të paruajtura. T’i hidhni poshtë dhe të vazhdoni?",
     remove_image_title: "Hiq imazhin",
     heading_save_behavior: "Sjellja e ruajtjes EPUB",
+    drop_hint: "Një skedar në një kohë. Ruan në skedarin origjinal me ngjeshjen maksimale DEFLATE të nivelit 9.",
+    status_ready: "Gati · Hap ose lësho një skedar të vetëm .epub për të inspektuar dhe redaktuar metadatat dhe kopertinën.",
+    settings_auto_modified: "Përditëso automatikisht vulën kohore UTC dcterms:modified gjatë ruajtjes (EPUB 3)",
+    settings_cover_fallback: "Shkruaj rezervën EPUB 2 <meta name=\"cover\"> në librat EPUB 3 (barazi me Sigil)",
+    about_desc: "Redaktues metadatash dhe kopertinash EPUB 2 dhe 3 i pajtueshëm me Sigil, me ngjeshje maksimale DEFLATE të nivelit 9.",
+    about_spec_reference: "Referenca e specifikimit:",
+    label_no_image: "Nuk është zgjedhur asnjë imazh me parapamje.",
 };
 
 const TR_VI: Translations = Translations {
@@ -1908,6 +2125,13 @@ const TR_VI: Translations = Translations {
     unsaved_prompt: "Bạn có thay đổi chưa lưu. Bỏ qua và tiếp tục?",
     remove_image_title: "Xóa ảnh",
     heading_save_behavior: "Tùy chọn lưu EPUB",
+    drop_hint: "Mỗi lần một tệp. Lưu lại vào tệp gốc với mức nén DEFLATE tối đa cấp 9.",
+    status_ready: "Sẵn sàng · Mở hoặc thả một tệp .epub duy nhất để kiểm tra và chỉnh sửa siêu dữ liệu cùng bìa.",
+    settings_auto_modified: "Tự động cập nhật dấu thời gian UTC dcterms:modified khi lưu (EPUB 3)",
+    settings_cover_fallback: "Ghi bản dự phòng EPUB 2 <meta name=\"cover\"> vào sách EPUB 3 (tương đương Sigil)",
+    about_desc: "Trình chỉnh sửa siêu dữ liệu và bìa EPUB 2 và 3 tương thích với Sigil, với mức nén DEFLATE tối đa cấp 9.",
+    about_spec_reference: "Tham chiếu đặc tả:",
+    label_no_image: "Chưa chọn hình ảnh có thể xem trước.",
 };
 
 const TR_ID: Translations = Translations {
@@ -1956,6 +2180,13 @@ const TR_ID: Translations = Translations {
     unsaved_prompt: "Ada perubahan yang belum disimpan. Buang dan lanjutkan?",
     remove_image_title: "Hapus Gambar",
     heading_save_behavior: "Perilaku Simpan EPUB",
+    drop_hint: "Satu berkas dalam satu waktu. Menyimpan kembali ke berkas asli dengan kompresi DEFLATE maksimum level 9.",
+    status_ready: "Siap · Buka atau jatuhkan satu berkas .epub untuk memeriksa dan mengedit metadata serta sampul.",
+    settings_auto_modified: "Perbarui otomatis stempel waktu UTC dcterms:modified saat menyimpan (EPUB 3)",
+    settings_cover_fallback: "Tulis cadangan EPUB 2 <meta name=\"cover\"> pada buku EPUB 3 (paritas Sigil)",
+    about_desc: "Editor metadata dan sampul EPUB 2 dan 3 yang kompatibel dengan Sigil, dengan kompresi DEFLATE maksimum level 9.",
+    about_spec_reference: "Referensi spesifikasi:",
+    label_no_image: "Tidak ada gambar yang dapat dipratinjau yang dipilih.",
 };
 
 const TR_MS: Translations = Translations {
@@ -2004,6 +2235,13 @@ const TR_MS: Translations = Translations {
     unsaved_prompt: "Anda ada perubahan belum disimpan. Buang dan teruskan?",
     remove_image_title: "Buang Imej",
     heading_save_behavior: "Kelakuan Simpan EPUB",
+    drop_hint: "Satu fail pada satu masa. Menyimpan semula ke fail asal dengan pemampatan DEFLATE maksimum tahap 9.",
+    status_ready: "Sedia · Buka atau lepaskan satu fail .epub untuk memeriksa dan mengedit metadata serta kulit.",
+    settings_auto_modified: "Kemas kini cap masa UTC dcterms:modified secara automatik semasa menyimpan (EPUB 3)",
+    settings_cover_fallback: "Tulis sandaran EPUB 2 <meta name=\"cover\"> pada buku EPUB 3 (pariti Sigil)",
+    about_desc: "Editor metadata dan kulit EPUB 2 dan 3 yang serasi dengan Sigil, dengan pemampatan DEFLATE maksimum tahap 9.",
+    about_spec_reference: "Rujukan spesifikasi:",
+    label_no_image: "Tiada imej yang boleh dipratonton dipilih.",
 };
 
 const TR_FIL: Translations = Translations {
@@ -2052,6 +2290,13 @@ const TR_FIL: Translations = Translations {
     unsaved_prompt: "Mayroon kang hindi naka-save na pagbabago. Itapon at magpatuloy?",
     remove_image_title: "Alisin ang Larawan",
     heading_save_behavior: "Paraan ng Pag-save ng EPUB",
+    drop_hint: "Isang file sa bawat pagkakataon. Nagse-save pabalik sa orihinal na file gamit ang pinakamataas na DEFLATE level 9 compression.",
+    status_ready: "Handa · Magbukas o mag-drop ng isang .epub file upang suriin at i-edit ang metadata at pabalat.",
+    settings_auto_modified: "Awtomatikong i-update ang UTC timestamp na dcterms:modified kapag nagse-save (EPUB 3)",
+    settings_cover_fallback: "Isulat ang EPUB 2 <meta name=\"cover\"> fallback sa mga aklat na EPUB 3 (Sigil parity)",
+    about_desc: "Editor ng metadata at pabalat ng EPUB 2 at 3 na tugma sa Sigil, gamit ang pinakamataas na DEFLATE level 9 compression.",
+    about_spec_reference: "Sanggunian ng espesipikasyon:",
+    label_no_image: "Walang napiling larawang maaaring i-preview.",
 };
 
 const TR_SW: Translations = Translations {
@@ -2100,6 +2345,13 @@ const TR_SW: Translations = Translations {
     unsaved_prompt: "Una mabadiliko ambayo hayajahifadhiwa. Yatupe na uendelee?",
     remove_image_title: "Ondoa Picha",
     heading_save_behavior: "Tabia ya Kuhifadhi EPUB",
+    drop_hint: "Faili moja kwa wakati mmoja. Huhifadhi tena kwenye faili asili kwa mgandamizo wa juu zaidi wa DEFLATE kiwango cha 9.",
+    status_ready: "Tayari · Fungua au dondosha faili moja ya .epub ili kukagua na kuhariri metadata na jalada.",
+    settings_auto_modified: "Sasisha kiotomatiki muhuri wa muda wa UTC dcterms:modified wakati wa kuhifadhi (EPUB 3)",
+    settings_cover_fallback: "Andika mbadala wa EPUB 2 <meta name=\"cover\"> kwenye vitabu vya EPUB 3 (usawa na Sigil)",
+    about_desc: "Kihariri cha metadata na majalada ya EPUB 2 na 3 kinachooana na Sigil, chenye mgandamizo wa juu zaidi wa DEFLATE kiwango cha 9.",
+    about_spec_reference: "Rejeo la vipimo:",
+    label_no_image: "Hakuna picha inayoweza kukaguliwa iliyochaguliwa.",
 };
 
 const TR_UK: Translations = Translations {
@@ -2148,6 +2400,13 @@ const TR_UK: Translations = Translations {
     unsaved_prompt: "Є незбережені зміни. Відхилити їх і продовжити?",
     remove_image_title: "Видалити зображення",
     heading_save_behavior: "Поведінка збереження EPUB",
+    drop_hint: "По одному файлу. Зберігає в початковий файл із максимальним стисненням DEFLATE рівня 9.",
+    status_ready: "Готово · Відкрийте або перетягніть один файл .epub, щоб переглянути й редагувати метадані та обкладинку.",
+    settings_auto_modified: "Автоматично оновлювати мітку часу UTC dcterms:modified під час збереження (EPUB 3)",
+    settings_cover_fallback: "Записувати резервний EPUB 2 <meta name=\"cover\"> у книги EPUB 3 (паритет із Sigil)",
+    about_desc: "Сумісний із Sigil редактор метаданих і обкладинок EPUB 2 і 3 із максимальним стисненням DEFLATE рівня 9.",
+    about_spec_reference: "Посилання на специфікацію:",
+    label_no_image: "Не вибрано жодного зображення з попереднім переглядом.",
 };
 
 const TR_BG: Translations = Translations {
@@ -2196,6 +2455,13 @@ const TR_BG: Translations = Translations {
     unsaved_prompt: "Имате незапазени промени. Да ги отхвърлим ли и да продължим?",
     remove_image_title: "Премахни изображение",
     heading_save_behavior: "Поведение при запазване на EPUB",
+    drop_hint: "По един файл наведнъж. Записва в оригиналния файл с максимална компресия DEFLATE ниво 9.",
+    status_ready: "Готово · Отворете или пуснете един файл .epub, за да прегледате и редактирате метаданните и корицата.",
+    settings_auto_modified: "Автоматично актуализиране на времевия печат UTC dcterms:modified при запис (EPUB 3)",
+    settings_cover_fallback: "Записване на резервния EPUB 2 <meta name=\"cover\"> в книги EPUB 3 (паритет със Sigil)",
+    about_desc: "Съвместим със Sigil редактор на метаданни и корици EPUB 2 и 3 с максимална компресия DEFLATE ниво 9.",
+    about_spec_reference: "Справка към спецификацията:",
+    label_no_image: "Не е избрано изображение с предварителен преглед.",
 };
 
 const TR_SR: Translations = Translations {
@@ -2244,6 +2510,13 @@ const TR_SR: Translations = Translations {
     unsaved_prompt: "Имате несачуване измене. Одбацити их и наставити?",
     remove_image_title: "Уклони слику",
     heading_save_behavior: "Понашање чувања EPUB-а",
+    drop_hint: "Једна датотека у једном тренутку. Чува у оригиналну датотеку уз максималну компресију DEFLATE нивоа 9.",
+    status_ready: "Спремно · Отворите или испустите једну датотеку .epub да бисте прегледали и уредили метаподатке и корице.",
+    settings_auto_modified: "Аутоматски ажурирај временску ознаку UTC dcterms:modified при чувању (EPUB 3)",
+    settings_cover_fallback: "Упиши резервни EPUB 2 <meta name=\"cover\"> у књиге EPUB 3 (паритет са Sigil)",
+    about_desc: "Уређивач метаподатака и корица EPUB 2 и 3 компатибилан са Sigil, уз максималну компресију DEFLATE нивоа 9.",
+    about_spec_reference: "Референца спецификације:",
+    label_no_image: "Није изабрана слика са прегледом.",
 };
 
 const TR_RU: Translations = Translations {
@@ -2292,6 +2565,13 @@ const TR_RU: Translations = Translations {
     unsaved_prompt: "Есть несохранённые изменения. Отбросить их и продолжить?",
     remove_image_title: "Удалить изображение",
     heading_save_behavior: "Поведение сохранения EPUB",
+    drop_hint: "По одному файлу. Сохраняет в исходный файл с максимальным сжатием DEFLATE уровня 9.",
+    status_ready: "Готово · Откройте или перетащите один файл .epub, чтобы просмотреть и отредактировать метаданные и обложку.",
+    settings_auto_modified: "Автоматически обновлять метку времени UTC dcterms:modified при сохранении (EPUB 3)",
+    settings_cover_fallback: "Записывать резервный EPUB 2 <meta name=\"cover\"> в книги EPUB 3 (паритет с Sigil)",
+    about_desc: "Совместимый с Sigil редактор метаданных и обложек EPUB 2 и 3 с максимальным сжатием DEFLATE уровня 9.",
+    about_spec_reference: "Ссылка на спецификацию:",
+    label_no_image: "Не выбрано изображение с предпросмотром.",
 };
 
 const TR_BE: Translations = Translations {
@@ -2340,6 +2620,13 @@ const TR_BE: Translations = Translations {
     unsaved_prompt: "Ёсць незахаваныя змены. Адхіліць і працягнуць?",
     remove_image_title: "Выдаліць выяву",
     heading_save_behavior: "Паводзіны захавання EPUB",
+    drop_hint: "Па адным файле. Захоўвае ў зыходны файл з максімальным сцісканнем DEFLATE узроўню 9.",
+    status_ready: "Гатова · Адкрыйце або перацягніце адзін файл .epub, каб праглядзець і адрэдагаваць метаданыя і вокладку.",
+    settings_auto_modified: "Аўтаматычна абнаўляць часавую метку UTC dcterms:modified пры захаванні (EPUB 3)",
+    settings_cover_fallback: "Запісваць рэзервовы EPUB 2 <meta name=\"cover\"> у кнігі EPUB 3 (парытэт з Sigil)",
+    about_desc: "Сумяшчальны з Sigil рэдактар метаданых і вокладак EPUB 2 і 3 з максімальным сцісканнем DEFLATE узроўню 9.",
+    about_spec_reference: "Спасылка на спецыфікацыю:",
+    label_no_image: "Не выбрана выява з папярэднім праглядам.",
 };
 
 const TR_MK: Translations = Translations {
@@ -2388,6 +2675,13 @@ const TR_MK: Translations = Translations {
     unsaved_prompt: "Имате незачувани промени. Да се отфрлат и продолжи?",
     remove_image_title: "Отстрани слика",
     heading_save_behavior: "Однесување при зачувување EPUB",
+    drop_hint: "По една датотека одеднаш. Зачувува во оригиналната датотека со максимална компресија DEFLATE ниво 9.",
+    status_ready: "Подготвено · Отворете или испуштете една датотека .epub за преглед и уредување на метаподатоците и корицата.",
+    settings_auto_modified: "Автоматски ажурирај ја временската ознака UTC dcterms:modified при зачувување (EPUB 3)",
+    settings_cover_fallback: "Запиши го резервниот EPUB 2 <meta name=\"cover\"> во книги EPUB 3 (паритет со Sigil)",
+    about_desc: "Уредувач на метаподатоци и корици EPUB 2 и 3 компатибилен со Sigil, со максимална компресија DEFLATE ниво 9.",
+    about_spec_reference: "Референца на спецификацијата:",
+    label_no_image: "Не е избрана слика со преглед.",
 };
 
 const TR_EL: Translations = Translations {
@@ -2436,6 +2730,13 @@ const TR_EL: Translations = Translations {
     unsaved_prompt: "Υπάρχουν μη αποθηκευμένες αλλαγές. Απόρριψη και συνέχεια;",
     remove_image_title: "Αφαίρεση εικόνας",
     heading_save_behavior: "Συμπεριφορά αποθήκευσης EPUB",
+    drop_hint: "Ένα αρχείο κάθε φορά. Αποθηκεύει στο αρχικό αρχείο με μέγιστη συμπίεση DEFLATE επιπέδου 9.",
+    status_ready: "Έτοιμο · Ανοίξτε ή σύρετε ένα μόνο αρχείο .epub για επιθεώρηση και επεξεργασία μεταδεδομένων και εξωφύλλου.",
+    settings_auto_modified: "Αυτόματη ενημέρωση της χρονοσφραγίδας UTC dcterms:modified κατά την αποθήκευση (EPUB 3)",
+    settings_cover_fallback: "Εγγραφή του εφεδρικού EPUB 2 <meta name=\"cover\"> σε βιβλία EPUB 3 (ισοτιμία με Sigil)",
+    about_desc: "Επεξεργαστής μεταδεδομένων και εξωφύλλων EPUB 2 και 3 συμβατός με Sigil, με μέγιστη συμπίεση DEFLATE επιπέδου 9.",
+    about_spec_reference: "Αναφορά προδιαγραφής:",
+    label_no_image: "Δεν έχει επιλεγεί εικόνα με προεπισκόπηση.",
 };
 
 const TR_HY: Translations = Translations {
@@ -2484,6 +2785,13 @@ const TR_HY: Translations = Translations {
     unsaved_prompt: "Կան չպահված փոփոխություններ։ Հրաժարվե՞լ և շարունակել։",
     remove_image_title: "Հեռացնել նկարը",
     heading_save_behavior: "EPUB պահման կարգ",
+    drop_hint: "Մեկ ֆայլ միաժամանակ։ Պահպանում է բնօրինակ ֆայլում DEFLATE 9-րդ մակարդակի առավելագույն սեղմմամբ։",
+    status_ready: "Պատրաստ է · Բացեք կամ գցեք մեկ .epub ֆայլ՝ մետատվյալներն ու շապիկը ստուգելու և խմբագրելու համար։",
+    settings_auto_modified: "Պահպանելիս ավտոմատ թարմացնել dcterms:modified UTC ժամանակային նշումը (EPUB 3)",
+    settings_cover_fallback: "Գրել EPUB 2 <meta name=\"cover\"> պահեստային տարբերակը EPUB 3 գրքերում (Sigil համապատասխանություն)",
+    about_desc: "Sigil-ի հետ համատեղելի EPUB 2 և 3 մետատվյալների և շապիկների խմբագիր՝ DEFLATE 9-րդ մակարդակի առավելագույն սեղմմամբ։",
+    about_spec_reference: "Տեխնիկական պահանջների հղում՝",
+    label_no_image: "Նախադիտմամբ պատկեր ընտրված չէ։",
 };
 
 const TR_KA: Translations = Translations {
@@ -2532,4 +2840,11 @@ const TR_KA: Translations = Translations {
     unsaved_prompt: "გაქვთ შეუნახავი ცვლილებები. გავაუქმოთ და გავაგრძელოთ?",
     remove_image_title: "სურათის წაშლა",
     heading_save_behavior: "EPUB შენახვის ქცევა",
+    drop_hint: "თითო ფაილი ერთ ჯერზე. ინახავს ორიგინალ ფაილში DEFLATE-ის მე-9 დონის მაქსიმალური შეკუმშვით.",
+    status_ready: "მზადაა · გახსენით ან ჩააგდეთ ერთი .epub ფაილი მეტამონაცემებისა და ყდის შესამოწმებლად და რედაქტირებისთვის.",
+    settings_auto_modified: "შენახვისას ავტომატურად განაახლე dcterms:modified UTC დროის ნიშანი (EPUB 3)",
+    settings_cover_fallback: "ჩაწერე EPUB 2 <meta name=\"cover\"> სარეზერვო ვარიანტი EPUB 3 წიგნებში (Sigil-ის შესაბამისობა)",
+    about_desc: "Sigil-თან თავსებადი EPUB 2 და 3 მეტამონაცემებისა და ყდების რედაქტორი DEFLATE-ის მე-9 დონის მაქსიმალური შეკუმშვით.",
+    about_spec_reference: "სპეციფიკაციის მითითება:",
+    label_no_image: "გადახედვის შესაძლებლობის მქონე სურათი არჩეული არ არის.",
 };

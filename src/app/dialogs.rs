@@ -89,7 +89,7 @@ impl App {
                     });
                 });
                 ui.add_space(4.0);
-                ui.label("Sigil-compatible EPUB 2 & 3 metadata and cover editor with maximum DEFLATE level 9 compression.");
+                ui.label(tr.about_desc);
                 ui.separator();
                 ui.horizontal(|ui| {
                     ui.label(tr.label_website);
@@ -104,7 +104,7 @@ impl App {
                     ui.hyperlink_to("Lucide Icons (ISC)", "https://lucide.dev");
                 });
                 ui.horizontal(|ui| {
-                    ui.small("Spec reference:");
+                    ui.small(tr.about_spec_reference);
                     ui.hyperlink_to("Sigil-Ebook/Sigil", "https://github.com/Sigil-Ebook/Sigil");
                 });
                 ui.add_space(6.0);
@@ -208,11 +208,11 @@ impl App {
                 });
                 ui.checkbox(
                     &mut self.prefs.auto_update_modified,
-                    "Auto-update dcterms:modified UTC timestamp on save (EPUB 3)",
+                    tr.settings_auto_modified,
                 );
                 ui.checkbox(
                     &mut self.prefs.write_epub2_cover_meta,
-                    "Write EPUB 2 <meta name=\"cover\"> fallback on EPUB 3 books (Sigil parity)",
+                    tr.settings_cover_fallback,
                 );
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
