@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.0.4] - 2026-12-20
 
+### Added
+- README banner (`assets/banner.png`), centered section links, and shields.io badges (CI, release, downloads, license, Rust, platforms).
+
 ### Fixed
 - All Tags rows now show the meta name/property (e.g. `meta[calibre:series]`) instead of a bare `meta`, labels align in a fixed column, and value fields stretch to the panel width.
 - About dialog slimmed down: removed the redundant icons-credit and Sigil spec-reference rows.
