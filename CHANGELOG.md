@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.0.4] - 2026-12-20
 
+### Fixed
+- All Tags rows now show the meta name/property (e.g. `meta[calibre:series]`) instead of a bare `meta`, labels align in a fixed column, and value fields stretch to the panel width.
+- About dialog slimmed down: removed the redundant icons-credit and Sigil spec-reference rows.
+- Metadata field labels, All Tags add-entry button, cover badge, remove-image prompt, and all console/log messages are now translated in all 44 languages; long file names in the header truncate with an ellipsis instead of sliding under the buttons.
+- Cover panel no longer clips the image list buttons under the status bar: cover height now adapts to the panel height and the image list uses the remaining space.
+- Fixed untranslated UI strings: drop hint, status bar, Settings save-behavior checkboxes, About description/spec reference, and the no-image label now go through the 44-language translation table instead of hardcoded English.
+
 ### Changed
 - DMG installer background redesigned to match Nuflow (black header with name/version, icon frames, drag instruction); it shows the version, so regenerate it on every version bump.
 - CI and release workflows now run `cargo check/test/clippy --locked`, so a stale `Cargo.lock` fails fast instead of silently resolving newer dependencies.

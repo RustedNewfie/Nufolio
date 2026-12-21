@@ -89,7 +89,7 @@ impl App {
                     });
                 });
                 ui.add_space(4.0);
-                ui.label("Sigil-compatible EPUB 2 & 3 metadata and cover editor with maximum DEFLATE level 9 compression.");
+                ui.label(tr.about_desc);
                 ui.separator();
                 ui.horizontal(|ui| {
                     ui.label(tr.label_website);
@@ -98,14 +98,6 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(tr.label_email);
                     ui.hyperlink_to(AUTHOR_EMAIL, format!("mailto:{AUTHOR_EMAIL}"));
-                });
-                ui.horizontal(|ui| {
-                    ui.small(self.lang.label_icons_credit());
-                    ui.hyperlink_to("Lucide Icons (ISC)", "https://lucide.dev");
-                });
-                ui.horizontal(|ui| {
-                    ui.small("Spec reference:");
-                    ui.hyperlink_to("Sigil-Ebook/Sigil", "https://github.com/Sigil-Ebook/Sigil");
                 });
                 ui.add_space(6.0);
                 let body_font = ui
@@ -208,11 +200,11 @@ impl App {
                 });
                 ui.checkbox(
                     &mut self.prefs.auto_update_modified,
-                    "Auto-update dcterms:modified UTC timestamp on save (EPUB 3)",
+                    tr.settings_auto_modified,
                 );
                 ui.checkbox(
                     &mut self.prefs.write_epub2_cover_meta,
-                    "Write EPUB 2 <meta name=\"cover\"> fallback on EPUB 3 books (Sigil parity)",
+                    tr.settings_cover_fallback,
                 );
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
@@ -231,7 +223,10 @@ impl App {
                             Err(err) => {
                                 self.push_log(
                                     super::console::LogKind::Error,
-                                    format!("Could not save settings: {err}"),
+                                    i18n::fill(
+                                        tr.log_settings_save_failed,
+                                        &[("err", &err.to_string())],
+                                    ),
                                 );
                             }
                         }
@@ -244,7 +239,10 @@ impl App {
                         if let Err(err) = save_prefs(&self.prefs) {
                             self.push_log(
                                 super::console::LogKind::Warning,
-                                format!("Reset in memory, but failed to persist settings: {err}"),
+                                i18n::fill(
+                                    tr.log_settings_reset_failed,
+                                    &[("err", &err.to_string())],
+                                ),
                             );
                         }
                         refresh_menu = true;
