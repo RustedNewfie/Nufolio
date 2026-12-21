@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - README banner (`assets/banner.png`), centered section links, and shields.io badges (CI, release, downloads, license, Rust, platforms).
+- **Nightly macOS builds & release promotion:** `.github/workflows/nightly-macos.yml` builds the 3 macOS DMGs nightly at 02:30 UTC (macOS only) and stores them as a non-public artifact `nightly-macos-<version>-<sha>` with 30-day retention. Dispatching `release.yml` with `macos_run_id` set to a nightly run promotes those DMGs into the release (after verifying the nightly `head_sha` matches the current commit) instead of rebuilding on a macOS runner; Windows/Linux are still built in the release run. Promotion requires the identical commit within the 30-day window, so any new commit on `main` needs a fresh nightly first.
+- **Dependabot patch auto-merge & branch protection:** `.github/workflows/dependabot-auto-merge.yml` auto-merges (squash) Dependabot **patch** updates once CI is green; minor/major updates remain manual. Branch protection on `main` requires the Windows, Linux, and web-preview checks (macOS deliberately not required, as free macOS runners can be cancelled in queue), and "Allow auto-merge" plus automatic head-branch deletion are enabled.
+- Repository About description, website link, topics, and social preview image (README banner) set on GitHub.
 
 ### Fixed
 - All Tags rows now show the meta name/property (e.g. `meta[calibre:series]`) instead of a bare `meta`, labels align in a fixed column, and value fields stretch to the panel width.
