@@ -45,3 +45,5 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 - `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`)
 - `bash scripts/build-appimage.sh` (Linux AppImage for `x86_64` or `aarch64`)
 - `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` (Windows x64 portable `.zip` + Inno Setup `.exe`)
+
+- `assets/dmg_background.png` (660×468) matches the Nuflow DMG style and shows the current version in the header; regenerate it on every version bump and upload via the GitHub web UI (binary).

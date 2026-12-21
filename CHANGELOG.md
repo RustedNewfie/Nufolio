@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.0.4] - 2026-12-20
 
 ### Changed
+- DMG installer background redesigned to match Nuflow (black header with name/version, icon frames, drag instruction); it shows the version, so regenerate it on every version bump.
 - CI and release workflows now run `cargo check/test/clippy --locked`, so a stale `Cargo.lock` fails fast instead of silently resolving newer dependencies.
 - Bumped application, installer, web preview, and documentation version from `0.0.3` to `0.0.4` after the v0.0.3 release (new app icon, README aligned with Nuflow).
 
