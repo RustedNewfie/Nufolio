@@ -628,19 +628,43 @@ impl App {
                         egui::ScrollArea::vertical().show(ui, |ui| {
                             for (idx, entry) in book.opf.metadata.iter_mut().enumerate() {
                                 ui.horizontal(|ui| {
-                                    ui.monospace(&entry.name);
+                                    // Show which meta this is (name/property
+                                    // attribute), not just the bare tag.
+                                    let label = match entry
+                                        .attrs
+                                        .get("name")
+                                        .or_else(|| entry.attrs.get("property"))
+                                    {
+                                        Some(attr) => format!("{}[{attr}]", entry.name),
+                                        None => entry.name.clone(),
+                                    };
+                                    ui.add_sized(
+                                        [170.0, 20.0],
+                                        egui::Label::new(egui::RichText::new(label).monospace())
+                                            .truncate(),
+                                    );
+                                    let edit_w = (ui.available_width() - 40.0).max(120.0);
                                     let changed = if entry.kind == MetaKind::Meta
                                         && entry.attrs.contains_key("content")
                                     {
                                         let mut c =
                                             entry.attrs.get("content").cloned().unwrap_or_default();
-                                        let res = ui.text_edit_singleline(&mut c).changed();
+                                        let res = ui
+                                            .add_sized(
+                                                [edit_w, 20.0],
+                                                egui::TextEdit::singleline(&mut c),
+                                            )
+                                            .changed();
                                         if res {
                                             entry.attrs.insert("content".into(), c);
                                         }
                                         res
                                     } else {
-                                        ui.text_edit_singleline(&mut entry.value).changed()
+                                        ui.add_sized(
+                                            [edit_w, 20.0],
+                                            egui::TextEdit::singleline(&mut entry.value),
+                                        )
+                                        .changed()
                                     };
                                     if changed {
                                         book.dirty = true;
