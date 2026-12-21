@@ -119,7 +119,7 @@ The codebase includes **29 standalone integration tests** across 7 per-module fi
 - `tests/i18n_tests.rs` (3 tests): all 44 Nuflow languages exposed with unique codes, locale tag/alias parsing, and macOS `AppleLanguages` plist output parsing.
 - `tests/corpus_tests.rs` (3 tests): synthetic EPUB corpus round-trip with OCF and metadata invariants, adversarial corpus rejecting malformed and traversal archives cleanly, and external real-world EPUB corpus round-tripping non-destructively.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates.
+GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
 
 Run checks locally before creating release `v0.0.4`:
 
@@ -145,7 +145,9 @@ Nufolio/
 ├── .github/
 │   ├── workflows/
 │   │   ├── ci.yml            # macOS, Windows & Linux (x86_64/aarch64) Rust CI + web preview CI
-│   │   └── release.yml       # Release workflow (3 macOS DMGs + Windows Setup/ZIP + 2 Linux AppImages)
+│   │   ├── release.yml       # Release workflow (3 macOS DMGs + Windows Setup/ZIP + 2 Linux AppImages; optional macos_run_id nightly promotion)
+│   │   ├── nightly-macos.yml # Nightly macOS-only DMG build, non-public artifacts kept 30 days
+│   │   └── dependabot-auto-merge.yml # Auto-merges Dependabot patch updates after green CI
 │   └── dependabot.yml        # Weekly Cargo/npm/GitHub Actions dependency updates
 ├── build.rs                  # Windows-only icon/VERSIONINFO resource embedder (rc.exe / windres)
 ├── Cargo.toml                # Defines [lib] nufolio_epub_editor + [[bin]] nufolio-epub-editor
