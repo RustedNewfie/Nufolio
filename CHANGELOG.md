@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.0.4] - 2026-12-20
 
 ### Fixed
+- Cover panel no longer clips the image list buttons under the status bar: cover height now adapts to the panel height and the image list uses the remaining space.
 - Fixed untranslated UI strings: drop hint, status bar, Settings save-behavior checkboxes, About description/spec reference, and the no-image label now go through the 44-language translation table instead of hardcoded English.
 
 ### Changed

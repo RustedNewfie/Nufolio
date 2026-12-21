@@ -456,13 +456,17 @@ impl App {
                 });
             });
             ui.separator();
+            // Fit cover + image list into the panel height so the list
+            // buttons are never clipped by the bottom status bar.
+            let avail_h = ui.available_height();
+            let cover_max_h = (avail_h * 0.58).clamp(160.0, 380.0);
             if let Some((_, tex)) = &self.cover_texture {
                 let nat = tex.resolution_vec2();
                 let sized = egui::load::SizedTexture::new(tex.id(), nat);
-                ui.centered_and_justified(|ui| {
+                ui.vertical_centered(|ui| {
                     ui.add(
                         egui::Image::from_texture(sized)
-                            .max_size(egui::vec2(300.0, 380.0))
+                            .max_size(egui::vec2(300.0, cover_max_h))
                             .maintain_aspect_ratio(true),
                     );
                 });
@@ -476,7 +480,7 @@ impl App {
                 .map(|b| b.list_images())
                 .unwrap_or_default();
             egui::ScrollArea::vertical()
-                .max_height(210.0)
+                .max_height((ui.available_height() - 4.0).max(60.0))
                 .show(ui, |ui| {
                     for asset in images {
                         let selected = self.selected_image_path.as_deref()
