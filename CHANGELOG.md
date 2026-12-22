@@ -4,7 +4,7 @@ All notable changes to **Nufolio - EPUB Metadata & Cover Editor** are documented
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.0.4] - 2026-12-20
+## [0.0.4] - 2026-12-22
 
 ### Added
 - README banner (`assets/banner.png`), centered section links, and shields.io badges (CI, release, downloads, license, Rust, platforms).
@@ -13,6 +13,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Repository About description, website link, topics, and social preview image (README banner) set on GitHub.
 
 ### Fixed
+- USER_GUIDE now has an Installation & Launching section (macOS Gatekeeper on macOS 15+: Privacy & Security → Open Anyway, or `xattr -dr com.apple.quarantine`; Windows SmartScreen; Linux AppImage `chmod +x`), matching Nuflow/Nuframe.
+- DMG installer background unified to 660×440 (was 660×468) with the DMG window height adjusted in `scripts/build-universal.sh`, matching Nuflow/Nuframe.
+- Documentation synced with the current state: macOS jobs use the `macos-15` runner, About dialog description corrected, README repository tree lists `assets/banner.png`, SKILL.md verification commands use `--locked`.
 - All Tags rows now show the meta name/property (e.g. `meta[calibre:series]`) instead of a bare `meta`, labels align in a fixed column, and value fields stretch to the panel width.
 - About dialog slimmed down: removed the redundant icons-credit and Sigil spec-reference rows.
 - Metadata field labels, All Tags add-entry button, cover badge, remove-image prompt, and all console/log messages are now translated in all 44 languages; long file names in the header truncate with an ellipsis instead of sliding under the buttons.
