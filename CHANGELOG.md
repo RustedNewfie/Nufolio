@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.0.5] - 2026-12-22
 
 ### Fixed
+- Regenerated `Cargo.lock` for 0.0.5 (root package was still 0.0.4, breaking `--locked` CI) and applied `cargo fmt`.
 - **Image inventory caching & header-only dimensions (NF-01):** Cached `ImageAsset` inventory on `App` (invalidating only on open, close, add, set-cover, and remove) and switched `decode_dimensions` to `ImageReader::with_guessed_format()?.into_dimensions()` to stop re-decoding all XHTML files and image pixels on every frame.
 - **Archive size & entry-count caps (NF-02):** Enforced entry-count (`10,000`), per-entry (`64 MiB`), and total uncompressed (`256 MiB`) limits in both Rust `EpubBook::open` and the web preview (`openEpubFile`).
 - **OPF XML parsing hardening (NF-03):** Enforced `<package>` as the sole root element, preserved `Event::CData` and untouched nested metadata XML, replaced raw `<spine>`/`<guide>` string scanning with `quick-xml` byte-span slicing (handling prefixes, closing-tag whitespace, and nesting), and rejected OPFs missing `<spine>`.

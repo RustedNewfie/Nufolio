@@ -41,9 +41,8 @@ enum PendingBookAction {
 pub fn remove_image_warnings(is_cover: bool, xhtml_refs: usize) -> Vec<String> {
     let mut warnings = Vec::new();
     if is_cover {
-        warnings.push(
-            "This is the active cover image. Cover pointers will be cleared cleanly.".into(),
-        );
+        warnings
+            .push("This is the active cover image. Cover pointers will be cleared cleanly.".into());
     }
     if xhtml_refs > 0 {
         warnings.push(format!(

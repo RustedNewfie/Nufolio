@@ -124,10 +124,7 @@ impl EpubBook {
                 continue;
             }
             if checked_resolve_opf_href(&opf_path, href).is_none() {
-                bail!(
-                    "Unsafe manifest href '{}' in OPF '{opf_path}'",
-                    item.href
-                );
+                bail!("Unsafe manifest href '{}' in OPF '{opf_path}'", item.href);
             }
         }
 
