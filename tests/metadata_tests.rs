@@ -142,10 +142,7 @@ fn rejects_malformed_xml_and_manages_cover_without_epub2_fallback() {
 fn rejects_non_package_root_multiple_roots_and_missing_spine() {
     assert!(parse_opf_document(b"<html/>").is_err());
     assert!(parse_opf_document(b"<html><body>Not OPF</body></html>").is_err());
-    assert!(parse_opf_document(
-        br#"<package version="3.0"><spine/></package><extra/>"#
-    )
-    .is_err());
+    assert!(parse_opf_document(br#"<package version="3.0"><spine/></package><extra/>"#).is_err());
     assert!(parse_opf_document(
         br#"<package version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>No Spine</dc:title></metadata><manifest/></package>"#
     )
@@ -177,7 +174,9 @@ fn preserves_cdata_prefixed_spine_closing_whitespace_and_nested_metadata_xml() {
 
     let out = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
     assert!(out.contains("Storm &amp; &lt;Calm&gt;"));
-    assert!(out.contains("<dc:description><p>First <em>formatted</em> paragraph.</p></dc:description>"));
+    assert!(
+        out.contains("<dc:description><p>First <em>formatted</em> paragraph.</p></dc:description>")
+    );
     assert!(out.contains("<opf:itemref idref=\"ch1\"/>"));
     assert!(parse_opf_document(out.as_bytes()).is_ok());
 }

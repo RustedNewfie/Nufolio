@@ -165,7 +165,9 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         bail!("OPF XML parse error: multiple root elements found (<{qname}>)");
                     }
                     if local != "package" {
-                        bail!("OPF XML parse error: expected <package> root element, found <{qname}>");
+                        bail!(
+                            "OPF XML parse error: expected <package> root element, found <{qname}>"
+                        );
                     }
                     saw_package_root = true;
                 }
@@ -215,7 +217,9 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         bail!("OPF XML parse error: multiple root elements found (<{qname}>)");
                     }
                     if local != "package" {
-                        bail!("OPF XML parse error: expected <package> root element, found <{qname}>");
+                        bail!(
+                            "OPF XML parse error: expected <package> root element, found <{qname}>"
+                        );
                     }
                     saw_package_root = true;
                     package_attrs = read_attrs(&e);
@@ -225,10 +229,8 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     && spine_span.is_none()
                 {
                     if let Some(slice) = raw_xml.get(pos_before..pos_after) {
-                        spine_raw = Some(format!(
-                            "  {}",
-                            slice.trim_start_matches('\u{feff}').trim()
-                        ));
+                        spine_raw =
+                            Some(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
                     }
                 } else if open_elements.len() == 1
                     && local == "guide"
@@ -236,10 +238,8 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     && guide_span.is_none()
                 {
                     if let Some(slice) = raw_xml.get(pos_before..pos_after) {
-                        guide_raw = Some(format!(
-                            "  {}",
-                            slice.trim_start_matches('\u{feff}').trim()
-                        ));
+                        guide_raw =
+                            Some(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
                     }
                 } else if in_metadata && metadata_depth == 0 {
                     let attrs = read_attrs(&e);
@@ -284,10 +284,8 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     if closed_depth == target_depth {
                         spine_span = None;
                         if let Some(slice) = raw_xml.get(start..pos_after) {
-                            spine_raw = Some(format!(
-                                "  {}",
-                                slice.trim_start_matches('\u{feff}').trim()
-                            ));
+                            spine_raw =
+                                Some(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
                         }
                     }
                 }
@@ -295,10 +293,8 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     if closed_depth == target_depth {
                         guide_span = None;
                         if let Some(slice) = raw_xml.get(start..pos_after) {
-                            guide_raw = Some(format!(
-                                "  {}",
-                                slice.trim_start_matches('\u{feff}').trim()
-                            ));
+                            guide_raw =
+                                Some(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
                         }
                     }
                 }
@@ -327,7 +323,10 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                                         (
                                             entry.value.clone(),
                                             entry.attrs.clone(),
-                                            raw_el.trim_start_matches('\u{feff}').trim().to_string(),
+                                            raw_el
+                                                .trim_start_matches('\u{feff}')
+                                                .trim()
+                                                .to_string(),
                                         ),
                                     );
                                 }
@@ -354,9 +353,8 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
     if !saw_package_root {
         bail!("OPF XML parse error: missing <package> root element");
     }
-    let spine_raw = spine_raw.ok_or_else(|| {
-        anyhow::anyhow!("OPF XML parse error: missing required <spine> element")
-    })?;
+    let spine_raw = spine_raw
+        .ok_or_else(|| anyhow::anyhow!("OPF XML parse error: missing required <spine> element"))?;
 
     let raw_version = package_attrs
         .get("version")
