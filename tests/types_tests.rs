@@ -1,6 +1,6 @@
 use nufolio_epub_editor::types::{
-    format_bytes, is_safe_zip_path, mime_for_image_path, parse_prefs, resolve_opf_href,
-    serialize_prefs, AppTheme, ManifestItem, Prefs, SaveReport,
+    checked_resolve_opf_href, format_bytes, is_safe_zip_path, mime_for_image_path, parse_prefs,
+    resolve_opf_href, serialize_prefs, AppTheme, ManifestItem, Prefs, SaveReport,
 };
 use std::path::{Path, PathBuf};
 
@@ -25,6 +25,24 @@ fn resolves_relative_opf_hrefs_cleanly() {
         resolve_opf_href("OEBPS/package/content.opf", "../images/cover.jpg#frag"),
         "OEBPS/images/cover.jpg"
     );
+    assert_eq!(
+        checked_resolve_opf_href("OEBPS/package/content.opf", "../images/cover.jpg#frag?v=1"),
+        Some("OEBPS/images/cover.jpg".into())
+    );
+    assert_eq!(
+        checked_resolve_opf_href("OEBPS/content.opf", "../../escape.xhtml"),
+        None
+    );
+    assert_eq!(checked_resolve_opf_href("content.opf", "/etc/passwd"), None);
+    assert_eq!(
+        checked_resolve_opf_href("OEBPS/content.opf", "C:\\secret.jpg"),
+        None
+    );
+    assert_eq!(
+        checked_resolve_opf_href("OEBPS/content.opf", "images\\cover.jpg"),
+        None
+    );
+    assert_eq!(checked_resolve_opf_href("OEBPS/content.opf", ""), None);
 }
 
 #[test]

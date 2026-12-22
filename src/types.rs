@@ -405,6 +405,52 @@ pub fn resolve_opf_href(opf_path: &str, href: &str) -> String {
     parts.join("/")
 }
 
+/// Resolves a relative OPF `href` and returns `None` if it is unsafe or escapes the archive root.
+pub fn checked_resolve_opf_href(opf_path: &str, href: &str) -> Option<String> {
+    let clean = href
+        .split('#')
+        .next()
+        .unwrap_or(href)
+        .split('?')
+        .next()
+        .unwrap_or(href);
+    if clean.is_empty() || clean.contains('\0') || clean.contains('\\') || clean.starts_with('/') {
+        return None;
+    }
+    let bytes = clean.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return None;
+    }
+    let opf_dir = opf_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in opf_dir.split('/') {
+        if !seg.is_empty() && seg != "." {
+            if seg == ".." {
+                return None;
+            }
+            parts.push(seg);
+        }
+    }
+    for seg in clean.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            other => parts.push(other),
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let resolved = parts.join("/");
+    if is_safe_zip_path(&resolved) {
+        Some(resolved)
+    } else {
+        None
+    }
+}
+
 /// Infers image MIME type from a filename extension.
 pub fn mime_for_image_path(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();

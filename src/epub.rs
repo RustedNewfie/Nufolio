@@ -2,14 +2,14 @@ use crate::{
     cover::{build_image_inventory, next_unique_image_location, next_unique_manifest_id},
     metadata::{parse_opf_document, serialize_opf_document, OpfDocument},
     types::{
-        is_safe_zip_path, mime_for_image_path, resolve_opf_href, ImageAsset, ManifestItem,
-        MetaEntry, Prefs, SaveReport,
+        checked_resolve_opf_href, is_safe_zip_path, mime_for_image_path, resolve_opf_href,
+        ImageAsset, ManifestItem, MetaEntry, Prefs, SaveReport,
     },
 };
 use anyhow::{bail, Context, Result};
 use quick_xml::{events::Event, Reader, XmlVersion};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -20,6 +20,9 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 pub const MIMETYPE_BYTES: &[u8] = b"application/epub+zip";
 pub const MAX_DEFLATE_LEVEL: i64 = 9;
 const MAX_PREALLOC_BYTES: usize = 4 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES: usize = 10_000;
+const MAX_ENTRY_UNCOMPRESSED_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
 
 /// In-memory representation of a single open EPUB file.
 #[derive(Clone, Debug)]
@@ -42,7 +45,18 @@ impl EpubBook {
         let mut archive = ZipArchive::new(file)
             .with_context(|| format!("Not a valid ZIP/EPUB archive: {}", path.display()))?;
 
+        if archive.len() > MAX_ARCHIVE_ENTRIES {
+            bail!(
+                "EPUB archive contains too many entries ({}, max {})",
+                archive.len(),
+                MAX_ARCHIVE_ENTRIES
+            );
+        }
+
         let mut entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        let mut seen_lower: BTreeSet<String> = BTreeSet::new();
+        let mut saw_mimetype = false;
+        let mut total_bytes = 0u64;
         for idx in 0..archive.len() {
             let mut entry = archive.by_index(idx)?;
             if entry.is_dir() {
@@ -52,14 +66,44 @@ impl EpubBook {
             if !is_safe_zip_path(&name) {
                 bail!("Rejected unsafe ZIP entry path: {name}");
             }
-            if name == "mimetype" {
+            if name.eq_ignore_ascii_case("mimetype") {
+                if name != "mimetype" {
+                    bail!("Rejected non-canonical mimetype entry path: {name}");
+                }
+                if saw_mimetype {
+                    bail!("Rejected duplicate mimetype entry in EPUB archive");
+                }
+                saw_mimetype = true;
                 continue;
+            }
+            if entries.contains_key(&name) {
+                bail!("Rejected duplicate ZIP entry path: {name}");
+            }
+            if !seen_lower.insert(name.to_ascii_lowercase()) {
+                bail!("Rejected case-colliding ZIP entry path: {name}");
             }
             let prealloc = usize::try_from(entry.size())
                 .unwrap_or(MAX_PREALLOC_BYTES)
-                .min(MAX_PREALLOC_BYTES);
+                .min(MAX_PREALLOC_BYTES)
+                .min(MAX_ENTRY_UNCOMPRESSED_BYTES as usize);
             let mut buf = Vec::with_capacity(prealloc);
-            entry.read_to_end(&mut buf)?;
+            entry
+                .take(MAX_ENTRY_UNCOMPRESSED_BYTES + 1)
+                .read_to_end(&mut buf)?;
+            let entry_len = buf.len() as u64;
+            if entry_len > MAX_ENTRY_UNCOMPRESSED_BYTES {
+                bail!(
+                    "ZIP entry '{name}' exceeds maximum allowed uncompressed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
+                );
+            }
+            total_bytes = total_bytes
+                .checked_add(entry_len)
+                .ok_or_else(|| anyhow::anyhow!("EPUB total uncompressed size overflowed"))?;
+            if total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
+                bail!(
+                    "EPUB archive exceeds maximum allowed total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
+                );
+            }
             entries.insert(name, buf);
         }
 
@@ -74,6 +118,18 @@ impl EpubBook {
             .get(&opf_path)
             .ok_or_else(|| anyhow::anyhow!("OPF rootfile '{opf_path}' not found in archive"))?;
         let opf = parse_opf_document(opf_bytes)?;
+        for item in &opf.manifest {
+            let href = item.href.trim();
+            if href.contains("://") || href.starts_with("data:") || href.starts_with('#') {
+                continue;
+            }
+            if checked_resolve_opf_href(&opf_path, href).is_none() {
+                bail!(
+                    "Unsafe manifest href '{}' in OPF '{opf_path}'",
+                    item.href
+                );
+            }
+        }
 
         Ok(Self {
             source_path: path.to_path_buf(),
@@ -262,6 +318,9 @@ pub fn write_max_compressed_epub<W: Write + std::io::Seek>(
     for (path, data) in entries {
         if path == "mimetype" {
             continue;
+        }
+        if path.eq_ignore_ascii_case("mimetype") {
+            bail!("Refusing to write non-canonical mimetype entry path: {path}");
         }
         if !is_safe_zip_path(path) {
             bail!("Refusing to write unsafe archive path: {path}");

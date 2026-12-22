@@ -121,9 +121,11 @@ fn count_xhtml_refs(xhtml_blobs: &[String], archive_path: &str, href: &str) -> u
 }
 
 fn decode_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    image::load_from_memory(bytes)
+    image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
         .ok()
-        .map(|img| (img.width(), img.height()))
 }
 
 fn sanitize_segment(raw: &str, allow_dot: bool) -> String {

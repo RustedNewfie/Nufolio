@@ -5,7 +5,12 @@ use quick_xml::{
     events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event},
     Reader, Writer, XmlVersion,
 };
-use std::{collections::BTreeMap, io::Cursor};
+use std::{
+    collections::BTreeMap,
+    io::{Cursor, Write},
+};
+
+type NestedMetaXml = (String, BTreeMap<String, String>, String);
 
 /// Parsed OPF package preserving package attributes, metadata order, manifest, spine, and guide XML.
 #[derive(Clone, Debug)]
@@ -18,6 +23,7 @@ pub struct OpfDocument {
     pub manifest: Vec<ManifestItem>,
     pub spine_raw: String,
     pub guide_raw: Option<String>,
+    nested_meta_xml: BTreeMap<u64, NestedMetaXml>,
     next_uid: u64,
 }
 
@@ -133,45 +139,115 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
     let mut manifest = Vec::new();
     let mut next_uid = 1u64;
 
+    let mut saw_package_root = false;
     let mut in_metadata = false;
     let mut in_manifest = false;
     let mut metadata_depth = 0usize;
     let mut active_entry: Option<MetaEntry> = None;
+    let mut active_entry_start: Option<usize> = None;
+    let mut active_entry_has_nested = false;
+    let mut nested_meta_xml: BTreeMap<u64, NestedMetaXml> = BTreeMap::new();
+    let mut spine_span: Option<(usize, usize)> = None;
+    let mut guide_span: Option<(usize, usize)> = None;
+    let mut spine_raw: Option<String> = None;
+    let mut guide_raw: Option<String> = None;
     let mut open_elements: Vec<String> = Vec::new();
     let mut buf = Vec::new();
 
     loop {
+        let pos_before = reader.buffer_position() as usize;
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => {
                 let qname = e.name().as_ref().to_owned();
-                open_elements.push(qname.clone());
                 let local = local_name(&qname).to_owned();
+                if open_elements.is_empty() {
+                    if saw_package_root {
+                        bail!("OPF XML parse error: multiple root elements found (<{qname}>)");
+                    }
+                    if local != "package" {
+                        bail!("OPF XML parse error: expected <package> root element, found <{qname}>");
+                    }
+                    saw_package_root = true;
+                }
+                let parent_depth = open_elements.len();
+                open_elements.push(qname.clone());
                 let attrs = read_attrs(&e);
 
-                if local == "package" {
+                if parent_depth == 0 && local == "package" {
                     package_attrs = attrs;
-                } else if local == "metadata" && !in_metadata {
+                } else if parent_depth == 1 && local == "metadata" && !in_metadata {
                     in_metadata = true;
                     metadata_depth = 0;
                     metadata_attrs = attrs;
-                } else if local == "manifest" && !in_manifest {
+                } else if parent_depth == 1 && local == "manifest" && !in_manifest {
                     in_manifest = true;
+                } else if parent_depth == 1
+                    && local == "spine"
+                    && spine_raw.is_none()
+                    && spine_span.is_none()
+                {
+                    spine_span = Some((pos_before, open_elements.len()));
+                } else if parent_depth == 1
+                    && local == "guide"
+                    && guide_raw.is_none()
+                    && guide_span.is_none()
+                {
+                    guide_span = Some((pos_before, open_elements.len()));
                 } else if in_metadata {
                     if metadata_depth == 0 {
                         active_entry = Some(make_meta_entry(&mut next_uid, qname, &local, attrs));
+                        active_entry_start = Some(pos_before);
+                        active_entry_has_nested = false;
+                    } else {
+                        active_entry_has_nested = true;
                     }
                     metadata_depth += 1;
-                } else if in_manifest && local == "item" {
+                } else if in_manifest && local == "item" && parent_depth == 2 {
                     manifest.push(item_from_attrs(attrs));
                 }
             }
             Ok(Event::Empty(e)) => {
+                let pos_after = reader.buffer_position() as usize;
                 let qname = e.name().as_ref().to_owned();
                 let local = local_name(&qname).to_owned();
-                let attrs = read_attrs(&e);
-                if in_metadata && metadata_depth == 0 {
+                if open_elements.is_empty() {
+                    if saw_package_root {
+                        bail!("OPF XML parse error: multiple root elements found (<{qname}>)");
+                    }
+                    if local != "package" {
+                        bail!("OPF XML parse error: expected <package> root element, found <{qname}>");
+                    }
+                    saw_package_root = true;
+                    package_attrs = read_attrs(&e);
+                } else if open_elements.len() == 1
+                    && local == "spine"
+                    && spine_raw.is_none()
+                    && spine_span.is_none()
+                {
+                    if let Some(slice) = raw_xml.get(pos_before..pos_after) {
+                        spine_raw = Some(format!(
+                            "  {}",
+                            slice.trim_start_matches('\u{feff}').trim()
+                        ));
+                    }
+                } else if open_elements.len() == 1
+                    && local == "guide"
+                    && guide_raw.is_none()
+                    && guide_span.is_none()
+                {
+                    if let Some(slice) = raw_xml.get(pos_before..pos_after) {
+                        guide_raw = Some(format!(
+                            "  {}",
+                            slice.trim_start_matches('\u{feff}').trim()
+                        ));
+                    }
+                } else if in_metadata && metadata_depth == 0 {
+                    let attrs = read_attrs(&e);
                     metadata.push(make_meta_entry(&mut next_uid, qname, &local, attrs));
-                } else if in_manifest && local == "item" {
+                } else if in_metadata && metadata_depth > 0 {
+                    active_entry_has_nested = true;
+                } else if in_manifest && local == "item" && open_elements.len() == 2 {
+                    let attrs = read_attrs(&e);
                     manifest.push(item_from_attrs(attrs));
                 }
             }
@@ -180,6 +256,11 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     entry
                         .value
                         .push_str(&quick_xml::escape::unescape(&t.xml10_content())?);
+                }
+            }
+            Ok(Event::CData(c)) => {
+                if let Some(entry) = active_entry.as_mut() {
+                    entry.value.push_str(c.as_ref());
                 }
             }
             Ok(Event::GeneralRef(r)) => {
@@ -191,28 +272,70 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                 }
             }
             Ok(Event::End(e)) => {
+                let pos_after = reader.buffer_position() as usize;
                 let qname = e.name().as_ref().to_owned();
                 match open_elements.pop() {
                     Some(open) if open == qname => {}
                     _ => bail!("OPF XML parse error: unexpected closing tag </{qname}>"),
                 }
+                let closed_depth = open_elements.len() + 1;
                 let local = local_name(&qname);
-                if local == "metadata" && in_metadata {
+                if let Some((start, target_depth)) = spine_span {
+                    if closed_depth == target_depth {
+                        spine_span = None;
+                        if let Some(slice) = raw_xml.get(start..pos_after) {
+                            spine_raw = Some(format!(
+                                "  {}",
+                                slice.trim_start_matches('\u{feff}').trim()
+                            ));
+                        }
+                    }
+                }
+                if let Some((start, target_depth)) = guide_span {
+                    if closed_depth == target_depth {
+                        guide_span = None;
+                        if let Some(slice) = raw_xml.get(start..pos_after) {
+                            guide_raw = Some(format!(
+                                "  {}",
+                                slice.trim_start_matches('\u{feff}').trim()
+                            ));
+                        }
+                    }
+                }
+                if local == "metadata" && in_metadata && closed_depth == 2 {
                     if let Some(mut entry) = active_entry.take() {
                         entry.value = entry.value.trim().to_string();
                         metadata.push(entry);
                     }
                     metadata_depth = 0;
+                    active_entry_start = None;
+                    active_entry_has_nested = false;
                     in_metadata = false;
-                } else if local == "manifest" && in_manifest {
+                } else if local == "manifest" && in_manifest && closed_depth == 2 {
                     in_manifest = false;
                 } else if in_metadata && metadata_depth > 0 {
                     metadata_depth -= 1;
                     if metadata_depth == 0 {
                         if let Some(mut entry) = active_entry.take() {
                             entry.value = entry.value.trim().to_string();
+                            if active_entry_has_nested {
+                                if let Some(raw_el) =
+                                    active_entry_start.and_then(|s| raw_xml.get(s..pos_after))
+                                {
+                                    nested_meta_xml.insert(
+                                        entry.uid,
+                                        (
+                                            entry.value.clone(),
+                                            entry.attrs.clone(),
+                                            raw_el.trim_start_matches('\u{feff}').trim().to_string(),
+                                        ),
+                                    );
+                                }
+                            }
                             metadata.push(entry);
                         }
+                        active_entry_start = None;
+                        active_entry_has_nested = false;
                     }
                 }
             }
@@ -228,14 +351,18 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
         buf.clear();
     }
 
+    if !saw_package_root {
+        bail!("OPF XML parse error: missing <package> root element");
+    }
+    let spine_raw = spine_raw.ok_or_else(|| {
+        anyhow::anyhow!("OPF XML parse error: missing required <spine> element")
+    })?;
+
     let raw_version = package_attrs
         .get("version")
         .cloned()
         .unwrap_or_else(|| "3.0".into());
     let version = EpubVersion::from_opf_version(&raw_version);
-
-    let spine_raw = extract_section(&raw_xml, "spine").unwrap_or_else(|| "  <spine/>".into());
-    let guide_raw = extract_section(&raw_xml, "guide");
 
     if !package_attrs.contains_key("xmlns") {
         package_attrs.insert("xmlns".into(), "http://www.idpf.org/2007/opf".into());
@@ -256,6 +383,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
         manifest,
         spine_raw,
         guide_raw,
+        nested_meta_xml,
         next_uid,
     })
 }
@@ -277,6 +405,13 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
     writer.write_event(Event::Start(meta_open))?;
 
     for entry in &doc.metadata {
+        if let Some((orig_val, orig_attrs, raw_el)) = doc.nested_meta_xml.get(&entry.uid) {
+            if entry.value == *orig_val && entry.attrs == *orig_attrs {
+                writer.get_mut().write_all(b"\n    ")?;
+                writer.get_mut().write_all(raw_el.as_bytes())?;
+                continue;
+            }
+        }
         let mut el = BytesStart::new(entry.name.as_str());
         for (k, v) in &entry.attrs {
             el.push_attribute((k.as_str(), v.as_str()));
@@ -360,59 +495,4 @@ fn make_meta_entry(
         value: String::new(),
         attrs,
     }
-}
-
-fn extract_section(xml: &str, tag: &str) -> Option<String> {
-    let open = format!("<{tag}");
-    let close = format!("</{tag}>");
-    let mut search_from = 0usize;
-
-    while search_from < xml.len() {
-        let rest = &xml[search_from..];
-        let next_comment = rest.find("<!--");
-        let next_open = rest.find(&open);
-
-        if let Some(comment_rel) = next_comment {
-            if next_open.map(|o| comment_rel < o).unwrap_or(true) {
-                let comment_start = search_from + comment_rel;
-                let comment_end = xml[comment_start + 4..].find("-->")?;
-                search_from = comment_start + 4 + comment_end + 3;
-                continue;
-            }
-        }
-
-        let open_rel = next_open?;
-        let start = search_from + open_rel;
-        let after_name = start + open.len();
-        let next_ch = xml[after_name..].chars().next()?;
-        if !(next_ch.is_ascii_whitespace() || next_ch == '>' || next_ch == '/') {
-            search_from = after_name;
-            continue;
-        }
-
-        // Find the end of the opening tag while ignoring `>` inside quoted attribute values.
-        let mut quote: Option<char> = None;
-        let mut tag_end: Option<usize> = None;
-        for (offset, ch) in xml[after_name..].char_indices() {
-            match quote {
-                Some(q) if ch == q => quote = None,
-                Some(_) => {}
-                None if ch == '"' || ch == '\'' => quote = Some(ch),
-                None if ch == '>' => {
-                    tag_end = Some(after_name + offset);
-                    break;
-                }
-                None => {}
-            }
-        }
-        let open_gt = tag_end?;
-        if xml[..open_gt].trim_end().ends_with('/') {
-            return Some(format!("  {}", &xml[start..=open_gt]));
-        }
-
-        let close_rel = xml[open_gt + 1..].find(&close)?;
-        let end = open_gt + 1 + close_rel + close.len();
-        return Some(format!("  {}", &xml[start..end]));
-    }
-    None
 }

@@ -87,7 +87,7 @@ export default function App() {
 
       <footer className="max-w-[1440px] w-full mx-auto px-6 pb-6 pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-600 font-eink">
         <span>
-          Nufolio v0.0.4 · Native Rust (eframe/egui) web preview · MIT License
+          Nufolio v0.0.5 · Native Rust (eframe/egui) web preview · MIT License
         </span>
         <span>
           Made with <span style={{ color: '#DC2626' }}>&#x2764;&#xFE0E;</span> by RustedNewfie

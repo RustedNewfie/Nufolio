@@ -147,6 +147,33 @@ export function resolveOpfHref(opfPath: string, href: string): string {
   return out.join('/');
 }
 
+export function checkedResolveOpfHref(opfPath: string, href: string): string | null {
+  const clean = href.split('#')[0].split('?')[0];
+  if (!clean || clean.includes('\0') || clean.includes('\\') || clean.startsWith('/')) {
+    return null;
+  }
+  if (/^[a-zA-Z]:/.test(clean)) return null;
+  const dir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
+  const out: string[] = [];
+  for (const seg of dir.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') return null;
+    out.push(seg);
+  }
+  for (const seg of clean.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      if (out.length === 0) return null;
+      out.pop();
+    } else {
+      out.push(seg);
+    }
+  }
+  if (out.length === 0) return null;
+  const resolved = out.join('/');
+  return isSafeZipPath(resolved) ? resolved : null;
+}
+
 export function mimeForImageName(name: string): string | null {
   const ext = name.split('.').pop()?.toLowerCase() ?? '';
   switch (ext) {
@@ -536,20 +563,73 @@ export function serializeOpfXml(opf: OpfDocument): string {
   return parts.join('\n');
 }
 
+const MAX_ARCHIVE_ENTRIES = 10_000;
+const MAX_ENTRY_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
+const MAX_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+
 export async function openEpubFile(file: File): Promise<EpubBook> {
+  if (file.size > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+    throw new Error(
+      `EPUB archive exceeds maximum allowed size (${MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)`,
+    );
+  }
   const buffer = await file.arrayBuffer();
   const zip = await JSZip.loadAsync(buffer);
   const entries = new Map<string, Uint8Array>();
 
   const names = Object.keys(zip.files);
+  if (names.length > MAX_ARCHIVE_ENTRIES) {
+    throw new Error(
+      `EPUB archive contains too many entries (${names.length}, max ${MAX_ARCHIVE_ENTRIES})`,
+    );
+  }
+  let totalBytes = 0;
+  let sawMimetype = false;
+  const seenLower = new Set<string>();
   for (const name of names) {
     const entry = zip.files[name];
     if (entry.dir) continue;
     if (!isSafeZipPath(name)) {
       throw new Error(`Rejected unsafe ZIP entry path: ${name}`);
     }
-    if (name === 'mimetype') continue;
-    entries.set(name, await entry.async('uint8array'));
+    const lower = name.toLowerCase();
+    if (lower === 'mimetype') {
+      if (name !== 'mimetype') {
+        throw new Error(`Rejected non-canonical mimetype entry path: ${name}`);
+      }
+      if (sawMimetype) {
+        throw new Error('Rejected duplicate mimetype entry in EPUB archive');
+      }
+      sawMimetype = true;
+      continue;
+    }
+    if (seenLower.has(lower)) {
+      throw new Error(`Rejected case-colliding ZIP entry path: ${name}`);
+    }
+    seenLower.add(lower);
+    const declaredSize = (entry as unknown as { _data?: { uncompressedSize?: number } })
+      ._data?.uncompressedSize;
+    if (
+      typeof declaredSize === 'number' &&
+      declaredSize > MAX_ENTRY_UNCOMPRESSED_BYTES
+    ) {
+      throw new Error(
+        `ZIP entry "${name}" exceeds maximum allowed uncompressed size (${MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)`,
+      );
+    }
+    const bytes = await entry.async('uint8array');
+    if (bytes.byteLength > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+      throw new Error(
+        `ZIP entry "${name}" exceeds maximum allowed uncompressed size (${MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)`,
+      );
+    }
+    totalBytes += bytes.byteLength;
+    if (totalBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new Error(
+        `EPUB archive exceeds maximum allowed total uncompressed size (${MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)`,
+      );
+    }
+    entries.set(name, bytes);
   }
 
   const containerBytes = entries.get('META-INF/container.xml');
@@ -558,6 +638,12 @@ export async function openEpubFile(file: File): Promise<EpubBook> {
   }
   const containerXml = new TextDecoder().decode(containerBytes);
   const containerDoc = new DOMParser().parseFromString(containerXml, 'application/xml');
+  const containerErr = containerDoc.querySelector('parsererror');
+  if (containerErr) {
+    throw new Error(
+      `Malformed META-INF/container.xml: ${containerErr.textContent?.slice(0, 120) ?? 'Invalid XML'}`,
+    );
+  }
   const rootfile = containerDoc.querySelector('rootfile');
   const opfPath = rootfile?.getAttribute('full-path')?.trim();
   if (!opfPath || !isSafeZipPath(opfPath)) {
@@ -568,6 +654,15 @@ export async function openEpubFile(file: File): Promise<EpubBook> {
     throw new Error(`OPF rootfile "${opfPath}" not found in archive`);
   }
   const opf = parseOpfXml(new TextDecoder().decode(opfBytes));
+  for (const item of opf.manifest) {
+    const href = item.href.trim();
+    if (href.includes('://') || href.startsWith('data:') || href.startsWith('#')) {
+      continue;
+    }
+    if (!checkedResolveOpfHref(opfPath, href)) {
+      throw new Error(`Unsafe manifest href "${item.href}" in OPF "${opfPath}"`);
+    }
+  }
 
   return {
     fileName: file.name,
@@ -747,6 +842,12 @@ export async function exportMaxCompressedEpub(
   let entryCount = 1;
   for (const [path, bytes] of entries) {
     if (path === 'mimetype') continue;
+    if (path.toLowerCase() === 'mimetype') {
+      throw new Error(`Refusing to write non-canonical mimetype entry path: ${path}`);
+    }
+    if (!isSafeZipPath(path)) {
+      throw new Error(`Refusing to write unsafe archive path: ${path}`);
+    }
     zip.file(path, bytes, {
       compression: 'DEFLATE',
       compressionOptions: { level: 9 },

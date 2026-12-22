@@ -197,3 +197,108 @@ fn rejects_corrupt_zip_missing_container_and_path_traversal() {
     }
     assert!(EpubBook::open(&traversal).is_err());
 }
+
+#[test]
+fn rejects_duplicate_case_colliding_mimetype_variants_and_escaping_manifest_href() {
+    use std::io::Write;
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    let dir = tempdir().unwrap();
+
+    let dup = dir.path().join("dup.epub");
+    {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = ZipWriter::new(&mut cursor);
+            z.start_file("OEBPS/a.txt", SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(b"one").unwrap();
+            z.start_file("OEBPS/b.txt", SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(b"two").unwrap();
+            z.finish().unwrap();
+        }
+        let mut raw = cursor.into_inner();
+        let needle = b"OEBPS/b.txt";
+        let replacement = b"OEBPS/a.txt";
+        for i in 0..=raw.len().saturating_sub(needle.len()) {
+            if &raw[i..i + needle.len()] == needle {
+                raw[i..i + needle.len()].copy_from_slice(replacement);
+            }
+        }
+        std::fs::write(&dup, raw).unwrap();
+    }
+    assert!(EpubBook::open(&dup).is_err());
+
+    let collide = dir.path().join("collide.epub");
+    {
+        let mut z = ZipWriter::new(File::create(&collide).unwrap());
+        z.start_file("OEBPS/Cover.png", SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(b"one").unwrap();
+        z.start_file("OEBPS/cover.png", SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(b"two").unwrap();
+        z.finish().unwrap();
+    }
+    assert!(EpubBook::open(&collide).is_err());
+
+    let bad_mime = dir.path().join("bad-mime.epub");
+    {
+        let mut z = ZipWriter::new(File::create(&bad_mime).unwrap());
+        z.start_file("MIMETYPE", SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(MIMETYPE_BYTES).unwrap();
+        z.finish().unwrap();
+    }
+    assert!(EpubBook::open(&bad_mime).is_err());
+
+    let mut bad_entries = build_fixture_entries();
+    bad_entries.insert("MIMETYPE".into(), MIMETYPE_BYTES.to_vec());
+    let mut out_buf = std::io::Cursor::new(Vec::new());
+    assert!(write_max_compressed_epub(&mut out_buf, &bad_entries).is_err());
+
+    let escape_manifest = dir.path().join("escape-manifest.epub");
+    let mut entries = build_fixture_entries();
+    entries.insert(
+        "OEBPS/content.opf".into(),
+        br#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:escape</dc:identifier>
+    <dc:title>Escape</dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="../../secret.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#
+            .to_vec(),
+    );
+    write_max_compressed_epub(File::create(&escape_manifest).unwrap(), &entries).unwrap();
+    assert!(EpubBook::open(&escape_manifest).is_err());
+}
+
+#[test]
+fn rejects_oversized_uncompressed_zip_entry() {
+    use std::io::Write;
+    use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+
+    let dir = tempdir().unwrap();
+    let bomb = dir.path().join("oversized.epub");
+    {
+        let mut z = ZipWriter::new(File::create(&bomb).unwrap());
+        let opts = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .compression_level(Some(9));
+        z.start_file("OEBPS/huge.txt", opts).unwrap();
+        let chunk = vec![0u8; 64 * 1024];
+        // Write 65 MiB of zeros (compresses to ~65 KiB on disk).
+        for _ in 0..(65 * 16) {
+            z.write_all(&chunk).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    assert!(EpubBook::open(&bomb).is_err());
+}

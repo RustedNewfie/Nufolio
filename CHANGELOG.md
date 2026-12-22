@@ -4,6 +4,20 @@ All notable changes to **Nufolio - EPUB Metadata & Cover Editor** are documented
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.0.5] - 2026-12-22
+
+### Fixed
+- **Image inventory caching & header-only dimensions (NF-01):** Cached `ImageAsset` inventory on `App` (invalidating only on open, close, add, set-cover, and remove) and switched `decode_dimensions` to `ImageReader::with_guessed_format()?.into_dimensions()` to stop re-decoding all XHTML files and image pixels on every frame.
+- **Archive size & entry-count caps (NF-02):** Enforced entry-count (`10,000`), per-entry (`64 MiB`), and total uncompressed (`256 MiB`) limits in both Rust `EpubBook::open` and the web preview (`openEpubFile`).
+- **OPF XML parsing hardening (NF-03):** Enforced `<package>` as the sole root element, preserved `Event::CData` and untouched nested metadata XML, replaced raw `<spine>`/`<guide>` string scanning with `quick-xml` byte-span slicing (handling prefixes, closing-tag whitespace, and nesting), and rejected OPFs missing `<spine>`.
+- **Archive integrity & path parity (NF-04):** Added `checked_resolve_opf_href` / `checkedResolveOpfHref`; rejected duplicate and case-colliding ZIP entries, non-canonical/duplicate `mimetype` variants, and root-escaping manifest `href`s; added `container.xml` `parsererror` and export path validation in the web preview.
+- **Window-close & button-safety guards (NF-09):** Added unsaved-changes confirmation when closing the OS window (`ViewportCommand::CancelClose`), properly disabled header Save/Save As buttons via `ui.add_enabled(has_book, ...)`, and surfaced active-cover and XHTML reference-count warnings in the native remove-image dialog.
+- **Release workflow correctness (NF-05):** Wired `--draft`/`--prerelease` flags from `workflow_dispatch` inputs, verified pushed tags match `Cargo.toml`, and extracted only the matching version section from `CHANGELOG.md` for release notes.
+- **Linux AppImage baseline (NF-06):** Switched Linux CI and release runners to `ubuntu-22.04` and `ubuntu-22.04-arm` (glibc 2.35) to match the documented Ubuntu 22.04+ / Debian 12+ compatibility target.
+
+### Changed
+- Bumped application, installer, web preview, and documentation version from `0.0.4` to `0.0.5`.
+
 ## [0.0.4] - 2026-12-22
 
 ### Added

@@ -1,20 +1,20 @@
 ---
 name: "nufolio-epub-editor"
-description: "Architecture, conventions, EPUB 2/3 metadata semantics, E-Ink UI tokens, and cross-platform build rules for Nufolio v0.0.4."
+description: "Architecture, conventions, EPUB 2/3 metadata semantics, E-Ink UI tokens, and cross-platform build rules for Nufolio v0.0.5."
 ---
 
-# Nufolio Engineering Guide (`v0.0.4`)
+# Nufolio Engineering Guide (`v0.0.5`)
 
 Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typography, icon licensing, About dialog, and 3-DMG + Windows release pipeline of **`RustedNewfie/Nuflow`**.
 
 ## Core Modules
 
-- `src/types.rs` — `AppTheme` (`Paper (Light)` / `Inverted (Dark)`), `EpubVersion`, `MetaEntry`, `MetaKind`, `ManifestItem`, `ImageAsset`, `SaveReport`, `Prefs`, `settings.cfg` load/save, POSIX + Windows ZIP path-traversal guards (`is_safe_zip_path`), `resolve_opf_href`, and `MARC_RELATORS`.
-- `src/metadata.rs` — Structure-preserving EPUB 2 & 3 OPF XML parser/serializer built on `quick-xml 0.42`. Preserves unknown metadata elements, namespaces, `<spine>`, and `<guide>`. Handles `active_cover_id`, `set_cover_id` (with optional EPUB 2 fallback), and `dcterms:modified` UTC timestamps.
-- `src/cover.rs` — Scans both OPF manifest `image/*` items and orphan archive images, measures dimensions via `image 0.25`, counts XHTML references, and computes collision-free manifest IDs and `href` paths.
-- `src/epub.rs` — `EpubBook` OCF container reader/writer. Writes `mimetype` first with `CompressionMethod::Stored` and every remaining entry with `CompressionMethod::Deflated` at level `9`. Saves atomically via `tempfile::NamedTempFile`.
+- `src/types.rs` — `AppTheme` (`Paper (Light)` / `Inverted (Dark)`), `EpubVersion`, `MetaEntry`, `MetaKind`, `ManifestItem`, `ImageAsset`, `SaveReport`, `Prefs`, `settings.cfg` load/save, POSIX + Windows ZIP path-traversal guards (`is_safe_zip_path`), `resolve_opf_href`, `checked_resolve_opf_href` (rejects archive-root escapes), and `MARC_RELATORS`.
+- `src/metadata.rs` — Structure-preserving EPUB 2 & 3 OPF XML parser/serializer built on `quick-xml 0.42`. Enforces `<package>` as the sole root element and required `<spine>`, preserves `Event::CData`, unknown metadata elements, namespaces, and untouched nested metadata XML (via private `nested_meta_xml`), and captures `<spine>`/`<guide>` via `quick-xml` `buffer_position()` byte spans (handling prefixes, closing-tag whitespace, and nesting). Handles `active_cover_id`, `set_cover_id` (with optional EPUB 2 fallback), and `dcterms:modified` UTC timestamps.
+- `src/cover.rs` — Scans both OPF manifest `image/*` items and orphan archive images, measures dimensions via header-only `image::ImageReader::with_guessed_format()?.into_dimensions()`, counts XHTML references, and computes collision-free manifest IDs and `href` paths.
+- `src/epub.rs` — `EpubBook` OCF container reader/writer. Enforces entry-count (`10,000`), per-entry (`64 MiB`), and total uncompressed (`256 MiB`) limits; rejects duplicate/case-colliding ZIP entries, non-canonical/duplicate `mimetype` variants, and root-escaping manifest `href`s. Writes `mimetype` first with `CompressionMethod::Stored` and every remaining entry with `CompressionMethod::Deflated` at level `9`. Saves atomically via `tempfile::NamedTempFile`.
 - `src/menu.rs` — Native macOS application/file/edit menu via `muda 0.22`.
-- `src/app/` — `theme.rs` (exact Nuflow `eink_visuals`, `CornerRadius::ZERO`, zero shadows, Lucide PNG loader with dynamic tint), `dialogs.rs` (About dialog with `#DC2626` heart + Settings dialog), `console.rs` (status colors), and `mod.rs` (single-file drop UI, Cover & Image panel, Metadata / All Tags / OPF XML tabs).
+- `src/app/` — `theme.rs` (exact Nuflow `eink_visuals`, `CornerRadius::ZERO`, zero shadows, Lucide PNG loader with dynamic tint), `dialogs.rs` (About dialog with `#DC2626` heart + Settings dialog), `console.rs` (status colors), and `mod.rs` (single-file drop UI, cached `ImageAsset` inventory invalidated on open/close/add/set-cover/remove, OS window-close unsaved guard via `ViewportCommand::CancelClose`, `ui.add_enabled` button guards, cover/XHTML-ref warnings in the remove-image dialog via `remove_image_warnings`, Cover & Image panel, Metadata / All Tags / OPF XML tabs).
 
 ## Visual & Design Invariants
 
@@ -52,6 +52,8 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 ## Nightly builds, release promotion & repository automation (2026-12-21)
 
 - **macOS runner**: CI, release, and nightly macOS jobs use `macos-15` (since 2026-12-22, replacing `macos-latest`); free macOS arm64 runners can still sit queued ~15 minutes and get cancelled without a runner, which is a capacity issue, not a code failure.
+- **Linux runners & baseline**: CI (`rust-linux`) and release (`build-linux`) build AppImages on `ubuntu-22.04` and `ubuntu-22.04-arm` (glibc 2.35 baseline, matching Ubuntu 22.04+ / Debian 12+ compatibility).
+- **Release workflow safeguards** (`.github/workflows/release.yml`): validates pushed tag matches `v<version>` from `Cargo.toml`, wires `workflow_dispatch` `draft`/`prerelease` inputs to `gh release create`, and extracts only the matching `## [<version>]` section from `CHANGELOG.md` as release notes.
 
 - **Nightly macOS build** (`.github/workflows/nightly-macos.yml`): runs on a schedule at **02:30 UTC** (and manually via **Actions → Nightly macOS → Run workflow**), **macOS only**. It runs the same verification gates as the release workflow (`cargo fmt --check`, `cargo check/test/clippy --locked`, `scripts/build-universal.sh`) and uploads the 3 DMGs (universal, apple-silicon, intel) as a **non-public** workflow artifact named `nightly-macos-<version>-<sha>` with **30-day retention**. Nightly artifacts are not releases and are not visible to the public; they exist so a release does not have to wait for a scarce macOS runner. Note: GitHub schedules run only from `main` and are disabled after 60 days of repository inactivity.
 - **Promoting a nightly to a release**: dispatch `.github/workflows/release.yml` with the `macos_run_id` input set to the nightly run ID. The `fetch-macos-nightly` job (Ubuntu) verifies that the run is a successful `nightly-macos.yml` run and that its **`head_sha` equals the current commit**; on mismatch it fails. It then downloads the exact artifact `nightly-macos-<version>-<sha>`, checks the 3 DMGs, and re-uploads them as `macos-dist`, so `publish-release` works unchanged. Windows and Linux packages are still built normally in the same release run. Leaving `macos_run_id` empty (or pushing a `v<version>` tag) keeps the previous behaviour: macOS DMGs are built in the release run itself.

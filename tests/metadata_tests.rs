@@ -137,3 +137,47 @@ fn rejects_malformed_xml_and_manages_cover_without_epub2_fallback() {
     doc.clear_cover_if_matches("alt");
     assert!(doc.active_cover_id().is_none());
 }
+
+#[test]
+fn rejects_non_package_root_multiple_roots_and_missing_spine() {
+    assert!(parse_opf_document(b"<html/>").is_err());
+    assert!(parse_opf_document(b"<html><body>Not OPF</body></html>").is_err());
+    assert!(parse_opf_document(
+        br#"<package version="3.0"><spine/></package><extra/>"#
+    )
+    .is_err());
+    assert!(parse_opf_document(
+        br#"<package version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>No Spine</dc:title></metadata><manifest/></package>"#
+    )
+    .is_err());
+}
+
+#[test]
+fn preserves_cdata_prefixed_spine_closing_whitespace_and_nested_metadata_xml() {
+    let xml = r##"<?xml version="1.0" encoding="utf-8"?>
+<opf:package xmlns:opf="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <opf:metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:hardened</dc:identifier>
+    <dc:title><![CDATA[Storm & <Calm>]]></dc:title>
+    <dc:description><p>First <em>formatted</em> paragraph.</p></dc:description>
+    <dc:language>en</dc:language>
+  </opf:metadata>
+  <opf:manifest>
+    <opf:item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  </opf:manifest>
+  <opf:spine toc="ncx">
+    <opf:itemref idref="ch1"/>
+  </opf:spine >
+</opf:package>"##;
+
+    let doc = parse_opf_document(xml.as_bytes()).unwrap();
+    assert_eq!(doc.first_dc("dc:title"), Some("Storm & <Calm>"));
+    assert!(doc.spine_raw.contains("<opf:itemref idref=\"ch1\"/>"));
+    assert!(doc.spine_raw.contains("</opf:spine >"));
+
+    let out = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
+    assert!(out.contains("Storm &amp; &lt;Calm&gt;"));
+    assert!(out.contains("<dc:description><p>First <em>formatted</em> paragraph.</p></dc:description>"));
+    assert!(out.contains("<opf:itemref idref=\"ch1\"/>"));
+    assert!(parse_opf_document(out.as_bytes()).is_ok());
+}

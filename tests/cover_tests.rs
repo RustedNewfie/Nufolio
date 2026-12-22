@@ -109,3 +109,23 @@ fn sanitizes_dotfiles_and_defaults_empty_manifest_image_dir() {
     assert_eq!(next_unique_manifest_id(&empty_opf, ".png"), "image");
     assert_eq!(next_unique_manifest_id(&empty_opf, "123.png"), "img_123");
 }
+
+#[test]
+fn reads_png_dimensions_from_header_and_ignores_invalid_bytes() {
+    const MIN_PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2,
+        0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 8, 215, 99, 248, 255, 255, 63, 0,
+        5, 254, 2, 254, 167, 53, 129, 132, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    let opf = make_opf();
+    let mut entries = BTreeMap::new();
+    entries.insert("OEBPS/images/cover.png".into(), MIN_PNG.to_vec());
+    entries.insert("OEBPS/images/broken.jpg".into(), b"not-a-jpeg".to_vec());
+
+    let inv = build_image_inventory("OEBPS/content.opf", &opf, &entries);
+    let cover = inv.iter().find(|a| a.id == "cover").unwrap();
+    assert_eq!(cover.dimensions, Some((1, 1)));
+
+    let broken = inv.iter().find(|a| a.is_orphan).unwrap();
+    assert_eq!(broken.dimensions, None);
+}

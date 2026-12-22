@@ -1,7 +1,7 @@
 use eframe::egui;
 use nufolio_epub_editor::app::{
-    eink_visuals, log_line_color, made_with_layout_job, LogKind, ABOUT_HEART_COLOR,
-    DEFAULT_APP_ICON_BYTES,
+    eink_visuals, log_line_color, made_with_layout_job, remove_image_warnings, LogKind,
+    ABOUT_HEART_COLOR, DEFAULT_APP_ICON_BYTES,
 };
 use nufolio_epub_editor::types::AppTheme;
 
@@ -70,4 +70,22 @@ fn log_colors_adapt_to_light_and_dark_themes() {
 #[test]
 fn bundled_app_icon_is_valid_png() {
     assert!(DEFAULT_APP_ICON_BYTES.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
+}
+
+#[test]
+fn remove_image_warnings_reports_active_cover_and_xhtml_refs() {
+    assert!(remove_image_warnings(false, 0).is_empty());
+
+    let cover_only = remove_image_warnings(true, 0);
+    assert_eq!(cover_only.len(), 1);
+    assert!(cover_only[0].contains("active cover"));
+
+    let refs_only = remove_image_warnings(false, 3);
+    assert_eq!(refs_only.len(), 1);
+    assert!(refs_only[0].contains("3 XHTML"));
+
+    let both = remove_image_warnings(true, 2);
+    assert_eq!(both.len(), 2);
+    assert!(both[0].contains("active cover"));
+    assert!(both[1].contains("2 XHTML"));
 }

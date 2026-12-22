@@ -12,7 +12,7 @@ use crate::menu;
 use crate::{
     epub::EpubBook,
     i18n,
-    types::{format_bytes, load_saved_prefs, MetaEntry, MetaKind, Prefs, APP_NAME},
+    types::{format_bytes, load_saved_prefs, ImageAsset, MetaEntry, MetaKind, Prefs, APP_NAME},
 };
 use eframe::egui;
 use std::path::{Path, PathBuf};
@@ -34,6 +34,23 @@ enum PendingBookAction {
     OpenPath(PathBuf),
     PickOpen,
     CloseBook,
+    CloseWindow,
+}
+
+/// Returns human-readable safety warnings shown before deleting an image from an EPUB.
+pub fn remove_image_warnings(is_cover: bool, xhtml_refs: usize) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if is_cover {
+        warnings.push(
+            "This is the active cover image. Cover pointers will be cleared cleanly.".into(),
+        );
+    }
+    if xhtml_refs > 0 {
+        warnings.push(format!(
+            "Warning: {xhtml_refs} XHTML file(s) currently reference this image."
+        ));
+    }
+    warnings
 }
 
 pub struct App {
@@ -50,6 +67,8 @@ pub struct App {
     icons: Option<AppIcons>,
     app_icon_texture: Option<egui::TextureHandle>,
     cover_texture: Option<(String, egui::TextureHandle)>,
+    cached_images: Vec<ImageAsset>,
+    allow_close: bool,
     #[cfg(target_os = "macos")]
     native_menu: Option<menu::NativeMenu>,
 }
@@ -119,6 +138,8 @@ impl App {
             icons,
             app_icon_texture,
             cover_texture: None,
+            cached_images: Vec::new(),
+            allow_close: false,
             #[cfg(target_os = "macos")]
             native_menu,
         }
@@ -141,6 +162,14 @@ impl App {
             let drain = self.log.len() - 80;
             self.log.drain(..drain);
         }
+    }
+
+    fn refresh_image_cache(&mut self) {
+        self.cached_images = self
+            .book
+            .as_ref()
+            .map(|b| b.list_images())
+            .unwrap_or_default();
     }
 
     pub fn open_epub_path(&mut self, path: &Path) {
@@ -167,6 +196,7 @@ impl App {
                     ],
                 );
                 self.book = Some(book);
+                self.cached_images = images;
                 self.push_log(LogKind::Info, msg);
             }
             Err(err) => {
@@ -178,15 +208,15 @@ impl App {
         }
     }
 
-    fn request_action(&mut self, action: PendingBookAction) {
+    fn request_action(&mut self, action: PendingBookAction, ctx: &egui::Context) {
         if self.book.as_ref().is_some_and(|b| b.dirty) {
             self.pending_action = Some(action);
         } else {
-            self.execute_book_action(action);
+            self.execute_book_action(action, ctx);
         }
     }
 
-    fn execute_book_action(&mut self, action: PendingBookAction) {
+    fn execute_book_action(&mut self, action: PendingBookAction, ctx: &egui::Context) {
         match action {
             PendingBookAction::OpenPath(path) => self.open_epub_path(&path),
             PendingBookAction::PickOpen => self.pick_open_file(),
@@ -194,7 +224,12 @@ impl App {
                 self.book = None;
                 self.selected_image_path = None;
                 self.cover_texture = None;
+                self.cached_images.clear();
                 self.push_log(LogKind::Info, self.lang.tr().log_closed);
+            }
+            PendingBookAction::CloseWindow => {
+                self.allow_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
     }
@@ -267,6 +302,7 @@ impl App {
             return;
         };
         let write_fb = self.prefs.write_epub2_cover_meta;
+        let mut added_ok = false;
         if let Some(book) = self.book.as_mut() {
             match book.add_image_from_path(&path, false, write_fb) {
                 Ok(id) => {
@@ -276,6 +312,7 @@ impl App {
                             Some(crate::types::resolve_opf_href(&book.opf_path, &item.href));
                         self.cover_texture = None;
                     }
+                    added_ok = true;
                     self.push_log(LogKind::Success, msg);
                 }
                 Err(err) => {
@@ -288,6 +325,9 @@ impl App {
                     );
                 }
             }
+        }
+        if added_ok {
+            self.refresh_image_cache();
         }
     }
 
@@ -334,7 +374,7 @@ impl App {
                 .map(|e| e.eq_ignore_ascii_case("epub"))
                 .unwrap_or(false)
         }) {
-            self.request_action(PendingBookAction::OpenPath(first));
+            self.request_action(PendingBookAction::OpenPath(first), ctx);
         }
     }
 
@@ -402,23 +442,29 @@ impl App {
                 }
                 let has_book = self.book.is_some();
                 if ui
-                    .add(secondary_icon_button(
-                        self.icons.as_ref().map(|i| &i.folder),
-                        tr.btn_save_as,
-                        ui,
+                    .add_enabled(
                         has_book,
-                    ))
+                        secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.folder),
+                            tr.btn_save_as,
+                            ui,
+                            has_book,
+                        ),
+                    )
                     .clicked()
                 {
                     self.save_current(true);
                 }
                 if ui
-                    .add(primary_icon_button(
-                        self.icons.as_ref().map(|i| &i.compress),
-                        tr.btn_save,
-                        ui,
+                    .add_enabled(
                         has_book,
-                    ))
+                        primary_icon_button(
+                            self.icons.as_ref().map(|i| &i.compress),
+                            tr.btn_save,
+                            ui,
+                            has_book,
+                        ),
+                    )
                     .clicked()
                 {
                     self.save_current(false);
@@ -432,7 +478,8 @@ impl App {
                     ))
                     .clicked()
                 {
-                    self.request_action(PendingBookAction::PickOpen);
+                    let ctx = ui.ctx().clone();
+                    self.request_action(PendingBookAction::PickOpen, &ctx);
                 }
             });
         });
@@ -508,15 +555,12 @@ impl App {
                 ui.label(tr.label_no_image);
             }
             ui.add_space(8.0);
-            let images = self
-                .book
-                .as_ref()
-                .map(|b| b.list_images())
-                .unwrap_or_default();
+            let mut select_req: Option<String> = None;
+            let mut remove_req: Option<String> = None;
             egui::ScrollArea::vertical()
                 .max_height((ui.available_height() - 4.0).max(60.0))
                 .show(ui, |ui| {
-                    for asset in images {
+                    for asset in &self.cached_images {
                         let selected = self.selected_image_path.as_deref()
                             == Some(asset.archive_path.as_str());
                         ui.horizontal(|ui| {
@@ -530,7 +574,7 @@ impl App {
                                 asset.archive_path
                             );
                             if ui.selectable_label(selected, label).clicked() {
-                                self.selected_image_path = Some(asset.archive_path.clone());
+                                select_req = Some(asset.archive_path.clone());
                             }
                             if !asset.is_cover
                                 && !asset.is_orphan
@@ -540,11 +584,17 @@ impl App {
                                     Some((asset.id.clone(), asset.archive_path.clone()));
                             }
                             if ui.small_button(tr.btn_remove).clicked() {
-                                self.pending_remove_image = Some(asset.archive_path.clone());
+                                remove_req = Some(asset.archive_path.clone());
                             }
                         });
                     }
                 });
+            if let Some(path) = select_req {
+                self.selected_image_path = Some(path);
+            }
+            if let Some(path) = remove_req {
+                self.pending_remove_image = Some(path);
+            }
         });
 
         if let Some((id, archive_path)) = set_cover_req {
@@ -553,6 +603,7 @@ impl App {
             match result {
                 Some(Ok(())) => {
                     self.selected_image_path = Some(archive_path.clone());
+                    self.refresh_image_cache();
                     self.push_log(
                         LogKind::Success,
                         i18n::fill(self.lang.tr().log_cover_set, &[("path", &archive_path)]),
@@ -692,7 +743,8 @@ impl App {
             }
         });
         if close_book_clicked {
-            self.request_action(PendingBookAction::CloseBook);
+            let ctx = ui.ctx().clone();
+            self.request_action(PendingBookAction::CloseBook, &ctx);
         }
     }
 
@@ -701,16 +753,33 @@ impl App {
             return;
         };
         let tr = self.lang.tr();
+        let is_dark = self.prefs.theme.is_dark();
+        let warnings = self
+            .cached_images
+            .iter()
+            .find(|a| a.archive_path == path_to_remove)
+            .map(|a| remove_image_warnings(a.is_cover, a.xhtml_refs))
+            .unwrap_or_default();
         let mut removed_result: Option<anyhow::Result<()>> = None;
         egui::Window::new(tr.remove_image_title)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
+                ui.set_max_width(400.0);
                 ui.label(i18n::fill(
                     tr.remove_image_prompt,
                     &[("path", &path_to_remove)],
                 ));
+                for warning in &warnings {
+                    ui.add_space(4.0);
+                    let color = if warning.starts_with("Warning:") {
+                        log_line_color(LogKind::Error, is_dark)
+                    } else {
+                        log_line_color(LogKind::Warning, is_dark)
+                    };
+                    ui.colored_label(color, warning);
+                }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if ui
@@ -742,6 +811,7 @@ impl App {
 
         match removed_result {
             Some(Ok(())) => {
+                self.refresh_image_cache();
                 self.push_log(
                     LogKind::Warning,
                     i18n::fill(
@@ -805,12 +875,12 @@ impl App {
             self.pending_action = None;
         } else if discard_and_continue {
             self.pending_action = None;
-            self.execute_book_action(action);
+            self.execute_book_action(action, ctx);
         } else if save_and_continue {
             self.save_current(false);
             if !self.book.as_ref().is_some_and(|b| b.dirty) {
                 self.pending_action = None;
-                self.execute_book_action(action);
+                self.execute_book_action(action, ctx);
             }
         }
     }
@@ -820,6 +890,13 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let tr = self.lang.tr();
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.allow_close
+            && self.book.as_ref().is_some_and(|b| b.dirty)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.pending_action = Some(PendingBookAction::CloseWindow);
+        }
         self.poll_dropped_files(&ctx);
 
         #[cfg(target_os = "macos")]
@@ -833,7 +910,9 @@ impl eframe::App for App {
                 match action {
                     menu::MenuAction::About => self.show_about = true,
                     menu::MenuAction::Settings => self.show_settings = true,
-                    menu::MenuAction::Open => self.request_action(PendingBookAction::PickOpen),
+                    menu::MenuAction::Open => {
+                        self.request_action(PendingBookAction::PickOpen, &ctx);
+                    }
                     menu::MenuAction::Save => self.save_current(false),
                     menu::MenuAction::SaveAs => self.save_current(true),
                 }

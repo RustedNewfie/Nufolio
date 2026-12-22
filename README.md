@@ -14,7 +14,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button or drag-and-drop), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **maximum DEFLATE level 9 ZIP compression**.
 
-> **v0.0.4:** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.0.5:** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -67,9 +67,9 @@ cargo run --release
 ```
 
 To build three ad-hoc signed macOS `.dmg` disk images in `dist/`:
-- `dist/Nufolio-0.0.4-universal.dmg` (`arm64` + `x86_64`)
-- `dist/Nufolio-0.0.4-apple-silicon.dmg` (`arm64`)
-- `dist/Nufolio-0.0.4-intel.dmg` (`x86_64`)
+- `dist/Nufolio-0.0.5-universal.dmg` (`arm64` + `x86_64`)
+- `dist/Nufolio-0.0.5-apple-silicon.dmg` (`arm64`)
+- `dist/Nufolio-0.0.5-intel.dmg` (`x86_64`)
 
 ```sh
 bash scripts/build-universal.sh
@@ -84,7 +84,7 @@ bash scripts/build-universal.sh
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
-This builds the Windows x64 portable archive `dist\Nufolio-0.0.4-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nufolio.iss` to produce `dist\Nufolio-0.0.4-windows-x64-setup.exe`.
+This builds the Windows x64 portable archive `dist\Nufolio-0.0.5-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nufolio.iss` to produce `dist\Nufolio-0.0.5-windows-x64-setup.exe`.
 
 ### Linux (`x86_64` & `aarch64` AppImage)
 - **Ubuntu 22.04+ / Debian 12+ / Fedora / Arch / Raspberry Pi OS (64-bit)** with X11 or Wayland + OpenGL/EGL
@@ -96,32 +96,32 @@ sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxkbcommon-dev pkg
 bash scripts/build-appimage.sh
 ```
 
-This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nufolio-0.0.4-linux-x86_64.AppImage` or `dist/Nufolio-0.0.4-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nufolio-epub-editor.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nufolio-epub-editor.metainfo.xml`.
+This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nufolio-0.0.5-linux-x86_64.AppImage` or `dist/Nufolio-0.0.5-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nufolio-epub-editor.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nufolio-epub-editor.metainfo.xml`.
 
 Release artifacts:
-- `dist/Nufolio-0.0.4-universal.dmg` (macOS `arm64` + `x86_64`)
-- `dist/Nufolio-0.0.4-apple-silicon.dmg` (macOS `arm64`)
-- `dist/Nufolio-0.0.4-intel.dmg` (macOS `x86_64`)
-- `dist/Nufolio-0.0.4-linux-x86_64.AppImage` (Linux `x86_64`)
-- `dist/Nufolio-0.0.4-linux-aarch64.AppImage` (Linux `aarch64`)
-- `dist/Nufolio-0.0.4-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
-- `dist/Nufolio-0.0.4-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
+- `dist/Nufolio-0.0.5-universal.dmg` (macOS `arm64` + `x86_64`)
+- `dist/Nufolio-0.0.5-apple-silicon.dmg` (macOS `arm64`)
+- `dist/Nufolio-0.0.5-intel.dmg` (macOS `x86_64`)
+- `dist/Nufolio-0.0.5-linux-x86_64.AppImage` (Linux `x86_64`)
+- `dist/Nufolio-0.0.5-linux-aarch64.AppImage` (Linux `aarch64`)
+- `dist/Nufolio-0.0.5-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
+- `dist/Nufolio-0.0.5-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
 
 ## Unit and regression tests
 
-The codebase includes **29 standalone integration tests** across 7 per-module files in `tests/`:
+The codebase includes **35 standalone integration tests** across 7 per-module files in `tests/`:
 
-- `tests/metadata_tests.rs` (5 tests): EPUB 3 parsing/round-trip preserving unknown `meta` entries, cover switching with EPUB 2 fallback for Sigil parity, EPUB 2 parsing + custom Dublin Core entries, XML special-character escaping with comments and self-closing sections, and malformed-XML rejection + cover management without the EPUB 2 fallback.
-- `tests/cover_tests.rs` (4 tests): manifest/orphan image detection with XHTML reference counting, collision-free manifest path/ID generation, case-insensitive XHTML reference matching with boundaries, and dotfile sanitization + default empty manifest image directory handling.
-- `tests/epub_zip_tests.rs` (5 tests): `mimetype` written first and `Stored` with DEFLATE for other entries, save-in-place and add/remove-image round-trip, empty-image and missing-remove rejection without dirtying state, Save As copy preserving the original and manual timestamps, and corrupt ZIP / missing container / path-traversal rejection.
-- `tests/types_tests.rs` (5 tests): POSIX and Windows ZIP path-traversal guards, relative OPF `href` resolution, `settings.cfg` prefs/theme-alias round-trip, default preservation for invalid bools/comments/unknown keys, and byte formatting, MIME resolution, and manifest property toggling.
-- `tests/app_tests.rs` (4 tests): Paper/Inverted E-Ink themes using pure monochrome canvas with zero rounding, About heart color matching Nuflow crimson, log colors adapting to light/dark themes, and bundled app icon PNG validity.
+- `tests/metadata_tests.rs` (7 tests): EPUB 3 parsing/round-trip preserving unknown `meta` entries, cover switching with EPUB 2 fallback for Sigil parity, EPUB 2 parsing + custom Dublin Core entries, XML special-character escaping with comments and self-closing sections, malformed-XML rejection + cover management without the EPUB 2 fallback, non-`<package>` root / multiple-root / missing-`<spine>` rejection, and CDATA + prefixed `<opf:spine>` (with closing whitespace) + nested metadata XML preservation.
+- `tests/cover_tests.rs` (5 tests): manifest/orphan image detection with XHTML reference counting, collision-free manifest path/ID generation, case-insensitive XHTML reference matching with boundaries, dotfile sanitization + default empty manifest image directory handling, and header-only PNG dimension extraction with invalid-bytes fallback.
+- `tests/epub_zip_tests.rs` (7 tests): `mimetype` written first and `Stored` with DEFLATE for other entries, save-in-place and add/remove-image round-trip, empty-image and missing-remove rejection without dirtying state, Save As copy preserving the original and manual timestamps, corrupt ZIP / missing container / path-traversal rejection, duplicate / case-colliding / non-canonical `mimetype` / escaping manifest `href` rejection, and oversized uncompressed ZIP entry rejection.
+- `tests/types_tests.rs` (5 tests): POSIX and Windows ZIP path-traversal guards, relative OPF `href` resolution (including `checked_resolve_opf_href` root-escape guards), `settings.cfg` prefs/theme-alias round-trip, default preservation for invalid bools/comments/unknown keys, and byte formatting, MIME resolution, and manifest property toggling.
+- `tests/app_tests.rs` (5 tests): Paper/Inverted E-Ink themes using pure monochrome canvas with zero rounding, About heart color matching Nuflow crimson, log colors adapting to light/dark themes, bundled app icon PNG validity, and `remove_image_warnings` cover/XHTML-ref warning reporting.
 - `tests/i18n_tests.rs` (3 tests): all 44 Nuflow languages exposed with unique codes, locale tag/alias parsing, and macOS `AppleLanguages` plist output parsing.
 - `tests/corpus_tests.rs` (3 tests): synthetic EPUB corpus round-trip with OCF and metadata invariants, adversarial corpus rejecting malformed and traversal archives cleanly, and external real-world EPUB corpus round-tripping non-destructively.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. macOS jobs run on the `macos-15` runner. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
 
-Run checks locally before creating release `v0.0.4`:
+Run checks locally before creating release `v0.0.5`:
 
 ```sh
 cargo fmt --check
