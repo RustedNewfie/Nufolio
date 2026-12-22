@@ -58,7 +58,7 @@ impl EpubBook {
         let mut saw_mimetype = false;
         let mut total_bytes = 0u64;
         for idx in 0..archive.len() {
-            let mut entry = archive.by_index(idx)?;
+            let entry = archive.by_index(idx)?;
             if entry.is_dir() {
                 continue;
             }
