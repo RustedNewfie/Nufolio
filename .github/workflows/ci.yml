@@ -58,6 +58,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.runner }}
       - name: Check formatting
         run: cargo fmt --check
       - name: Check all targets
