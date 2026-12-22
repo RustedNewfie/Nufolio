@@ -38,17 +38,20 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 ## Release & Verification Commands
 
 - `cargo fmt --check`
-- `cargo test`
+- `cargo check --locked --all-targets`
+- `cargo test --locked`
 - `NUFOLIO_CORPUS_DIR=/path/to/epubs cargo test --test corpus_tests -- --nocapture` (optional real-world EPUB corpus runner; never modifies source files)
-- `cargo clippy --all-targets -- -D warnings`
+- `cargo clippy --locked --all-targets -- -D warnings`
 - `bash scripts/check-version-sync.sh`
 - `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`)
 - `bash scripts/build-appimage.sh` (Linux AppImage for `x86_64` or `aarch64`)
 - `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` (Windows x64 portable `.zip` + Inno Setup `.exe`)
 
-- `assets/dmg_background.png` (660×468) matches the Nuflow DMG style and shows the current version in the header; regenerate it on every version bump and upload via the GitHub web UI (binary).
+- `assets/dmg_background.png` (660×440, unified with Nuflow/Nuframe; DMG window bounds height 440 in `scripts/build-universal.sh`) matches the Nuflow DMG style and shows the current version in the header; regenerate it on every version bump and upload via the GitHub web UI (binary).
 
 ## Nightly builds, release promotion & repository automation (2026-12-21)
+
+- **macOS runner**: CI, release, and nightly macOS jobs use `macos-15` (since 2026-12-22, replacing `macos-latest`); free macOS arm64 runners can still sit queued ~15 minutes and get cancelled without a runner, which is a capacity issue, not a code failure.
 
 - **Nightly macOS build** (`.github/workflows/nightly-macos.yml`): runs on a schedule at **02:30 UTC** (and manually via **Actions → Nightly macOS → Run workflow**), **macOS only**. It runs the same verification gates as the release workflow (`cargo fmt --check`, `cargo check/test/clippy --locked`, `scripts/build-universal.sh`) and uploads the 3 DMGs (universal, apple-silicon, intel) as a **non-public** workflow artifact named `nightly-macos-<version>-<sha>` with **30-day retention**. Nightly artifacts are not releases and are not visible to the public; they exist so a release does not have to wait for a scarce macOS runner. Note: GitHub schedules run only from `main` and are disabled after 60 days of repository inactivity.
 - **Promoting a nightly to a release**: dispatch `.github/workflows/release.yml` with the `macos_run_id` input set to the nightly run ID. The `fetch-macos-nightly` job (Ubuntu) verifies that the run is a successful `nightly-macos.yml` run and that its **`head_sha` equals the current commit**; on mismatch it fails. It then downloads the exact artifact `nightly-macos-<version>-<sha>`, checks the 3 DMGs, and re-uploads them as `macos-dist`, so `publish-release` works unchanged. Windows and Linux packages are still built normally in the same release run. Leaving `macos_run_id` empty (or pushing a `v<version>` tag) keeps the previous behaviour: macOS DMGs are built in the release run itself.

@@ -39,7 +39,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
 - **Custom Newfoundland Dog Icon & Native Integration:**
   - 512×512 monochrome line-art icon depicting a fluffy Newfoundland dog inspecting a book label with a magnifying glass (`assets/icon.png`), macOS `.icns`, and 7-resolution Windows `assets/icon.ico` embedded via `build.rs`.
   - Native macOS menu bar via `muda` (`About`, `Settings…`, `Open`, `Save`, `Save As`, `Hide`, `Quit`).
-  - Nuflow-style About dialog with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, `Lucide Icons (ISC)`, and `Made with ♥ by RustedNewfie`.
+  - Nuflow-style About dialog with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, and `Made with ♥ by RustedNewfie`.
 
 ## Metadata and cover handling
 
@@ -119,7 +119,7 @@ The codebase includes **29 standalone integration tests** across 7 per-module fi
 - `tests/i18n_tests.rs` (3 tests): all 44 Nuflow languages exposed with unique codes, locale tag/alias parsing, and macOS `AppleLanguages` plist output parsing.
 - `tests/corpus_tests.rs` (3 tests): synthetic EPUB corpus round-trip with OCF and metadata invariants, adversarial corpus rejecting malformed and traversal archives cleanly, and external real-world EPUB corpus round-tripping non-destructively.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
+GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. macOS jobs run on the `macos-15` runner. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
 
 Run checks locally before creating release `v0.0.4`:
 
@@ -167,7 +167,8 @@ Nufolio/
 │   ├── BitterPro-Regular.ttf       # Primary E-Ink slab-serif UI font (bundled, SIL OFL 1.1)
 │   ├── DejaVuSans.ttf              # Secondary Unicode fallback & monospace UI font (bundled)
 │   ├── FONT-LICENSE.txt            # Bitter Pro (SIL OFL 1.1) & Bitstream Vera / DejaVu license
-│   ├── dmg_background.png          # Monochrome E-Ink macOS DMG installer background
+│   ├── banner.png                  # README banner and GitHub social preview
+│   ├── dmg_background.png          # Monochrome E-Ink macOS DMG installer background (660×440)
 │   ├── icon.ico                    # Multi-res Windows icon (embedded via build.rs)
 │   └── icon.png                    # Default macOS/Linux bundle & window icon (Line-Art Squircle, 512x512)
 ├── installer/
