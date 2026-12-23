@@ -2,7 +2,7 @@
 name = "nufolio-epub-editor"
 version = "0.0.6"
 edition = "2021"
-rust-version = "1.92"
+rust-version = "1.96"
 description = "Sigil-compatible EPUB 2 and EPUB 3 metadata and cover editor with E-Ink theme and maximum DEFLATE level 9 ZIP compression"
 authors = ["RustedNewfie <RustedNewfie@iCloud.com>"]
 license = "MIT"

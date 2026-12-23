@@ -6,10 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.0.6] - Unreleased
 
+### Fixed
+- **Imported image validation (NO-02):** image import now caps file size (64 MiB entry / 256 MiB total / 10,000 entries, matching archive limits), sniffs the actual format from magic bytes, requires sniffed type = extension = declared media type, and decodes raster headers under dimension/allocation limits; corrupt, mislabelled, oversized, or `<!ENTITY`-bearing SVG imports are rejected instead of producing books that fail to reopen.
+- **Complete image removal (NO-06):** removing an image deletes all manifest items for its path, purges their preserved extra attributes (no resurrection on ID reuse), clears cover pointers, and warns about dangling OPF guide / XHTML / CSS / NCX references.
+- **Orphan images can become cover (NO-07):** orphan image rows show an orphan badge plus media type, dimensions, and size, and **Set Cover** now promotes the orphan into the manifest; the image picker and web preview accept the same format set (PNG/JPEG/WebP/GIF/SVG/SVGZ/AVIF).
+- **CI/supply-chain pinning (NO-13):** all GitHub Actions pinned to commit SHAs with explicit `toolchain: stable`, a `cargo audit` job added to CI, and Inno Setup pinned to 6.4.3 in the release workflow.
+- **Atomic settings + Apply semantics (NO-16):** `settings.cfg` is written via temp file + fsync + rename; Settings gained an **Apply** button (session-only), **Save as default** persists, and closing without Apply/Save reverts to the values from when the dialog opened. New strings translated in all 44 languages.
+
 ### Changed
 - Bumped application, installer, web preview, and documentation version from `0.0.5` to `0.0.6`.
 - Regenerated the DMG installer background for v0.0.6 (660×440).
 - Synced the `package-lock.json` root version to `0.0.6` (was still `0.0.4`).
+- Raised declared `rust-version` from 1.92 to **1.96** to match the locked dependency floor (`parlance` 0.1.2 requires Rust 1.96; `eframe`/`egui` 0.38.1 require 1.95); README/USER_GUIDE toolchain requirements updated to 1.96+.
 
 ## [0.0.5] - 2026-12-22
 

@@ -70,6 +70,14 @@ impl OpfDocument {
         }
     }
 
+    /// Drops preserved extra manifest attributes for removed item IDs (NO-06),
+    /// so a later import reusing an ID cannot resurrect stale attributes.
+    pub fn purge_manifest_extra_attrs(&mut self, ids: &[String]) {
+        for id in ids {
+            self.manifest_extra_attrs.remove(id);
+        }
+    }
+
     pub fn clear_cover_if_matches(&mut self, id: &str) {
         for item in &mut self.manifest {
             if item.id == id {

@@ -10,7 +10,7 @@ Open `Nufolio-0.0.6-universal.dmg` (Apple Silicon + Intel), `Nufolio-0.0.6-apple
 The app is ad-hoc signed, so Gatekeeper may block the first launch. On macOS 15+ the old right-click → **Open** shortcut no longer bypasses Gatekeeper; instead open **System Settings → Privacy & Security** and click **Open Anyway** next to the Nufolio message, or run `xattr -dr com.apple.quarantine /Applications/Nufolio.app` in Terminal.
 
 ### macOS — Option B: Building from Source
-Requires Rust **1.92+** ([rustup.rs](https://rustup.rs)) and the Xcode Command Line Tools (`xcode-select --install`):
+Requires Rust **1.96+** ([rustup.rs](https://rustup.rs)) and the Xcode Command Line Tools (`xcode-select --install`):
 
 ```sh
 git clone https://github.com/RustedNewfie/Nufolio.git
@@ -25,7 +25,7 @@ Run `Nufolio-0.0.6-windows-x64-setup.exe` (Inno Setup). The installer is unsigne
 Extract `Nufolio-0.0.6-windows-x64-portable.zip` anywhere and launch the executable; no installation required.
 
 ### Windows 11 / 10 (x64) — Option C: Building from Source
-Requires Rust **1.92+** (`x86_64-pc-windows-msvc`) and Visual Studio Build Tools ("Desktop development with C++"):
+Requires Rust **1.96+** (`x86_64-pc-windows-msvc`) and Visual Studio Build Tools ("Desktop development with C++"):
 
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
@@ -35,7 +35,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 Make `Nufolio-0.0.6-linux-x86_64.AppImage` or `Nufolio-0.0.6-linux-aarch64.AppImage` executable (`chmod +x`) and launch it.
 
 ### Linux (`x86_64` & `aarch64`) — Option B: Building from Source
-Requires Rust **1.92+** and the system development libraries `libgtk-3-dev`, `libxkbcommon-dev`, `pkg-config`, `desktop-file-utils`, and `file`:
+Requires Rust **1.96+** and the system development libraries `libgtk-3-dev`, `libxkbcommon-dev`, `pkg-config`, `desktop-file-utils`, and `file`:
 
 ```sh
 bash scripts/build-appimage.sh
@@ -56,7 +56,7 @@ If you have unsaved edits in the currently open book, Nufolio warns before repla
 The left panel displays the **Cover Preview** alongside every image inside the EPUB (both manifest-listed images and orphan image files):
 
 - **Preview any image**: Click an image row in the list to inspect its preview, pixel dimensions, archive path, and file size.
-- **Set as Cover**: Click **Set Cover** on any manifest image to designate it as the book cover:
+- **Set as Cover**: Click **Set Cover** on any image (manifest or orphan; orphans are promoted into the manifest first) to designate it as the book cover. Each row shows the media type, dimensions, and file size, and orphan files carry an orphan badge:
   - In **EPUB 3**, Nufolio updates `properties="cover-image"` on the manifest item (removing it from the previous cover).
   - In **EPUB 2** (or in EPUB 3 when **Write EPUB 2 `<meta name="cover">` fallback** is enabled in Settings), Nufolio also writes `<meta name="cover" content="..."/>`.
 - **Add Image**: Click **Add Image** to import a PNG, JPEG, WebP, GIF, or SVG file into the archive with a unique manifest ID and path.

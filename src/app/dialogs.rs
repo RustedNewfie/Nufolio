@@ -122,8 +122,16 @@ impl App {
     /// Nuflow-style Settings dialog with 44-language picker, flags, 2 E-Ink themes, and Sigil options.
     pub(super) fn render_settings_window(&mut self, ctx: &egui::Context) {
         if !self.show_settings {
+            self.settings_snapshot = None;
             return;
         }
+        // NO-16: snapshot on open; Close reverts unless Apply/Save/Reset
+        // committed the live changes (Apply keeps them for this session only,
+        // Save as default also persists them).
+        if self.settings_snapshot.is_none() {
+            self.settings_snapshot = Some((self.prefs.clone(), self.lang));
+        }
+        let mut committed = false;
         let tr = self.lang.tr();
         let mut open = self.show_settings;
         let mut close_clicked = false;
@@ -208,10 +216,16 @@ impl App {
                 );
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
+                    if ui.button(tr.btn_apply).clicked() {
+                        self.prefs.language = Some(self.lang);
+                        committed = true;
+                        refresh_menu = true;
+                    }
                     if ui
                         .add(primary_icon_button(None, tr.btn_save_default, ui, true))
                         .clicked()
                     {
+                        committed = true;
                         self.prefs.language = Some(self.lang);
                         match save_prefs(&self.prefs) {
                             Ok(()) => {
@@ -233,6 +247,7 @@ impl App {
                         refresh_menu = true;
                     }
                     if ui.button(tr.btn_reset_defaults).clicked() {
+                        committed = true;
                         self.prefs = Prefs::default();
                         self.lang = i18n::detect_system_language();
                         ctx.set_visuals(eink_visuals(self.prefs.theme));
@@ -254,9 +269,27 @@ impl App {
                     });
                 });
             });
+        let closing = !open || close_clicked;
+        if closing && !committed {
+            if let Some((prefs, lang)) = self.settings_snapshot.take() {
+                let changed = prefs != self.prefs || lang != self.lang;
+                self.prefs = prefs;
+                self.lang = lang;
+                if changed {
+                    ctx.set_visuals(eink_visuals(self.prefs.theme));
+                    refresh_menu = true;
+                }
+            }
+        }
+        if committed {
+            self.settings_snapshot = Some((self.prefs.clone(), self.lang));
+        }
         if refresh_menu {
             self.refresh_native_menu(ctx);
         }
         self.show_settings = open && !close_clicked;
+        if !self.show_settings {
+            self.settings_snapshot = None;
+        }
     }
 }

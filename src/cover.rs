@@ -2,6 +2,7 @@ use crate::{
     metadata::OpfDocument,
     types::{mime_for_image_path, resolve_opf_href, ImageAsset},
 };
+use anyhow::{bail, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -231,5 +232,97 @@ pub fn next_unique_manifest_id(opf: &OpfDocument, raw_name: &str) -> String {
             return candidate;
         }
         attempt += 1;
+    }
+}
+
+/// Sniffs the actual image format from magic bytes (NO-02). Returns the
+/// canonical media type, or `None` when the bytes match no supported format.
+pub fn sniff_image_media_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]) {
+        return Some("image/png");
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        let brand = &bytes[8..12];
+        if brand == b"avif" || brand == b"avis" {
+            return Some("image/avif");
+        }
+    }
+    if bytes.starts_with(&[0x1F, 0x8B]) {
+        // Gzipped SVG (.svgz); caller checks the extension matches.
+        return Some("image/svg+xml");
+    }
+    let text = std::str::from_utf8(bytes).ok()?;
+    let head = text
+        .trim_start_matches('\u{feff}')
+        .trim_start()
+        .chars()
+        .take(4096)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if head.contains("<svg") {
+        return Some("image/svg+xml");
+    }
+    None
+}
+
+fn avif_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    // ispe box: size(4) "ispe" version/flags(4) width(4) height(4)
+    let pos = bytes.windows(4).position(|w| w == b"ispe")?;
+    let w = u32::from_be_bytes(bytes.get(pos + 8..pos + 12)?.try_into().ok()?);
+    let h = u32::from_be_bytes(bytes.get(pos + 12..pos + 16)?.try_into().ok()?);
+    Some((w, h))
+}
+
+/// Validates imported image bytes against the declared media type (NO-02):
+/// sniffed format must match, raster headers must decode within the preview
+/// dimension/allocation limits, SVG must be plain UTF-8 without entities.
+pub fn validate_imported_image(media_type: &str, bytes: &[u8]) -> Result<()> {
+    let sniffed = sniff_image_media_type(bytes)
+        .ok_or_else(|| anyhow::anyhow!("Unrecognized or corrupt image data"))?;
+    if sniffed != media_type {
+        bail!("Image content ({sniffed}) does not match declared type ({media_type})");
+    }
+    match media_type {
+        "image/svg+xml" => {
+            if bytes.starts_with(&[0x1F, 0x8B]) {
+                return Ok(()); // .svgz, gzip header verified by sniff
+            }
+            let text = std::str::from_utf8(bytes)
+                .map_err(|_| anyhow::anyhow!("SVG image is not valid UTF-8"))?;
+            if text.to_ascii_lowercase().contains("<!entity") {
+                bail!("SVG image with <!ENTITY declarations is not accepted");
+            }
+            Ok(())
+        }
+        "image/avif" => {
+            if let Some((w, h)) = avif_dimensions(bytes) {
+                if w == 0 || h == 0 || w > MAX_IMAGE_DIMENSION || h > MAX_IMAGE_DIMENSION {
+                    bail!("AVIF dimensions {w}x{h} exceed limit {MAX_IMAGE_DIMENSION}");
+                }
+            }
+            Ok(())
+        }
+        _ => {
+            let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+                .with_guessed_format()
+                .map_err(|e| anyhow::anyhow!("Corrupt image header: {e}"))?;
+            reader.limits(preview_image_limits());
+            let (w, h) = reader
+                .into_dimensions()
+                .map_err(|e| anyhow::anyhow!("Corrupt or oversized image header: {e}"))?;
+            if w == 0 || h == 0 || w > MAX_IMAGE_DIMENSION || h > MAX_IMAGE_DIMENSION {
+                bail!("Image dimensions {w}x{h} exceed limit {MAX_IMAGE_DIMENSION}");
+            }
+            Ok(())
+        }
     }
 }
