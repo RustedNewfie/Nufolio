@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/RustedNewfie/Nufolio/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/RustedNewfie/Nufolio/ci.yml?style=flat-square&label=CI&color=black" alt="CI"></a> <a href="https://github.com/RustedNewfie/Nufolio/releases/latest"><img src="https://img.shields.io/github/v/release/RustedNewfie/Nufolio?style=flat-square&label=release&color=black" alt="Latest release"></a> <a href="https://github.com/RustedNewfie/Nufolio/releases"><img src="https://img.shields.io/github/downloads/RustedNewfie/Nufolio/total?style=flat-square&label=downloads&color=grey" alt="Downloads"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black?style=flat-square" alt="License: MIT"></a> <img src="https://img.shields.io/badge/Rust-1.92%2B-black?style=flat-square" alt="Rust"> <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-grey?style=flat-square" alt="macOS, Windows, Linux">
+  <a href="https://github.com/RustedNewfie/Nufolio/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/RustedNewfie/Nufolio/ci.yml?style=flat-square&label=CI&color=black" alt="CI"></a> <a href="https://github.com/RustedNewfie/Nufolio/releases/latest"><img src="https://img.shields.io/github/v/release/RustedNewfie/Nufolio?style=flat-square&label=release&color=black" alt="Latest release"></a> <a href="https://github.com/RustedNewfie/Nufolio/releases"><img src="https://img.shields.io/github/downloads/RustedNewfie/Nufolio/total?style=flat-square&label=downloads&color=grey" alt="Downloads"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black?style=flat-square" alt="License: MIT"></a> <img src="https://img.shields.io/badge/Rust-1.96%2B-black?style=flat-square" alt="Rust"> <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-grey?style=flat-square" alt="macOS, Windows, Linux">
 </p>
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button or drag-and-drop), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **maximum DEFLATE level 9 ZIP compression**.
@@ -57,7 +57,7 @@ The editor works directly on the book's OPF package document with Sigil-compatib
 ### macOS
 - **macOS** 11.0+ (Apple Silicon or Intel)
 - **Xcode Command Line Tools:** `xcode-select --install`
-- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.92+, per `rust-version` in `Cargo.toml`; dependencies pinned in the committed `Cargo.lock`)
+- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.96+, per `rust-version` in `Cargo.toml`; dependencies pinned in the committed `Cargo.lock`)
 - **Bundled font & E-Ink icon assets:** `assets/BitterPro-Bold.ttf`, `assets/BitterPro-Regular.ttf`, `assets/DejaVuSans.ttf` (`assets/FONT-LICENSE.txt`), monochrome Lucide PNG icons in `assets/icons/` (`assets/LUCIDE-LICENSE.txt`), `assets/icon.png` (macOS), and `assets/icon.ico` (Windows) are embedded at compile time.
 
 ```sh
@@ -77,7 +77,7 @@ bash scripts/build-universal.sh
 
 ### Windows 11 / 10 (x64)
 - **Windows 11 or 10 (x64)** with **Visual Studio Build Tools** ("Desktop development with C++", provides `rc.exe` for `build.rs`)
-- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.92+, `x86_64-pc-windows-msvc`)
+- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.96+, `x86_64-pc-windows-msvc`)
 - **Inno Setup 6:** `choco install innosetup` (or from [jrsoftware.org](https://jrsoftware.org/isinfo.php))
 
 ```powershell
@@ -89,7 +89,7 @@ This builds the Windows x64 portable archive `dist\Nufolio-0.0.6-windows-x64-por
 ### Linux (`x86_64` & `aarch64` AppImage)
 - **Ubuntu 22.04+ / Debian 12+ / Fedora / Arch / Raspberry Pi OS (64-bit)** with X11 or Wayland + OpenGL/EGL
 - **System development libraries (for building from source):** `libgtk-3-dev`, `libxkbcommon-dev`, `pkg-config`, `desktop-file-utils`, `file` (and `curl` for `appimagetool`)
-- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.92+, `--locked` build against `Cargo.lock`)
+- **Rust toolchain:** [https://rustup.rs](https://rustup.rs) (1.96+, `--locked` build against `Cargo.lock`)
 
 ```sh
 sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxkbcommon-dev pkg-config desktop-file-utils file

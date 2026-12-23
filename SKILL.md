@@ -52,6 +52,7 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 ## Nightly builds, release promotion & repository automation (2026-12-21)
 
 - **macOS runner**: CI, release, and nightly macOS jobs use `macos-15` (since 2026-12-22, replacing `macos-latest`); free macOS arm64 runners can still sit queued ~15 minutes and get cancelled without a runner, which is a capacity issue, not a code failure.
+- **Toolchain & MSRV**: Rust **1.96+** (`rust-version` in `Cargo.toml`; locked `parlance` 0.1.2 requires Rust 1.96 and `eframe`/`egui` 0.38.1 require 1.95, so the previous 1.92 declaration was below the true floor). CI/nightly/release use `toolchain: stable`. `Cargo.lock`/`package-lock.json` are committed; builds use `--locked` / `npm ci`.
 - **Linux runners & baseline**: CI (`rust-linux`) and release (`build-linux`) build AppImages on `ubuntu-22.04` and `ubuntu-22.04-arm` (glibc 2.35 baseline, matching Ubuntu 22.04+ / Debian 12+ compatibility).
 - **Release workflow safeguards** (`.github/workflows/release.yml`): validates pushed tag matches `v<version>` from `Cargo.toml`, wires `workflow_dispatch` `draft`/`prerelease` inputs to `gh release create`, and extracts only the matching `## [<version>]` section from `CHANGELOG.md` as release notes.
 

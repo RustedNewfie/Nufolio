@@ -10,7 +10,7 @@ Open `Nufolio-0.0.6-universal.dmg` (Apple Silicon + Intel), `Nufolio-0.0.6-apple
 The app is ad-hoc signed, so Gatekeeper may block the first launch. On macOS 15+ the old right-click → **Open** shortcut no longer bypasses Gatekeeper; instead open **System Settings → Privacy & Security** and click **Open Anyway** next to the Nufolio message, or run `xattr -dr com.apple.quarantine /Applications/Nufolio.app` in Terminal.
 
 ### macOS — Option B: Building from Source
-Requires Rust **1.92+** ([rustup.rs](https://rustup.rs)) and the Xcode Command Line Tools (`xcode-select --install`):
+Requires Rust **1.96+** ([rustup.rs](https://rustup.rs)) and the Xcode Command Line Tools (`xcode-select --install`):
 
 ```sh
 git clone https://github.com/RustedNewfie/Nufolio.git
@@ -25,7 +25,7 @@ Run `Nufolio-0.0.6-windows-x64-setup.exe` (Inno Setup). The installer is unsigne
 Extract `Nufolio-0.0.6-windows-x64-portable.zip` anywhere and launch the executable; no installation required.
 
 ### Windows 11 / 10 (x64) — Option C: Building from Source
-Requires Rust **1.92+** (`x86_64-pc-windows-msvc`) and Visual Studio Build Tools ("Desktop development with C++"):
+Requires Rust **1.96+** (`x86_64-pc-windows-msvc`) and Visual Studio Build Tools ("Desktop development with C++"):
 
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
@@ -35,7 +35,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 Make `Nufolio-0.0.6-linux-x86_64.AppImage` or `Nufolio-0.0.6-linux-aarch64.AppImage` executable (`chmod +x`) and launch it.
 
 ### Linux (`x86_64` & `aarch64`) — Option B: Building from Source
-Requires Rust **1.92+** and the system development libraries `libgtk-3-dev`, `libxkbcommon-dev`, `pkg-config`, `desktop-file-utils`, and `file`:
+Requires Rust **1.96+** and the system development libraries `libgtk-3-dev`, `libxkbcommon-dev`, `pkg-config`, `desktop-file-utils`, and `file`:
 
 ```sh
 bash scripts/build-appimage.sh

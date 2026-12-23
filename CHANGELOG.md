@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Bumped application, installer, web preview, and documentation version from `0.0.5` to `0.0.6`.
 - Regenerated the DMG installer background for v0.0.6 (660×440).
 - Synced the `package-lock.json` root version to `0.0.6` (was still `0.0.4`).
+- Raised declared `rust-version` from 1.92 to **1.96** to match the locked dependency floor (`parlance` 0.1.2 requires Rust 1.96; `eframe`/`egui` 0.38.1 require 1.95); README/USER_GUIDE toolchain requirements updated to 1.96+.
 
 ## [0.0.5] - 2026-12-22
 
