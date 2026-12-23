@@ -359,10 +359,24 @@ pub fn save_prefs(prefs: &Prefs) -> std::io::Result<()> {
     let Some(path) = prefs_path() else {
         return Ok(());
     };
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, serialize_prefs(prefs))
+    save_prefs_to(&path, prefs)
+}
+
+/// Atomically writes prefs via a sibling temp file + fsync + rename (NO-16),
+/// so an interrupted write never truncates the existing settings file.
+pub fn save_prefs_to(path: &Path, prefs: &Prefs) -> std::io::Result<()> {
+    use std::io::Write;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(serialize_prefs(prefs).as_bytes())?;
+    tmp.as_file_mut().flush()?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
 
 /// Guards against POSIX and Windows backslash/drive-letter ZIP path traversal (carried over from Nuflow).

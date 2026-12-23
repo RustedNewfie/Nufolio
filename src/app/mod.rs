@@ -60,6 +60,7 @@ pub struct App {
     pub prefs: Prefs,
     pub show_about: bool,
     pub show_settings: bool,
+    pub(super) settings_snapshot: Option<(Prefs, i18n::Language)>,
     pub pending_remove_image: Option<String>,
     pending_action: Option<PendingBookAction>,
     pub log: Vec<LogLine>,
@@ -132,6 +133,7 @@ impl App {
             prefs,
             show_about: false,
             show_settings: false,
+            settings_snapshot: None,
             pending_remove_image: None,
             pending_action: None,
             log: Vec::new(),
@@ -299,7 +301,10 @@ impl App {
 
     fn pick_add_image(&mut self) {
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "svg"])
+            .add_filter(
+                "Images",
+                &["png", "jpg", "jpeg", "webp", "gif", "svg", "svgz", "avif"],
+            )
             .pick_file()
         else {
             return;
@@ -600,9 +605,14 @@ impl App {
                             == Some(asset.archive_path.as_str());
                         ui.horizontal(|ui| {
                             let label = format!(
-                                "{}{}",
+                                "{}{}{}",
                                 if asset.is_cover {
                                     tr.label_cover_badge
+                                } else {
+                                    ""
+                                },
+                                if asset.is_orphan {
+                                    tr.label_orphan_badge
                                 } else {
                                     ""
                                 },
@@ -611,10 +621,7 @@ impl App {
                             if ui.selectable_label(selected, label).clicked() {
                                 select_req = Some(asset.archive_path.clone());
                             }
-                            if !asset.is_cover
-                                && !asset.is_orphan
-                                && ui.small_button(tr.btn_set_cover).clicked()
-                            {
+                            if !asset.is_cover && ui.small_button(tr.btn_set_cover).clicked() {
                                 set_cover_req =
                                     Some((asset.id.clone(), asset.archive_path.clone()));
                             }
@@ -622,6 +629,16 @@ impl App {
                                 remove_req = Some(asset.archive_path.clone());
                             }
                         });
+                        let dims = asset
+                            .dimensions
+                            .map(|(w, h)| format!("{w}\u{d7}{h}"))
+                            .unwrap_or_else(|| "-".to_string());
+                        ui.small(format!(
+                            "{} \u{b7} {} \u{b7} {}",
+                            asset.media_type,
+                            dims,
+                            format_bytes(asset.size_bytes as u64)
+                        ));
                     }
                 });
             if let Some(path) = select_req {
@@ -634,7 +651,14 @@ impl App {
 
         if let Some((id, archive_path)) = set_cover_req {
             let write_fb = self.prefs.write_epub2_cover_meta;
-            let result = self.book.as_mut().map(|book| book.set_cover(&id, write_fb));
+            let result = self.book.as_mut().map(|book| {
+                if id == "(orphan)" {
+                    book.promote_orphan_image(&archive_path, true, write_fb)
+                        .map(|_| ())
+                } else {
+                    book.set_cover(&id, write_fb)
+                }
+            });
             match result {
                 Some(Ok(())) => {
                     self.selected_image_path = Some(archive_path.clone());
@@ -795,7 +819,7 @@ impl App {
             .find(|a| a.archive_path == path_to_remove)
             .map(|a| remove_image_warnings(a.is_cover, a.xhtml_refs))
             .unwrap_or_default();
-        let mut removed_result: Option<anyhow::Result<()>> = None;
+        let mut removed_result: Option<anyhow::Result<Vec<String>>> = None;
         egui::Window::new(tr.remove_image_title)
             .collapsible(false)
             .resizable(false)
@@ -830,7 +854,7 @@ impl App {
                             .book
                             .as_mut()
                             .map(|book| book.remove_image(&path_to_remove));
-                        if matches!(removed_result, Some(Ok(())))
+                        if matches!(removed_result, Some(Ok(_)))
                             && self.selected_image_path.as_deref() == Some(path_to_remove.as_str())
                         {
                             self.selected_image_path = None;
@@ -846,7 +870,10 @@ impl App {
             });
 
         match removed_result {
-            Some(Ok(())) => {
+            Some(Ok(dangling)) => {
+                for warning in dangling {
+                    self.push_log(LogKind::Warning, warning);
+                }
                 self.refresh_image_cache();
                 self.push_log(
                     LogKind::Warning,

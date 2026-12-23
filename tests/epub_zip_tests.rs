@@ -6,6 +6,12 @@ use std::{collections::BTreeMap, fs::File, io::Read};
 use tempfile::tempdir;
 use zip::{CompressionMethod, ZipArchive};
 
+const MIN_PNG: &[u8] = &[
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0,
+    0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 8, 215, 99, 248, 255, 255, 63, 0, 5, 254,
+    2, 254, 167, 53, 129, 132, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
 fn build_fixture_entries() -> BTreeMap<String, Vec<u8>> {
     let mut entries = BTreeMap::new();
     entries.insert(
@@ -74,13 +80,7 @@ fn save_in_place_and_add_remove_image_roundtrip() {
 
     let mut book = EpubBook::open(&epub_path).unwrap();
     let img_id = book
-        .add_image_bytes(
-            "poster.png",
-            "image/png",
-            vec![137, 80, 78, 71, 13, 10, 26, 10],
-            true,
-            true,
-        )
+        .add_image_bytes("poster.png", "image/png", MIN_PNG.to_vec(), true, true)
         .unwrap();
     assert_eq!(book.opf.active_cover_id().as_deref(), Some(img_id.as_str()));
 
@@ -336,10 +336,7 @@ fn handles_percent_encoded_opf_and_manifest_paths_and_rejects_encoded_traversal(
 </package>"#
             .to_vec(),
     );
-    entries.insert(
-        "OEBPS/images/my cover.png".into(),
-        vec![137, 80, 78, 71, 13, 10, 26, 10],
-    );
+    entries.insert("OEBPS/images/my cover.png".into(), MIN_PNG.to_vec());
     entries.insert("OEBPS/text/ch1.xhtml".into(), b"<html/>".to_vec());
     write_max_compressed_epub(File::create(&encoded_epub).unwrap(), &entries).unwrap();
 
@@ -390,14 +387,8 @@ fn rejects_case_colliding_writes_and_avoids_collision_when_adding_images() {
     write_max_compressed_epub(File::create(&epub_path).unwrap(), &entries).unwrap();
 
     let mut book = EpubBook::open(&epub_path).unwrap();
-    book.add_image_bytes(
-        "cover.png",
-        "image/png",
-        vec![137, 80, 78, 71, 13, 10, 26, 10],
-        true,
-        true,
-    )
-    .unwrap();
+    book.add_image_bytes("cover.png", "image/png", MIN_PNG.to_vec(), true, true)
+        .unwrap();
     book.save_in_place(&Prefs::default()).unwrap();
 
     let reopened = EpubBook::open(&epub_path).unwrap();

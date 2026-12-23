@@ -1,5 +1,8 @@
 use crate::{
-    cover::{build_image_inventory, next_unique_image_location, next_unique_manifest_id},
+    cover::{
+        build_image_inventory, next_unique_image_location, next_unique_manifest_id,
+        validate_imported_image,
+    },
     metadata::{parse_opf_document, serialize_opf_document, OpfDocument},
     types::{
         checked_resolve_opf_href, is_safe_zip_path, mime_for_image_path, percent_decode_path,
@@ -171,7 +174,19 @@ impl EpubBook {
         let media_type = mime_for_image_path(image_path).ok_or_else(|| {
             anyhow::anyhow!("Unsupported image extension: {}", image_path.display())
         })?;
-        let bytes = fs::read(image_path)
+        let meta = fs::metadata(image_path)
+            .with_context(|| format!("Unable to read image: {}", image_path.display()))?;
+        if meta.len() > MAX_ENTRY_UNCOMPRESSED_BYTES {
+            bail!(
+                "Image exceeds maximum allowed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes): {}",
+                image_path.display()
+            );
+        }
+        let mut bytes = Vec::new();
+        File::open(image_path)
+            .with_context(|| format!("Unable to read image: {}", image_path.display()))?
+            .take(MAX_ENTRY_UNCOMPRESSED_BYTES + 1)
+            .read_to_end(&mut bytes)
             .with_context(|| format!("Unable to read image: {}", image_path.display()))?;
         let file_name = image_path
             .file_name()
@@ -198,6 +213,29 @@ impl EpubBook {
         if bytes.is_empty() {
             bail!("Cannot add an empty image file: {file_name}");
         }
+        if bytes.len() as u64 > MAX_ENTRY_UNCOMPRESSED_BYTES {
+            bail!(
+                "Image '{file_name}' exceeds maximum allowed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
+            );
+        }
+        if self.entries.len() >= MAX_ARCHIVE_ENTRIES {
+            bail!("EPUB already contains the maximum of {MAX_ARCHIVE_ENTRIES} entries");
+        }
+        let current_total: u64 = self.entries.values().map(|v| v.len() as u64).sum();
+        if current_total.saturating_add(bytes.len() as u64) > MAX_TOTAL_UNCOMPRESSED_BYTES {
+            bail!(
+                "Adding '{file_name}' would exceed the maximum total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
+            );
+        }
+        if let Some(expected) = mime_for_image_path(Path::new(file_name)) {
+            if expected != media_type {
+                bail!(
+                    "Image '{file_name}' extension implies {expected}, not declared {media_type}"
+                );
+            }
+        }
+        validate_imported_image(media_type, &bytes)
+            .with_context(|| format!("Rejected imported image '{file_name}'"))?;
         let (href, archive_path) =
             next_unique_image_location(&self.opf_path, &self.opf, &self.entries, file_name);
         let id = next_unique_manifest_id(&self.opf, file_name);
@@ -217,25 +255,131 @@ impl EpubBook {
         Ok(id)
     }
 
-    /// Removes any image file (manifest-tracked or orphan) from the EPUB and cleans cover references.
-    pub fn remove_image(&mut self, archive_path: &str) -> Result<()> {
-        let removed_id = self
+    /// Promotes an orphan image file into the OPF manifest (NO-07),
+    /// optionally making it the active cover. Returns the manifest ID.
+    pub fn promote_orphan_image(
+        &mut self,
+        archive_path: &str,
+        make_cover: bool,
+        write_epub2_fallback: bool,
+    ) -> Result<String> {
+        if let Some(item) = self
             .opf
             .manifest
             .iter()
             .find(|item| resolve_opf_href(&self.opf_path, &item.href) == archive_path)
-            .map(|item| item.id.clone());
-
-        let removed_entry = self.entries.remove(archive_path).is_some();
-        if !removed_entry && removed_id.is_none() {
-            bail!("Image '{archive_path}' not found in EPUB archive");
+        {
+            let id = item.id.clone();
+            if make_cover {
+                self.set_cover(&id, write_epub2_fallback)?;
+            }
+            return Ok(id);
         }
-        if let Some(id) = removed_id {
-            self.opf.manifest.retain(|item| item.id != id);
-            self.opf.clear_cover_if_matches(&id);
+        let bytes = self
+            .entries
+            .get(archive_path)
+            .ok_or_else(|| anyhow::anyhow!("Image '{archive_path}' not found in EPUB archive"))?;
+        let media_type = mime_for_image_path(Path::new(archive_path))
+            .ok_or_else(|| anyhow::anyhow!("Unsupported image extension: {archive_path}"))?;
+        validate_imported_image(media_type, bytes)
+            .with_context(|| format!("Rejected orphan image '{archive_path}'"))?;
+        let file_name = archive_path.rsplit('/').next().unwrap_or(archive_path);
+        let id = next_unique_manifest_id(&self.opf, file_name);
+        let href = relative_href(&self.opf_path, archive_path);
+        self.opf.manifest.push(ManifestItem {
+            id: id.clone(),
+            href,
+            media_type: media_type.to_string(),
+            properties: None,
+        });
+        if make_cover {
+            self.opf.set_cover_id(&id, write_epub2_fallback);
         }
         self.dirty = true;
-        Ok(())
+        Ok(id)
+    }
+
+    /// Removes any image file (manifest-tracked or orphan) from the EPUB,
+    /// removing *all* manifest items for the path, purging their preserved
+    /// extra attributes, cleaning cover references, and returning warnings
+    /// for guide/XHTML/CSS/NCX references that would dangle (NO-06).
+    pub fn remove_image(&mut self, archive_path: &str) -> Result<Vec<String>> {
+        let removed_ids: Vec<String> = self
+            .opf
+            .manifest
+            .iter()
+            .filter(|item| resolve_opf_href(&self.opf_path, &item.href) == archive_path)
+            .map(|item| item.id.clone())
+            .collect();
+
+        if !self.entries.contains_key(archive_path) && removed_ids.is_empty() {
+            bail!("Image '{archive_path}' not found in EPUB archive");
+        }
+
+        let warnings = self.dangling_reference_warnings(archive_path, &removed_ids);
+
+        self.entries.remove(archive_path);
+        if !removed_ids.is_empty() {
+            self.opf
+                .manifest
+                .retain(|item| !removed_ids.contains(&item.id));
+            for id in &removed_ids {
+                self.opf.clear_cover_if_matches(id);
+            }
+            self.opf.purge_manifest_extra_attrs(&removed_ids);
+        }
+        self.dirty = true;
+        Ok(warnings)
+    }
+
+    fn dangling_reference_warnings(
+        &self,
+        archive_path: &str,
+        removed_ids: &[String],
+    ) -> Vec<String> {
+        let file_name = archive_path.rsplit('/').next().unwrap_or(archive_path);
+        let hrefs: Vec<String> = self
+            .opf
+            .manifest
+            .iter()
+            .filter(|item| removed_ids.contains(&item.id))
+            .map(|item| item.href.clone())
+            .collect();
+        let mut warnings = Vec::new();
+        if let Some(guide) = &self.opf.guide_raw {
+            if guide.contains(archive_path)
+                || hrefs.iter().any(|h| guide.contains(h.as_str()))
+                || guide.contains(file_name)
+            {
+                warnings.push(format!(
+                    "OPF guide still references removed image '{archive_path}'"
+                ));
+            }
+        }
+        for (path, data) in &self.entries {
+            if path == archive_path || path == &self.opf_path {
+                continue;
+            }
+            let lower = path.to_ascii_lowercase();
+            if !(lower.ends_with(".xhtml")
+                || lower.ends_with(".html")
+                || lower.ends_with(".htm")
+                || lower.ends_with(".css")
+                || lower.ends_with(".ncx"))
+            {
+                continue;
+            }
+            let text = String::from_utf8_lossy(data);
+            if text.contains(archive_path)
+                || hrefs.iter().any(|h| text.contains(h.as_str()))
+                || text.contains(file_name)
+            {
+                warnings.push(format!(
+                    "'{path}' still references removed image '{archive_path}'"
+                ));
+            }
+        }
+        warnings
     }
 
     /// Refreshes the serialized OPF bytes preview without mutating disk.
@@ -372,6 +516,22 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
 
     zip.finish()?;
     Ok(count)
+}
+
+/// Computes an href for `archive_path` relative to the OPF directory.
+fn relative_href(opf_path: &str, archive_path: &str) -> String {
+    let opf_dir: Vec<&str> = match opf_path.rsplit_once('/') {
+        Some((dir, _)) => dir.split('/').filter(|s| !s.is_empty()).collect(),
+        None => Vec::new(),
+    };
+    let target: Vec<&str> = archive_path.split('/').filter(|s| !s.is_empty()).collect();
+    let mut common = 0;
+    while common < opf_dir.len() && common < target.len() && opf_dir[common] == target[common] {
+        common += 1;
+    }
+    let mut parts: Vec<&str> = vec![".."; opf_dir.len() - common];
+    parts.extend_from_slice(&target[common..]);
+    parts.join("/")
 }
 
 pub fn parse_container_rootfile(xml_bytes: &[u8]) -> Result<String> {

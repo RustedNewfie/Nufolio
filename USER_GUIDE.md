@@ -56,7 +56,7 @@ If you have unsaved edits in the currently open book, Nufolio warns before repla
 The left panel displays the **Cover Preview** alongside every image inside the EPUB (both manifest-listed images and orphan image files):
 
 - **Preview any image**: Click an image row in the list to inspect its preview, pixel dimensions, archive path, and file size.
-- **Set as Cover**: Click **Set Cover** on any manifest image to designate it as the book cover:
+- **Set as Cover**: Click **Set Cover** on any image (manifest or orphan; orphans are promoted into the manifest first) to designate it as the book cover. Each row shows the media type, dimensions, and file size, and orphan files carry an orphan badge:
   - In **EPUB 3**, Nufolio updates `properties="cover-image"` on the manifest item (removing it from the previous cover).
   - In **EPUB 2** (or in EPUB 3 when **Write EPUB 2 `<meta name="cover">` fallback** is enabled in Settings), Nufolio also writes `<meta name="cover" content="..."/>`.
 - **Add Image**: Click **Add Image** to import a PNG, JPEG, WebP, GIF, or SVG file into the archive with a unique manifest ID and path.
