@@ -11,6 +11,7 @@ pub use theme::{eink_visuals, load_app_icon_data, DEFAULT_APP_ICON_BYTES};
 use crate::menu;
 use crate::{
     epub::EpubBook,
+    error::Result as EpubResult,
     i18n,
     types::{format_bytes, load_saved_prefs, ImageAsset, MetaEntry, MetaKind, Prefs, APP_NAME},
 };
@@ -37,33 +38,60 @@ enum PendingBookAction {
     CloseWindow,
 }
 
-/// Returns human-readable safety warnings shown before deleting an image from an EPUB.
-pub fn remove_image_warnings(is_cover: bool, xhtml_refs: usize) -> Vec<String> {
+/// Returns localized safety warnings shown before deleting an image (NO-08).
+pub fn remove_image_warnings(
+    tr: &i18n::Translations,
+    is_cover: bool,
+    xhtml_refs: usize,
+) -> Vec<String> {
     let mut warnings = Vec::new();
     if is_cover {
-        warnings
-            .push("This is the active cover image. Cover pointers will be cleared cleanly.".into());
+        warnings.push(tr.warn_cover_remove.to_string());
     }
     if xhtml_refs > 0 {
-        warnings.push(format!(
-            "Warning: {xhtml_refs} XHTML file(s) currently reference this image."
+        warnings.push(i18n::fill(
+            tr.warn_xhtml_refs,
+            &[("count", &xhtml_refs.to_string())],
         ));
     }
     warnings
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ShortcutAction {
+    Open,
+    Save,
+    SaveAs,
+    Undo,
+}
+
+/// Maps a key chord to an action (NO-09): Cmd/Ctrl+O open, Cmd/Ctrl+S save,
+/// Cmd/Ctrl+Shift+S save-as, Cmd/Ctrl+Z undo.
+pub fn shortcut_action(command: bool, shift: bool, key: egui::Key) -> Option<ShortcutAction> {
+    if !command {
+        return None;
+    }
+    match (key, shift) {
+        (egui::Key::O, false) => Some(ShortcutAction::Open),
+        (egui::Key::S, false) => Some(ShortcutAction::Save),
+        (egui::Key::S, true) => Some(ShortcutAction::SaveAs),
+        (egui::Key::Z, false) => Some(ShortcutAction::Undo),
+        _ => None,
+    }
+}
+
 pub struct App {
-    pub book: Option<EpubBook>,
-    pub selected_image_path: Option<String>,
-    pub active_tab: EditorTab,
-    pub lang: i18n::Language,
-    pub prefs: Prefs,
-    pub show_about: bool,
-    pub show_settings: bool,
+    pub(crate) book: Option<EpubBook>,
+    pub(crate) selected_image_path: Option<String>,
+    pub(crate) active_tab: EditorTab,
+    pub(crate) lang: i18n::Language,
+    pub(crate) prefs: Prefs,
+    pub(crate) show_about: bool,
+    pub(crate) show_settings: bool,
     pub(super) settings_snapshot: Option<(Prefs, i18n::Language)>,
-    pub pending_remove_image: Option<String>,
+    pub(crate) pending_remove_image: Option<String>,
     pending_action: Option<PendingBookAction>,
-    pub log: Vec<LogLine>,
+    pub(crate) log: Vec<LogLine>,
     icons: Option<AppIcons>,
     app_icon_texture: Option<egui::TextureHandle>,
     cover_texture: Option<(String, egui::TextureHandle)>,
@@ -72,6 +100,9 @@ pub struct App {
     allow_close: bool,
     #[cfg(target_os = "macos")]
     native_menu: Option<menu::NativeMenu>,
+    pub(crate) log_expanded: bool,
+    pub(crate) pending_validation_save: Option<bool>,
+    text_edit_snapshot_taken: bool,
 }
 
 impl App {
@@ -143,6 +174,9 @@ impl App {
             failed_preview_path: None,
             cached_images: Vec::new(),
             allow_close: false,
+            log_expanded: false,
+            pending_validation_save: None,
+            text_edit_snapshot_taken: false,
             #[cfg(target_os = "macos")]
             native_menu,
         }
@@ -195,7 +229,7 @@ impl App {
                                 .and_then(|n| n.to_str())
                                 .unwrap_or("book.epub"),
                         ),
-                        ("version", book.opf.version.label()),
+                        ("version", book.opf().version.label()),
                         ("count", &images.len().to_string()),
                     ],
                 );
@@ -206,14 +240,17 @@ impl App {
             Err(err) => {
                 self.push_log(
                     LogKind::Error,
-                    i18n::fill(self.lang.tr().log_open_failed, &[("err", &err.to_string())]),
+                    i18n::fill(
+                        self.lang.tr().log_open_failed,
+                        &[("err", &err.localize(self.lang.tr()))],
+                    ),
                 );
             }
         }
     }
 
     fn request_action(&mut self, action: PendingBookAction, ctx: &egui::Context) {
-        if self.book.as_ref().is_some_and(|b| b.dirty) {
+        if self.book.as_ref().is_some_and(|b| b.is_dirty()) {
             self.pending_action = Some(action);
         } else {
             self.execute_book_action(action, ctx);
@@ -249,6 +286,18 @@ impl App {
     }
 
     fn save_current(&mut self, save_as: bool) {
+        // NO-05 pre-save gate: validation problems require explicit
+        // confirmation (Save anyway) instead of silently writing.
+        if let Some(book) = &self.book {
+            if !book.validate().is_empty() {
+                self.pending_validation_save = Some(save_as);
+                return;
+            }
+        }
+        self.save_current_forced(save_as);
+    }
+
+    fn save_current_forced(&mut self, save_as: bool) {
         let Some(mut book) = self.book.take() else {
             return;
         };
@@ -256,14 +305,14 @@ impl App {
             rfd::FileDialog::new()
                 .add_filter("EPUB eBook", &["epub"])
                 .set_file_name(
-                    book.source_path
+                    book.source_path()
                         .file_name()
                         .and_then(|n| n.to_str())
                         .unwrap_or("book.epub"),
                 )
                 .save_file()
         } else {
-            Some(book.source_path.clone())
+            Some(book.source_path().to_path_buf())
         };
 
         if let Some(path) = target {
@@ -291,7 +340,10 @@ impl App {
                 Err(err) => {
                     self.push_log(
                         LogKind::Error,
-                        i18n::fill(self.lang.tr().log_save_failed, &[("err", &err.to_string())]),
+                        i18n::fill(
+                            self.lang.tr().log_save_failed,
+                            &[("err", &err.localize(self.lang.tr()))],
+                        ),
                     );
                 }
             }
@@ -315,9 +367,9 @@ impl App {
             match book.add_image_from_path(&path, false, write_fb) {
                 Ok(id) => {
                     let msg = i18n::fill(self.lang.tr().log_image_added, &[("id", &id)]);
-                    if let Some(item) = book.opf.manifest.iter().find(|i| i.id == id) {
+                    if let Some(item) = book.opf().manifest.iter().find(|i| i.id == id) {
                         self.selected_image_path =
-                            Some(crate::types::resolve_opf_href(&book.opf_path, &item.href));
+                            Some(crate::types::resolve_opf_href(book.opf_path(), &item.href));
                         self.cover_texture = None;
                         self.failed_preview_path = None;
                     }
@@ -329,7 +381,7 @@ impl App {
                         LogKind::Error,
                         i18n::fill(
                             self.lang.tr().log_image_add_failed,
-                            &[("err", &err.to_string())],
+                            &[("err", &err.localize(self.lang.tr()))],
                         ),
                     );
                 }
@@ -355,7 +407,7 @@ impl App {
             return;
         }
         let decode_result = {
-            let Some(bytes) = self.book.as_ref().and_then(|b| b.entries.get(&path)) else {
+            let Some(bytes) = self.book.as_ref().and_then(|b| b.entries().get(&path)) else {
                 self.cover_texture = None;
                 self.failed_preview_path = None;
                 return;
@@ -394,7 +446,10 @@ impl App {
                 self.failed_preview_path = Some(path.clone());
                 self.push_log(
                     LogKind::Warning,
-                    format!("Could not decode image preview '{path}': {err}"),
+                    i18n::fill(
+                        self.lang.tr().err_image_rejected,
+                        &[("detail", &format!("{path}: {err}"))],
+                    ),
                 );
             }
         }
@@ -430,7 +485,7 @@ impl App {
             if let Some(book) = &self.book {
                 ui.separator();
                 let name = book
-                    .source_path
+                    .source_path()
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("book.epub");
@@ -439,8 +494,8 @@ impl App {
                 // underneath them.
                 let suffix = format!(
                     " · {}{}",
-                    book.opf.version.label(),
-                    if book.dirty {
+                    book.opf().version.label(),
+                    if book.is_dirty() {
                         format!(" · {}", tr.label_unsaved)
                     } else {
                         String::new()
@@ -481,6 +536,21 @@ impl App {
                     self.show_settings = true;
                 }
                 let has_book = self.book.is_some();
+                let can_undo = self.book.as_ref().is_some_and(|b| b.can_undo());
+                if ui
+                    .add_enabled(
+                        can_undo,
+                        secondary_icon_button(None, tr.btn_undo, ui, can_undo),
+                    )
+                    .on_hover_text("Ctrl/Cmd+Z")
+                    .clicked()
+                {
+                    if let Some(book) = self.book.as_mut() {
+                        book.undo();
+                    }
+                    self.text_edit_snapshot_taken = false;
+                    self.refresh_image_cache();
+                }
                 if ui
                     .add_enabled(
                         has_book,
@@ -588,7 +658,8 @@ impl App {
                     ui.add(
                         egui::Image::from_texture(sized)
                             .max_size(egui::vec2(300.0, cover_max_h))
-                            .maintain_aspect_ratio(true),
+                            .maintain_aspect_ratio(true)
+                            .alt_text(tr.label_cover_preview),
                     );
                 });
             } else {
@@ -673,7 +744,7 @@ impl App {
                         LogKind::Error,
                         i18n::fill(
                             self.lang.tr().log_cover_set_failed,
-                            &[("err", &err.to_string())],
+                            &[("err", &err.localize(self.lang.tr()))],
                         ),
                     );
                 }
@@ -698,96 +769,247 @@ impl App {
             });
             ui.separator();
 
+            // NO-05 validation panel: always visible above the editor.
+            if let Some(book) = &self.book {
+                let issues = book.validate();
+                let flatten = book.opf().nested_flatten_warnings();
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(tr.heading_validation);
+                    if issues.is_empty() && flatten.is_empty() {
+                        ui.label(tr.validation_ok);
+                    }
+                });
+                for issue in &issues {
+                    ui.colored_label(
+                        log_line_color(LogKind::Error, self.prefs.theme.is_dark()),
+                        issue.localize(tr),
+                    );
+                }
+                for name in &flatten {
+                    ui.colored_label(
+                        log_line_color(LogKind::Warning, self.prefs.theme.is_dark()),
+                        i18n::fill(tr.warn_nested_flatten, &[("name", name)]),
+                    );
+                }
+                ui.separator();
+            }
+
             match self.active_tab {
                 EditorTab::Metadata => {
-                    if let Some(book) = self.book.as_mut() {
+                    // NO-05 repeatable fields: every value of title/creator/
+                    // subject/language/... is editable, addable, removable.
+                    let mut text_change: Option<(usize, String)> = None;
+                    let mut remove_idx: Option<usize> = None;
+                    let mut add_tag: Option<&'static str> = None;
+                    let mut lost_focus = false;
+                    if let Some(book) = self.book.as_ref() {
+                        let fields: [(&str, &'static str); 9] = [
+                            (tr.field_title, "dc:title"),
+                            (tr.field_author, "dc:creator"),
+                            (tr.field_language, "dc:language"),
+                            (tr.field_identifier, "dc:identifier"),
+                            (tr.field_publisher, "dc:publisher"),
+                            (tr.field_date, "dc:date"),
+                            (tr.field_rights, "dc:rights"),
+                            (tr.field_description, "dc:description"),
+                            (tr.btn_add_dc_entry, "dc:subject"),
+                        ];
                         egui::ScrollArea::vertical().show(ui, |ui| {
-                            for (label, tag) in [
-                                (tr.field_title, "dc:title"),
-                                (tr.field_author, "dc:creator"),
-                                (tr.field_language, "dc:language"),
-                                (tr.field_identifier, "dc:identifier"),
-                                (tr.field_publisher, "dc:publisher"),
-                                (tr.field_date, "dc:date"),
-                                (tr.field_rights, "dc:rights"),
-                                (tr.field_description, "dc:description"),
-                            ] {
-                                let mut val = book.opf.first_dc(tag).unwrap_or("").to_string();
-                                ui.label(label);
-                                let changed = if tag == "dc:description" {
-                                    ui.text_edit_multiline(&mut val).changed()
-                                } else {
-                                    ui.text_edit_singleline(&mut val).changed()
-                                };
-                                if changed {
-                                    book.opf.set_first_dc(tag, &val);
-                                    book.dirty = true;
+                            for (label, tag) in fields {
+                                let label_resp = ui.label(label);
+                                let indices: Vec<usize> = book
+                                    .opf()
+                                    .metadata
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(_, e)| {
+                                        e.kind == MetaKind::DublinCore && e.name == tag
+                                    })
+                                    .map(|(i, _)| i)
+                                    .collect();
+                                if indices.is_empty() {
+                                    let mut val = String::new();
+                                    let resp = ui
+                                        .text_edit_singleline(&mut val)
+                                        .labelled_by(label_resp.id);
+                                    if resp.changed() {
+                                        add_tag = Some(tag);
+                                        text_change = Some((usize::MAX, val));
+                                    }
+                                    lost_focus |= resp.lost_focus();
+                                }
+                                for idx in indices {
+                                    let mut val = book.opf().metadata[idx].value.clone();
+                                    ui.horizontal(|ui| {
+                                        let edit_w = (ui.available_width() - 40.0).max(120.0);
+                                        let resp = if tag == "dc:description" {
+                                            ui.add_sized(
+                                                [edit_w, 60.0],
+                                                egui::TextEdit::multiline(&mut val),
+                                            )
+                                        } else {
+                                            ui.add_sized(
+                                                [edit_w, 20.0],
+                                                egui::TextEdit::singleline(&mut val),
+                                            )
+                                        }
+                                        .labelled_by(label_resp.id);
+                                        if resp.changed() {
+                                            text_change = Some((idx, val.clone()));
+                                        }
+                                        lost_focus |= resp.lost_focus();
+                                        let remove_resp = ui.small_button("×");
+                                        remove_resp.widget_info(|| {
+                                            egui::WidgetInfo::labeled(
+                                                egui::accesskit::Role::Button,
+                                                true,
+                                                tr.btn_remove_entry,
+                                            )
+                                        });
+                                        if remove_resp.on_hover_text(tr.btn_remove_entry).clicked()
+                                        {
+                                            remove_idx = Some(idx);
+                                        }
+                                    });
+                                }
+                                if ui.small_button(tr.btn_add_value).clicked() {
+                                    add_tag = Some(tag);
                                 }
                                 ui.add_space(4.0);
                             }
                         });
                     }
+                    if lost_focus {
+                        self.text_edit_snapshot_taken = false;
+                    }
+                    if let Some(book) = self.book.as_mut() {
+                        if let Some((idx, val)) = text_change {
+                            if !self.text_edit_snapshot_taken {
+                                book.push_undo_snapshot();
+                                self.text_edit_snapshot_taken = true;
+                            }
+                            if idx == usize::MAX {
+                                if let Some(tag) = add_tag.take() {
+                                    let uid = book.opf_mut().alloc_uid();
+                                    book.opf_mut()
+                                        .metadata
+                                        .push(MetaEntry::new_dc(uid, tag, &val));
+                                }
+                            } else if let Some(entry) = book.opf_mut().metadata.get_mut(idx) {
+                                entry.value = val;
+                            }
+                        }
+                        if let Some(tag) = add_tag {
+                            book.edit_opf(|opf| {
+                                let uid = opf.alloc_uid();
+                                opf.metadata.push(MetaEntry::new_dc(uid, tag, ""));
+                            });
+                        }
+                        if let Some(idx) = remove_idx {
+                            book.edit_opf(|opf| {
+                                if idx < opf.metadata.len() {
+                                    opf.metadata.remove(idx);
+                                }
+                            });
+                        }
+                    }
                 }
                 EditorTab::AllTags => {
-                    if let Some(book) = self.book.as_mut() {
-                        if ui.small_button(tr.btn_add_dc_entry).clicked() {
-                            let uid = book.opf.alloc_uid();
-                            book.add_meta_entry(MetaEntry::new_dc(uid, "dc:subject", ""));
-                        }
-                        let mut remove_idx: Option<usize> = None;
+                    let mut remove_idx: Option<usize> = None;
+                    let mut add_entry = false;
+                    let mut text_change: Option<(usize, String, bool)> = None;
+                    let mut lost_focus = false;
+                    if ui.small_button(tr.btn_add_dc_entry).clicked() {
+                        add_entry = true;
+                    }
+                    if let Some(book) = self.book.as_ref() {
+                        let rows: Vec<(String, String, bool)> = book
+                            .opf()
+                            .metadata
+                            .iter()
+                            .map(|entry| {
+                                let label = match entry
+                                    .attrs
+                                    .get("name")
+                                    .or_else(|| entry.attrs.get("property"))
+                                {
+                                    Some(attr) => format!("{}[{attr}]", entry.name),
+                                    None => entry.name.clone(),
+                                };
+                                let is_content = entry.kind == MetaKind::Meta
+                                    && entry.attrs.contains_key("content");
+                                let value = if is_content {
+                                    entry.attrs.get("content").cloned().unwrap_or_default()
+                                } else {
+                                    entry.value.clone()
+                                };
+                                (label, value, is_content)
+                            })
+                            .collect();
                         egui::ScrollArea::vertical().show(ui, |ui| {
-                            for (idx, entry) in book.opf.metadata.iter_mut().enumerate() {
+                            for (idx, (label, value, is_content)) in rows.iter().enumerate() {
                                 ui.horizontal(|ui| {
-                                    // Show which meta this is (name/property
-                                    // attribute), not just the bare tag.
-                                    let label = match entry
-                                        .attrs
-                                        .get("name")
-                                        .or_else(|| entry.attrs.get("property"))
-                                    {
-                                        Some(attr) => format!("{}[{attr}]", entry.name),
-                                        None => entry.name.clone(),
-                                    };
-                                    ui.add_sized(
+                                    let label_resp = ui.add_sized(
                                         [170.0, 20.0],
-                                        egui::Label::new(egui::RichText::new(label).monospace())
-                                            .truncate(),
+                                        egui::Label::new(
+                                            egui::RichText::new(label.clone()).monospace(),
+                                        )
+                                        .truncate(),
                                     );
                                     let edit_w = (ui.available_width() - 40.0).max(120.0);
-                                    let changed = if entry.kind == MetaKind::Meta
-                                        && entry.attrs.contains_key("content")
-                                    {
-                                        let mut c =
-                                            entry.attrs.get("content").cloned().unwrap_or_default();
-                                        let res = ui
-                                            .add_sized(
-                                                [edit_w, 20.0],
-                                                egui::TextEdit::singleline(&mut c),
-                                            )
-                                            .changed();
-                                        if res {
-                                            entry.attrs.insert("content".into(), c);
-                                        }
-                                        res
-                                    } else {
-                                        ui.add_sized(
+                                    let mut val = value.clone();
+                                    let resp = ui
+                                        .add_sized(
                                             [edit_w, 20.0],
-                                            egui::TextEdit::singleline(&mut entry.value),
+                                            egui::TextEdit::singleline(&mut val),
                                         )
-                                        .changed()
-                                    };
-                                    if changed {
-                                        book.dirty = true;
+                                        .labelled_by(label_resp.id);
+                                    if resp.changed() {
+                                        text_change = Some((idx, val, *is_content));
                                     }
-                                    if ui.small_button("×").clicked() {
+                                    lost_focus |= resp.lost_focus();
+                                    let remove_resp = ui.small_button("×");
+                                    remove_resp.widget_info(|| {
+                                        egui::WidgetInfo::labeled(
+                                            egui::accesskit::Role::Button,
+                                            true,
+                                            tr.btn_remove_entry,
+                                        )
+                                    });
+                                    if remove_resp.on_hover_text(tr.btn_remove_entry).clicked() {
                                         remove_idx = Some(idx);
                                     }
                                 });
                             }
                         });
+                    }
+                    if lost_focus {
+                        self.text_edit_snapshot_taken = false;
+                    }
+                    if let Some(book) = self.book.as_mut() {
+                        if let Some((idx, val, is_content)) = text_change {
+                            if !self.text_edit_snapshot_taken {
+                                book.push_undo_snapshot();
+                                self.text_edit_snapshot_taken = true;
+                            }
+                            if let Some(entry) = book.opf_mut().metadata.get_mut(idx) {
+                                if is_content {
+                                    entry.attrs.insert("content".into(), val);
+                                } else {
+                                    entry.value = val;
+                                }
+                            }
+                        }
+                        if add_entry {
+                            let uid = book.opf_mut().alloc_uid();
+                            book.add_meta_entry(MetaEntry::new_dc(uid, "dc:subject", ""));
+                        }
                         if let Some(idx) = remove_idx {
-                            book.opf.metadata.remove(idx);
-                            book.dirty = true;
+                            book.edit_opf(|opf| {
+                                if idx < opf.metadata.len() {
+                                    opf.metadata.remove(idx);
+                                }
+                            });
                         }
                     }
                 }
@@ -817,9 +1039,9 @@ impl App {
             .cached_images
             .iter()
             .find(|a| a.archive_path == path_to_remove)
-            .map(|a| remove_image_warnings(a.is_cover, a.xhtml_refs))
+            .map(|a| remove_image_warnings(tr, a.is_cover, a.xhtml_refs))
             .unwrap_or_default();
-        let mut removed_result: Option<anyhow::Result<Vec<String>>> = None;
+        let mut removed_result: Option<EpubResult<Vec<crate::epub::BookWarning>>> = None;
         egui::Window::new(tr.remove_image_title)
             .collapsible(false)
             .resizable(false)
@@ -832,7 +1054,20 @@ impl App {
                 ));
                 for warning in &warnings {
                     ui.add_space(4.0);
-                    let color = if warning.starts_with("Warning:") {
+                    let color = if warning
+                        == &i18n::fill(
+                            tr.warn_xhtml_refs,
+                            &[(
+                                "count",
+                                &self
+                                    .cached_images
+                                    .iter()
+                                    .find(|a| a.archive_path == path_to_remove)
+                                    .map(|a| a.xhtml_refs)
+                                    .unwrap_or(0)
+                                    .to_string(),
+                            )],
+                        ) {
                         log_line_color(LogKind::Error, is_dark)
                     } else {
                         log_line_color(LogKind::Warning, is_dark)
@@ -872,7 +1107,8 @@ impl App {
         match removed_result {
             Some(Ok(dangling)) => {
                 for warning in dangling {
-                    self.push_log(LogKind::Warning, warning);
+                    let msg = warning.localize(self.lang.tr());
+                    self.push_log(LogKind::Warning, msg);
                 }
                 self.refresh_image_cache();
                 self.push_log(
@@ -888,11 +1124,54 @@ impl App {
                     LogKind::Error,
                     i18n::fill(
                         self.lang.tr().log_image_remove_failed,
-                        &[("err", &err.to_string())],
+                        &[("err", &err.localize(self.lang.tr()))],
                     ),
                 );
             }
             None => {}
+        }
+    }
+
+    fn render_validation_dialog(&mut self, ctx: &egui::Context) {
+        let Some(save_as) = self.pending_validation_save else {
+            return;
+        };
+        let tr = self.lang.tr();
+        let issues: Vec<String> = self
+            .book
+            .as_ref()
+            .map(|b| b.validate().iter().map(|i| i.localize(tr)).collect())
+            .unwrap_or_default();
+        let mut save_anyway = false;
+        let mut cancel = false;
+        egui::Window::new(tr.heading_validation)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(420.0);
+                ui.label(tr.validation_save_anyway);
+                for issue in &issues {
+                    ui.colored_label(
+                        log_line_color(LogKind::Error, self.prefs.theme.is_dark()),
+                        issue,
+                    );
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(tr.btn_save_anyway).clicked() {
+                        save_anyway = true;
+                    }
+                    if ui.button(tr.btn_cancel).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if cancel {
+            self.pending_validation_save = None;
+        } else if save_anyway {
+            self.pending_validation_save = None;
+            self.save_current_forced(save_as);
         }
     }
 
@@ -941,7 +1220,7 @@ impl App {
             self.execute_book_action(action, ctx);
         } else if save_and_continue {
             self.save_current(false);
-            if !self.book.as_ref().is_some_and(|b| b.dirty) {
+            if !self.book.as_ref().is_some_and(|b| b.is_dirty()) {
                 self.pending_action = None;
                 self.execute_book_action(action, ctx);
             }
@@ -955,12 +1234,40 @@ impl eframe::App for App {
         let tr = self.lang.tr();
         if ctx.input(|i| i.viewport().close_requested())
             && !self.allow_close
-            && self.book.as_ref().is_some_and(|b| b.dirty)
+            && self.book.as_ref().is_some_and(|b| b.is_dirty())
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending_action = Some(PendingBookAction::CloseWindow);
         }
         self.poll_dropped_files(&ctx);
+        // NO-09 keyboard shortcuts (macOS menu carries accelerators too).
+        let shortcut = ctx.input_mut(|i| {
+            let command = i.modifiers.command;
+            let shift = i.modifiers.shift;
+            [egui::Key::O, egui::Key::S, egui::Key::Z]
+                .into_iter()
+                .find_map(|key| {
+                    let action = shortcut_action(command, shift, key)?;
+                    // Do not steal undo from a focused text field.
+                    if action == ShortcutAction::Undo && ctx.memory(|m| m.focused().is_some()) {
+                        return None;
+                    }
+                    i.consume_key(i.modifiers, key).then_some(action)
+                })
+        });
+        match shortcut {
+            Some(ShortcutAction::Open) => self.request_action(PendingBookAction::PickOpen, &ctx),
+            Some(ShortcutAction::Save) => self.save_current(false),
+            Some(ShortcutAction::SaveAs) => self.save_current(true),
+            Some(ShortcutAction::Undo) => {
+                if let Some(book) = self.book.as_mut() {
+                    book.undo();
+                }
+                self.text_edit_snapshot_taken = false;
+                self.refresh_image_cache();
+            }
+            None => {}
+        }
 
         #[cfg(target_os = "macos")]
         {
@@ -988,13 +1295,38 @@ impl eframe::App for App {
 
         egui::Panel::bottom("nufolio_log").show(ui, |ui| {
             ui.add_space(4.0);
-            if let Some(last) = self.log.last() {
-                ui.colored_label(
-                    log_line_color(last.kind, self.prefs.theme.is_dark()),
-                    &last.message,
-                );
-            } else {
-                ui.small(tr.status_ready);
+            ui.horizontal(|ui| {
+                if let Some(last) = self.log.last() {
+                    ui.colored_label(
+                        log_line_color(last.kind, self.prefs.theme.is_dark()),
+                        &last.message,
+                    );
+                } else {
+                    ui.small(tr.status_ready);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = if self.log_expanded {
+                        tr.label_collapse_log
+                    } else {
+                        tr.label_expand_log
+                    };
+                    if ui.small_button(label).clicked() {
+                        self.log_expanded = !self.log_expanded;
+                    }
+                });
+            });
+            if self.log_expanded {
+                egui::ScrollArea::vertical()
+                    .max_height(140.0)
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        for line in &self.log {
+                            ui.colored_label(
+                                log_line_color(line.kind, self.prefs.theme.is_dark()),
+                                &line.message,
+                            );
+                        }
+                    });
             }
             ui.add_space(4.0);
         });
@@ -1010,6 +1342,7 @@ impl eframe::App for App {
             });
         });
 
+        self.render_validation_dialog(&ctx);
         self.render_unsaved_dialog(&ctx);
         self.render_remove_image_dialog(&ctx);
         self.render_about_window(&ctx);

@@ -3,6 +3,7 @@ use nufolio_epub_editor::app::{
     eink_visuals, log_line_color, made_with_layout_job, remove_image_warnings, LogKind,
     ABOUT_HEART_COLOR, DEFAULT_APP_ICON_BYTES,
 };
+use nufolio_epub_editor::i18n::Language;
 use nufolio_epub_editor::types::AppTheme;
 
 #[test]
@@ -74,18 +75,21 @@ fn bundled_app_icon_is_valid_png() {
 
 #[test]
 fn remove_image_warnings_reports_active_cover_and_xhtml_refs() {
-    assert!(remove_image_warnings(false, 0).is_empty());
+    assert!(remove_image_warnings(Language::En.tr(), false, 0).is_empty());
 
-    let cover_only = remove_image_warnings(true, 0);
+    let cover_only = remove_image_warnings(Language::En.tr(), true, 0);
     assert_eq!(cover_only.len(), 1);
     assert!(cover_only[0].contains("active cover"));
 
-    let refs_only = remove_image_warnings(false, 3);
+    let refs_only = remove_image_warnings(Language::En.tr(), false, 3);
     assert_eq!(refs_only.len(), 1);
-    assert!(refs_only[0].contains("3 XHTML"));
+    assert!(refs_only[0].contains("3 document"));
 
-    let both = remove_image_warnings(true, 2);
+    let both = remove_image_warnings(Language::En.tr(), true, 2);
     assert_eq!(both.len(), 2);
     assert!(both[0].contains("active cover"));
-    assert!(both[1].contains("2 XHTML"));
+    assert!(both[1].contains("2 document"));
+    // Localized (NO-08): Polish rendering differs and is non-empty.
+    let pl = remove_image_warnings(Language::Pl.tr(), true, 2);
+    assert!(pl[0].contains("okładka"));
 }

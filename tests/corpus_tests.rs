@@ -240,12 +240,13 @@ fn synthetic_epub_corpus_roundtrips_with_ocf_and_metadata_invariants() {
 
         let mut book = EpubBook::open(&src_path).unwrap();
         assert_eq!(
-            book.opf.version, case.expected_version,
+            book.opf().version,
+            case.expected_version,
             "case {}",
             case.name
         );
         assert_eq!(
-            book.opf.active_cover_id().as_deref(),
+            book.opf().active_cover_id().as_deref(),
             case.expected_cover,
             "case {}",
             case.name
@@ -269,29 +270,28 @@ fn synthetic_epub_corpus_roundtrips_with_ocf_and_metadata_invariants() {
 
         // Exercise edit + image import + optional cover switch + Save As
         let edited_title = format!("Edited {}", case.name);
-        book.opf.set_first_dc("dc:title", &edited_title);
-        book.dirty = true;
+        book.edit_opf(|opf| opf.set_first_dc("dc:title", &edited_title));
 
         let new_img_id = book
             .add_image_bytes(".png", "image/png", MIN_PNG.to_vec(), true, true)
             .unwrap();
         assert_eq!(
-            book.opf.active_cover_id().as_deref(),
+            book.opf().active_cover_id().as_deref(),
             Some(new_img_id.as_str())
         );
 
         let report = book.save_to(&out_path, &prefs).unwrap();
         assert_eq!(report.compression_level, 9);
-        assert!(!book.dirty);
+        assert!(!book.is_dirty());
         assert_ocf_invariants(&out_path);
 
         let reopened = EpubBook::open(&out_path).unwrap();
         assert_eq!(
-            reopened.opf.first_dc("dc:title"),
+            reopened.opf().first_dc("dc:title"),
             Some(edited_title.as_str())
         );
         assert_eq!(
-            reopened.opf.active_cover_id().as_deref(),
+            reopened.opf().active_cover_id().as_deref(),
             Some(new_img_id.as_str())
         );
         assert_eq!(reopened.list_images().len(), case.expected_images + 1);
@@ -307,7 +307,7 @@ fn synthetic_epub_corpus_roundtrips_with_ocf_and_metadata_invariants() {
 
         if case.name == "classic_epub2_with_opf_attrs" {
             assert!(reopened
-                .opf
+                .opf()
                 .metadata
                 .iter()
                 .any(|m| m.kind == MetaKind::Meta && m.meta_name() == Some("cover")));
@@ -426,7 +426,7 @@ fn external_real_world_epub_corpus_roundtrips_non_destructively() {
                 continue;
             }
         };
-        let meta_count = book.opf.metadata.len();
+        let meta_count = book.opf().metadata.len();
         let img_count = book.list_images().len();
         let target = out_dir.path().join(format!("corpus_{idx}.epub"));
 
@@ -438,12 +438,12 @@ fn external_real_world_epub_corpus_roundtrips_non_destructively() {
 
         match EpubBook::open(&target) {
             Ok(reopened) => {
-                if reopened.opf.metadata.len() != meta_count {
+                if reopened.opf().metadata.len() != meta_count {
                     failures.push(format!(
                         "{}: metadata count drift ({} -> {})",
                         path.display(),
                         meta_count,
-                        reopened.opf.metadata.len()
+                        reopened.opf().metadata.len()
                     ));
                 }
                 if reopened.list_images().len() != img_count {

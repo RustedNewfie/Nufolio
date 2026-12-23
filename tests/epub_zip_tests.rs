@@ -82,15 +82,18 @@ fn save_in_place_and_add_remove_image_roundtrip() {
     let img_id = book
         .add_image_bytes("poster.png", "image/png", MIN_PNG.to_vec(), true, true)
         .unwrap();
-    assert_eq!(book.opf.active_cover_id().as_deref(), Some(img_id.as_str()));
+    assert_eq!(
+        book.opf().active_cover_id().as_deref(),
+        Some(img_id.as_str())
+    );
 
     let report = book.save_in_place(&Prefs::default()).unwrap();
     assert_eq!(report.compression_level, 9);
 
     let mut reopened = EpubBook::open(&epub_path).unwrap();
-    assert!(!reopened.dirty);
+    assert!(!reopened.is_dirty());
     assert_eq!(
-        reopened.opf.active_cover_id().as_deref(),
+        reopened.opf().active_cover_id().as_deref(),
         Some(img_id.as_str())
     );
     let images = reopened.list_images();
@@ -98,7 +101,7 @@ fn save_in_place_and_add_remove_image_roundtrip() {
     let path = images[0].archive_path.clone();
     reopened.remove_image(&path).unwrap();
     assert!(reopened.list_images().is_empty());
-    assert!(reopened.opf.active_cover_id().is_none());
+    assert!(reopened.opf().active_cover_id().is_none());
 }
 
 #[test]
@@ -111,12 +114,12 @@ fn rejects_empty_image_and_missing_remove_without_dirtying() {
     assert!(book
         .add_image_bytes("empty.png", "image/png", Vec::new(), false, true)
         .is_err());
-    assert!(!book.dirty);
+    assert!(!book.is_dirty());
 
     assert!(book
         .remove_image("OEBPS/images/does-not-exist.png")
         .is_err());
-    assert!(!book.dirty);
+    assert!(!book.is_dirty());
 }
 
 #[test]
@@ -145,21 +148,20 @@ fn save_to_writes_copy_and_preserves_original_and_manual_timestamp() {
     write_max_compressed_epub(File::create(&orig_path).unwrap(), &entries).unwrap();
 
     let mut book = EpubBook::open(&orig_path).unwrap();
-    book.opf.set_first_dc("dc:title", "Updated Copy Title");
-    book.dirty = true;
+    book.edit_opf(|opf| opf.set_first_dc("dc:title", "Updated Copy Title"));
     let prefs = Prefs {
         auto_update_modified: false,
         ..Prefs::default()
     };
     let report = book.save_to(&copy_path, &prefs).unwrap();
     assert_eq!(report.path, copy_path);
-    assert!(!book.dirty);
+    assert!(!book.is_dirty());
 
     let orig = EpubBook::open(&orig_path).unwrap();
-    assert_eq!(orig.opf.first_dc("dc:title"), Some("Original Title"));
+    assert_eq!(orig.opf().first_dc("dc:title"), Some("Original Title"));
 
     let copy = EpubBook::open(&copy_path).unwrap();
-    assert_eq!(copy.opf.first_dc("dc:title"), Some("Updated Copy Title"));
+    assert_eq!(copy.opf().first_dc("dc:title"), Some("Updated Copy Title"));
     assert!(copy
         .serialized_opf_xml()
         .unwrap()
@@ -348,7 +350,7 @@ fn handles_percent_encoded_opf_and_manifest_paths_and_rejects_encoded_traversal(
 
     book.remove_image("OEBPS/images/my cover.png").unwrap();
     assert!(book.list_images().is_empty());
-    assert!(book.opf.active_cover_id().is_none());
+    assert!(book.opf().active_cover_id().is_none());
     book.save_in_place(&Prefs::default()).unwrap();
 
     let reopened = EpubBook::open(&encoded_epub).unwrap();

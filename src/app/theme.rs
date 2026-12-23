@@ -140,9 +140,9 @@ pub fn secondary_icon_button(
     };
     let fg = if !enabled {
         if is_dark {
-            egui::Color32::from_gray(100)
+            egui::Color32::from_gray(166)
         } else {
-            egui::Color32::from_gray(160)
+            egui::Color32::from_gray(89)
         }
     } else if is_dark {
         egui::Color32::from_rgb(255, 255, 255)
@@ -183,9 +183,9 @@ pub fn primary_icon_button(
                 egui::Color32::from_gray(230)
             },
             if is_dark {
-                egui::Color32::from_gray(100)
+                egui::Color32::from_gray(200)
             } else {
-                egui::Color32::from_gray(150)
+                egui::Color32::from_gray(89)
             },
         )
     } else if is_dark {

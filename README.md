@@ -109,7 +109,7 @@ Release artifacts:
 
 ## Unit and regression tests
 
-The codebase includes **40 standalone integration tests** across 7 per-module files in `tests/`:
+The codebase includes **57 standalone integration tests** across 9 per-module files in `tests/`:
 
 - `tests/metadata_tests.rs` (8 tests): EPUB 3 parsing/round-trip preserving unknown `meta` entries, cover switching with EPUB 2 fallback for Sigil parity, EPUB 2 parsing + custom Dublin Core entries, XML special-character escaping with comments and self-closing sections, malformed-XML rejection + cover management without the EPUB 2 fallback, non-`<package>` root / multiple-root / missing-`<spine>` rejection, and CDATA + prefixed `<opf:spine>` (with closing whitespace) + nested metadata XML preservation.
 - `tests/cover_tests.rs` (7 tests): manifest/orphan image detection with XHTML reference counting, collision-free manifest path/ID generation, case-insensitive XHTML reference matching with boundaries, dotfile sanitization + default empty manifest image directory handling, and header-only PNG dimension extraction with invalid-bytes fallback.
@@ -117,6 +117,8 @@ The codebase includes **40 standalone integration tests** across 7 per-module fi
 - `tests/types_tests.rs` (5 tests): POSIX and Windows ZIP path-traversal guards, relative OPF `href` resolution (including `checked_resolve_opf_href` root-escape guards), `settings.cfg` prefs/theme-alias round-trip, default preservation for invalid bools/comments/unknown keys, and byte formatting, MIME resolution, and manifest property toggling.
 - `tests/app_tests.rs` (5 tests): Paper/Inverted E-Ink themes using pure monochrome canvas with zero rounding, About heart color matching Nuflow crimson, log colors adapting to light/dark themes, bundled app icon PNG validity, and `remove_image_warnings` cover/XHTML-ref warning reporting.
 - `tests/i18n_tests.rs` (3 tests): all 44 Nuflow languages exposed with unique codes, locale tag/alias parsing, and macOS `AppleLanguages` plist output parsing.
+- `tests/wave1_tests.rs` (7 tests): imported-image validation, complete image removal, orphan promotion, and atomic settings.
+- `tests/wave2_tests.rs` (10 tests): external-change/symlink/permission-safe save, unknown OPF section preservation, validation + undo, localized typed errors, shortcut dispatch, single-pass reference extraction, mimetype/rootfile/UTF-16/version handling, and single-resolver equivalence.
 - `tests/corpus_tests.rs` (3 tests): synthetic EPUB corpus round-trip with OCF and metadata invariants, adversarial corpus rejecting malformed and traversal archives cleanly, and external real-world EPUB corpus round-tripping non-destructively.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. macOS jobs run on the `macos-15` runner. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).

@@ -23,7 +23,6 @@ rfd = "0.18"
 zip = { version = "9.9", features = ["deflate"] }
 image = "0.25"
 quick-xml = "0.42"
-anyhow = "1"
 tempfile = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
