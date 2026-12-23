@@ -18,6 +18,7 @@ export interface ManifestItem {
   href: string;
   mediaType: string;
   properties?: string;
+  extraAttrs?: Record<string, string>;
 }
 
 export interface OpfDocument {
@@ -28,6 +29,7 @@ export interface OpfDocument {
   manifest: ManifestItem[];
   spineRaw: string;
   guideRaw: string | null;
+  extraSectionsRaw?: string[];
   nextUid: number;
 }
 
@@ -134,9 +136,48 @@ export function isSafeZipPath(raw: string): boolean {
   return !raw.split('/').some((seg) => seg === '..');
 }
 
+function hexVal(code: number): number | null {
+  if (code >= 0x30 && code <= 0x39) return code - 0x30;
+  if (code >= 0x61 && code <= 0x66) return code - 0x61 + 10;
+  if (code >= 0x41 && code <= 0x46) return code - 0x41 + 10;
+  return null;
+}
+
+/** Strictly percent-decodes a URI path reference into UTF-8, returning null on invalid escapes. */
+export function percentDecodePath(raw: string): string | null {
+  if (!raw.includes('%')) return raw;
+  const bytes: number[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw.charCodeAt(i);
+    if (ch === 0x25) {
+      if (i + 2 >= raw.length) return null;
+      const hi = hexVal(raw.charCodeAt(i + 1));
+      const lo = hexVal(raw.charCodeAt(i + 2));
+      if (hi === null || lo === null) return null;
+      bytes.push((hi << 4) | lo);
+      i += 2;
+    } else if (ch < 0x80) {
+      bytes.push(ch);
+    } else {
+      const cp = raw.codePointAt(i);
+      const chStr = cp !== undefined ? String.fromCodePoint(cp) : raw[i];
+      if (cp !== undefined && cp > 0xffff) i++;
+      const encoded = new TextEncoder().encode(chStr);
+      for (const b of encoded) bytes.push(b);
+    }
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes));
+  } catch {
+    return null;
+  }
+}
+
 export function resolveOpfHref(opfPath: string, href: string): string {
-  const dir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
-  const clean = href.split('#')[0].replace(/\\/g, '/');
+  const rawDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
+  const dir = percentDecodePath(rawDir) ?? rawDir;
+  const stripped = href.split('#')[0].split('?')[0];
+  const clean = (percentDecodePath(stripped) ?? stripped).replace(/\\/g, '/');
   const combined = dir ? `${dir}/${clean}` : clean;
   const out: string[] = [];
   for (const seg of combined.split('/')) {
@@ -148,12 +189,15 @@ export function resolveOpfHref(opfPath: string, href: string): string {
 }
 
 export function checkedResolveOpfHref(opfPath: string, href: string): string | null {
-  const clean = href.split('#')[0].split('?')[0];
+  const stripped = href.split('#')[0].split('?')[0];
+  const clean = percentDecodePath(stripped);
   if (!clean || clean.includes('\0') || clean.includes('\\') || clean.startsWith('/')) {
     return null;
   }
   if (/^[a-zA-Z]:/.test(clean)) return null;
-  const dir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
+  const rawDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
+  const dir = percentDecodePath(rawDir);
+  if (dir === null) return null;
   const out: string[] = [];
   for (const seg of dir.split('/')) {
     if (!seg || seg === '.') continue;
@@ -498,11 +542,24 @@ export function parseOpfXml(xmlText: string): OpfDocument {
   if (manifestEl) {
     for (const item of Array.from(manifestEl.children)) {
       if (item.localName !== 'item') continue;
+      const extraAttrs: Record<string, string> = {};
+      for (const attr of Array.from(item.attributes)) {
+        if (
+          attr.name === 'id' ||
+          attr.name === 'href' ||
+          attr.name === 'media-type' ||
+          attr.name === 'properties'
+        ) {
+          continue;
+        }
+        extraAttrs[attr.name] = attr.value;
+      }
       manifest.push({
         id: item.getAttribute('id') ?? '',
         href: item.getAttribute('href') ?? '',
         mediaType: item.getAttribute('media-type') ?? '',
         properties: item.getAttribute('properties') ?? undefined,
+        extraAttrs: Object.keys(extraAttrs).length > 0 ? extraAttrs : undefined,
       });
     }
   }
@@ -510,6 +567,9 @@ export function parseOpfXml(xmlText: string): OpfDocument {
   const serializer = new XMLSerializer();
   const spineEl = Array.from(pkg.children).find((el) => el.localName === 'spine');
   const guideEl = Array.from(pkg.children).find((el) => el.localName === 'guide');
+  const extraSectionsRaw = Array.from(pkg.children)
+    .filter((el) => el.localName === 'bindings' || el.localName === 'collection')
+    .map((el) => serializer.serializeToString(el));
 
   return {
     version,
@@ -519,6 +579,7 @@ export function parseOpfXml(xmlText: string): OpfDocument {
     manifest,
     spineRaw: spineEl ? serializer.serializeToString(spineEl) : '<spine/>',
     guideRaw: guideEl ? serializer.serializeToString(guideEl) : null,
+    extraSectionsRaw: extraSectionsRaw.length > 0 ? extraSectionsRaw : undefined,
     nextUid,
   };
 }
@@ -544,7 +605,13 @@ export function serializeOpfXml(opf: OpfDocument): string {
 
   const manifestLines = opf.manifest.map((item) => {
     const props = item.properties ? ` properties="${escapeXml(item.properties)}"` : '';
-    return `    <item id="${escapeXml(item.id)}" href="${escapeXml(item.href)}" media-type="${escapeXml(item.mediaType)}"${props}/>`;
+    const extraStr = item.extraAttrs
+      ? Object.entries(item.extraAttrs)
+          .filter(([k]) => k !== 'id' && k !== 'href' && k !== 'media-type' && k !== 'properties')
+          .map(([k, v]) => ` ${k}="${escapeXml(v)}"`)
+          .join('')
+      : '';
+    return `    <item id="${escapeXml(item.id)}" href="${escapeXml(item.href)}" media-type="${escapeXml(item.mediaType)}"${props}${extraStr}/>`;
   });
 
   const parts = [
@@ -559,6 +626,11 @@ export function serializeOpfXml(opf: OpfDocument): string {
     `  ${opf.spineRaw}`,
   ];
   if (opf.guideRaw) parts.push(`  ${opf.guideRaw}`);
+  if (opf.extraSectionsRaw) {
+    for (const section of opf.extraSectionsRaw) {
+      parts.push(`  ${section}`);
+    }
+  }
   parts.push('</package>');
   return parts.join('\n');
 }
@@ -645,7 +717,8 @@ export async function openEpubFile(file: File): Promise<EpubBook> {
     );
   }
   const rootfile = containerDoc.querySelector('rootfile');
-  const opfPath = rootfile?.getAttribute('full-path')?.trim();
+  const rawOpfPath = rootfile?.getAttribute('full-path')?.trim();
+  const opfPath = rawOpfPath ? percentDecodePath(rawOpfPath) : null;
   if (!opfPath || !isSafeZipPath(opfPath)) {
     throw new Error('Invalid or missing OPF rootfile path in container.xml');
   }
@@ -691,12 +764,13 @@ export function nextUniqueImageLocation(
     ? existingImg.href.slice(0, existingImg.href.lastIndexOf('/'))
     : 'images';
 
+  const existingLower = new Set(Array.from(entries.keys(), (k) => k.toLowerCase()));
   let attempt = 0;
   while (true) {
     const fname = attempt === 0 ? `${stem}.${ext}` : `${stem}-${attempt}.${ext}`;
     const href = dir ? `${dir}/${fname}` : fname;
     const archivePath = resolveOpfHref(opfPath, href);
-    if (!entries.has(archivePath)) return { href, archivePath };
+    if (!existingLower.has(archivePath.toLowerCase())) return { href, archivePath };
     attempt++;
   }
 }
@@ -840,6 +914,7 @@ export async function exportMaxCompressedEpub(
   zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
 
   let entryCount = 1;
+  const seenLower = new Set<string>();
   for (const [path, bytes] of entries) {
     if (path === 'mimetype') continue;
     if (path.toLowerCase() === 'mimetype') {
@@ -848,6 +923,11 @@ export async function exportMaxCompressedEpub(
     if (!isSafeZipPath(path)) {
       throw new Error(`Refusing to write unsafe archive path: ${path}`);
     }
+    const lower = path.toLowerCase();
+    if (seenLower.has(lower)) {
+      throw new Error(`Refusing to write case-colliding archive path: ${path}`);
+    }
+    seenLower.add(lower);
     zip.file(path, bytes, {
       compression: 'DEFLATE',
       compressionOptions: { level: 9 },

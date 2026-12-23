@@ -20,6 +20,9 @@ on:
         type: string
         default: ""
 
+permissions:
+  contents: read
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -55,7 +58,7 @@ jobs:
     name: Build macOS DMGs (3 Targets)
     needs: validate
     if: github.event_name == 'push' || inputs.macos_run_id == ''
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

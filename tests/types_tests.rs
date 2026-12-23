@@ -1,6 +1,7 @@
 use nufolio_epub_editor::types::{
     checked_resolve_opf_href, format_bytes, is_safe_zip_path, mime_for_image_path, parse_prefs,
-    resolve_opf_href, serialize_prefs, AppTheme, ManifestItem, Prefs, SaveReport,
+    percent_decode_path, resolve_opf_href, serialize_prefs, AppTheme, ManifestItem, Prefs,
+    SaveReport,
 };
 use std::path::{Path, PathBuf};
 
@@ -26,8 +27,39 @@ fn resolves_relative_opf_hrefs_cleanly() {
         "OEBPS/images/cover.jpg"
     );
     assert_eq!(
+        resolve_opf_href("OEBPS/content.opf", "images/my%20caf%C3%A9.jpg#top"),
+        "OEBPS/images/my café.jpg"
+    );
+    assert_eq!(
+        percent_decode_path("images/my%20cover.jpg").as_deref(),
+        Some("images/my cover.jpg")
+    );
+    assert_eq!(percent_decode_path("bad%ZZ.jpg"), None);
+    assert_eq!(percent_decode_path("trunc%2"), None);
+    assert_eq!(percent_decode_path("bad%FF.jpg"), None);
+    assert_eq!(
         checked_resolve_opf_href("OEBPS/package/content.opf", "../images/cover.jpg#frag?v=1"),
         Some("OEBPS/images/cover.jpg".into())
+    );
+    assert_eq!(
+        checked_resolve_opf_href("OEBPS/content.opf", "images/my%20cover.jpg"),
+        Some("OEBPS/images/my cover.jpg".into())
+    );
+    assert_eq!(
+        checked_resolve_opf_href("OEBPS/content.opf", "%2e%2e/%2e%2e/secret.xhtml"),
+        None
+    );
+    assert_eq!(
+        checked_resolve_opf_href("OEBPS/content.opf", "images%5Csecret.jpg"),
+        None
+    );
+    assert_eq!(
+        checked_resolve_opf_href("OEBPS/content.opf", "images/bad%00.jpg"),
+        None
+    );
+    assert_eq!(
+        checked_resolve_opf_href("OEBPS/content.opf", "images/bad%ZZ.jpg"),
+        None
     );
     assert_eq!(
         checked_resolve_opf_href("OEBPS/content.opf", "../../escape.xhtml"),

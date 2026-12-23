@@ -1,5 +1,8 @@
 use nufolio_epub_editor::{
-    cover::{build_image_inventory, next_unique_image_location, next_unique_manifest_id},
+    cover::{
+        build_image_inventory, next_unique_image_location, next_unique_manifest_id,
+        preview_image_limits, MAX_IMAGE_DIMENSION,
+    },
     metadata::parse_opf_document,
 };
 use std::collections::BTreeMap;
@@ -128,4 +131,57 @@ fn reads_png_dimensions_from_header_and_ignores_invalid_bytes() {
 
     let broken = inv.iter().find(|a| a.is_orphan).unwrap();
     assert_eq!(broken.dimensions, None);
+}
+
+#[test]
+fn avoids_case_colliding_image_locations() {
+    let opf = make_opf();
+    let mut entries = BTreeMap::new();
+    entries.insert("OEBPS/images/Cover.png".into(), vec![0u8]);
+
+    let (href, archive_path) =
+        next_unique_image_location("OEBPS/content.opf", &opf, &entries, "cover.png");
+    assert_eq!(href, "images/cover-1.png");
+    assert_eq!(archive_path, "OEBPS/images/cover-1.png");
+}
+
+#[test]
+fn rejects_oversized_png_dimensions_with_image_limits() {
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = 0xffff_ffffu32;
+        for &b in data {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xedb8_8320 & mask);
+            }
+        }
+        !crc
+    }
+
+    let limits = preview_image_limits();
+    assert_eq!(limits.max_image_width, Some(MAX_IMAGE_DIMENSION));
+    assert_eq!(limits.max_image_height, Some(MAX_IMAGE_DIMENSION));
+
+    let oversized_w = MAX_IMAGE_DIMENSION + 1;
+    let mut ihdr = Vec::with_capacity(17);
+    ihdr.extend_from_slice(b"IHDR");
+    ihdr.extend_from_slice(&oversized_w.to_be_bytes());
+    ihdr.extend_from_slice(&1u32.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let crc = crc32(&ihdr);
+
+    let mut png = Vec::new();
+    png.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
+    png.extend_from_slice(&13u32.to_be_bytes());
+    png.extend_from_slice(&ihdr);
+    png.extend_from_slice(&crc.to_be_bytes());
+
+    let opf = make_opf();
+    let mut entries = BTreeMap::new();
+    entries.insert("OEBPS/images/cover.png".into(), png);
+
+    let inv = build_image_inventory("OEBPS/content.opf", &opf, &entries);
+    let cover = inv.iter().find(|a| a.id == "cover").unwrap();
+    assert_eq!(cover.dimensions, None);
 }

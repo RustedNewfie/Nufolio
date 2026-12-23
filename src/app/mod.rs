@@ -66,6 +66,7 @@ pub struct App {
     icons: Option<AppIcons>,
     app_icon_texture: Option<egui::TextureHandle>,
     cover_texture: Option<(String, egui::TextureHandle)>,
+    failed_preview_path: Option<String>,
     cached_images: Vec<ImageAsset>,
     allow_close: bool,
     #[cfg(target_os = "macos")]
@@ -137,6 +138,7 @@ impl App {
             icons,
             app_icon_texture,
             cover_texture: None,
+            failed_preview_path: None,
             cached_images: Vec::new(),
             allow_close: false,
             #[cfg(target_os = "macos")]
@@ -181,6 +183,7 @@ impl App {
                     .or_else(|| images.first())
                     .map(|i| i.archive_path.clone());
                 self.cover_texture = None;
+                self.failed_preview_path = None;
                 let msg = i18n::fill(
                     self.lang.tr().log_opened,
                     &[
@@ -223,6 +226,7 @@ impl App {
                 self.book = None;
                 self.selected_image_path = None;
                 self.cover_texture = None;
+                self.failed_preview_path = None;
                 self.cached_images.clear();
                 self.push_log(LogKind::Info, self.lang.tr().log_closed);
             }
@@ -310,6 +314,7 @@ impl App {
                         self.selected_image_path =
                             Some(crate::types::resolve_opf_href(&book.opf_path, &item.href));
                         self.cover_texture = None;
+                        self.failed_preview_path = None;
                     }
                     added_ok = true;
                     self.push_log(LogKind::Success, msg);
@@ -331,20 +336,45 @@ impl App {
     }
 
     fn ensure_preview_texture(&mut self, ctx: &egui::Context) {
+        const MAX_PREVIEW_TEXTURE_DIM: u32 = 2048;
+
         let Some(path) = self.selected_image_path.clone() else {
             self.cover_texture = None;
+            self.failed_preview_path = None;
             return;
         };
         if self.cover_texture.as_ref().map(|(k, _)| k.as_str()) == Some(path.as_str()) {
             return;
         }
-        let Some(bytes) = self.book.as_ref().and_then(|b| b.entries.get(&path)) else {
-            self.cover_texture = None;
+        if self.failed_preview_path.as_deref() == Some(path.as_str()) {
             return;
+        }
+        let decode_result = {
+            let Some(bytes) = self.book.as_ref().and_then(|b| b.entries.get(&path)) else {
+                self.cover_texture = None;
+                self.failed_preview_path = None;
+                return;
+            };
+            image::ImageReader::new(std::io::Cursor::new(bytes))
+                .with_guessed_format()
+                .map_err(|e| e.to_string())
+                .and_then(|mut reader| {
+                    reader.limits(crate::cover::preview_image_limits());
+                    reader.decode().map_err(|e| e.to_string())
+                })
+                .map(|decoded| {
+                    let preview = if decoded.width() > MAX_PREVIEW_TEXTURE_DIM
+                        || decoded.height() > MAX_PREVIEW_TEXTURE_DIM
+                    {
+                        decoded.thumbnail(MAX_PREVIEW_TEXTURE_DIM, MAX_PREVIEW_TEXTURE_DIM)
+                    } else {
+                        decoded
+                    };
+                    preview.to_rgba8()
+                })
         };
-        match image::load_from_memory(bytes) {
-            Ok(decoded) => {
-                let rgba = decoded.to_rgba8();
+        match decode_result {
+            Ok(rgba) => {
                 let size = [rgba.width() as usize, rgba.height() as usize];
                 let tex = ctx.load_texture(
                     format!("preview_{path}"),
@@ -352,9 +382,15 @@ impl App {
                     egui::TextureOptions::LINEAR,
                 );
                 self.cover_texture = Some((path, tex));
+                self.failed_preview_path = None;
             }
-            Err(_) => {
+            Err(err) => {
                 self.cover_texture = None;
+                self.failed_preview_path = Some(path.clone());
+                self.push_log(
+                    LogKind::Warning,
+                    format!("Could not decode image preview '{path}': {err}"),
+                );
             }
         }
     }
@@ -799,6 +835,7 @@ impl App {
                         {
                             self.selected_image_path = None;
                             self.cover_texture = None;
+                            self.failed_preview_path = None;
                         }
                         self.pending_remove_image = None;
                     }

@@ -24,6 +24,8 @@ pub struct OpfDocument {
     pub spine_raw: String,
     pub guide_raw: Option<String>,
     nested_meta_xml: BTreeMap<u64, NestedMetaXml>,
+    manifest_extra_attrs: BTreeMap<String, BTreeMap<String, String>>,
+    extra_sections_raw: Vec<String>,
     next_uid: u64,
 }
 
@@ -147,10 +149,13 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
     let mut active_entry_start: Option<usize> = None;
     let mut active_entry_has_nested = false;
     let mut nested_meta_xml: BTreeMap<u64, NestedMetaXml> = BTreeMap::new();
+    let mut manifest_extra_attrs: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     let mut spine_span: Option<(usize, usize)> = None;
     let mut guide_span: Option<(usize, usize)> = None;
+    let mut extra_section_span: Option<(usize, usize)> = None;
     let mut spine_raw: Option<String> = None;
     let mut guide_raw: Option<String> = None;
+    let mut extra_sections_raw: Vec<String> = Vec::new();
     let mut open_elements: Vec<String> = Vec::new();
     let mut buf = Vec::new();
 
@@ -195,6 +200,11 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     && guide_span.is_none()
                 {
                     guide_span = Some((pos_before, open_elements.len()));
+                } else if parent_depth == 1
+                    && (local == "bindings" || local == "collection")
+                    && extra_section_span.is_none()
+                {
+                    extra_section_span = Some((pos_before, open_elements.len()));
                 } else if in_metadata {
                     if metadata_depth == 0 {
                         active_entry = Some(make_meta_entry(&mut next_uid, qname, &local, attrs));
@@ -205,7 +215,11 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     }
                     metadata_depth += 1;
                 } else if in_manifest && local == "item" && parent_depth == 2 {
-                    manifest.push(item_from_attrs(attrs));
+                    let (item, extras) = item_from_attrs(attrs);
+                    if !extras.is_empty() && !item.id.is_empty() {
+                        manifest_extra_attrs.insert(item.id.clone(), extras);
+                    }
+                    manifest.push(item);
                 }
             }
             Ok(Event::Empty(e)) => {
@@ -241,6 +255,14 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         guide_raw =
                             Some(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
                     }
+                } else if open_elements.len() == 1
+                    && (local == "bindings" || local == "collection")
+                    && extra_section_span.is_none()
+                {
+                    if let Some(slice) = raw_xml.get(pos_before..pos_after) {
+                        extra_sections_raw
+                            .push(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
+                    }
                 } else if in_metadata && metadata_depth == 0 {
                     let attrs = read_attrs(&e);
                     metadata.push(make_meta_entry(&mut next_uid, qname, &local, attrs));
@@ -248,7 +270,11 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     active_entry_has_nested = true;
                 } else if in_manifest && local == "item" && open_elements.len() == 2 {
                     let attrs = read_attrs(&e);
-                    manifest.push(item_from_attrs(attrs));
+                    let (item, extras) = item_from_attrs(attrs);
+                    if !extras.is_empty() && !item.id.is_empty() {
+                        manifest_extra_attrs.insert(item.id.clone(), extras);
+                    }
+                    manifest.push(item);
                 }
             }
             Ok(Event::Text(t)) => {
@@ -295,6 +321,15 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         if let Some(slice) = raw_xml.get(start..pos_after) {
                             guide_raw =
                                 Some(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
+                        }
+                    }
+                }
+                if let Some((start, target_depth)) = extra_section_span {
+                    if closed_depth == target_depth {
+                        extra_section_span = None;
+                        if let Some(slice) = raw_xml.get(start..pos_after) {
+                            extra_sections_raw
+                                .push(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
                         }
                     }
                 }
@@ -382,6 +417,8 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
         spine_raw,
         guide_raw,
         nested_meta_xml,
+        manifest_extra_attrs,
+        extra_sections_raw,
         next_uid,
     })
 }
@@ -433,6 +470,14 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
         if let Some(props) = item.properties.as_deref().filter(|s| !s.is_empty()) {
             el.push_attribute(("properties", props));
         }
+        if let Some(extras) = doc.manifest_extra_attrs.get(&item.id) {
+            for (k, v) in extras {
+                if matches!(k.as_str(), "id" | "href" | "media-type" | "properties") {
+                    continue;
+                }
+                el.push_attribute((k.as_str(), v.as_str()));
+            }
+        }
         writer.write_event(Event::Empty(el))?;
     }
     writer.write_event(Event::End(BytesEnd::new("manifest")))?;
@@ -443,6 +488,10 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
     out.push('\n');
     if let Some(guide) = &doc.guide_raw {
         out.push_str(guide);
+        out.push('\n');
+    }
+    for section in &doc.extra_sections_raw {
+        out.push_str(section);
         out.push('\n');
     }
     out.push_str("</package>\n");
@@ -460,13 +509,14 @@ fn read_attrs(e: &BytesStart<'_>) -> BTreeMap<String, String> {
     map
 }
 
-fn item_from_attrs(attrs: BTreeMap<String, String>) -> ManifestItem {
-    ManifestItem {
-        id: attrs.get("id").cloned().unwrap_or_default(),
-        href: attrs.get("href").cloned().unwrap_or_default(),
-        media_type: attrs.get("media-type").cloned().unwrap_or_default(),
-        properties: attrs.get("properties").cloned(),
-    }
+fn item_from_attrs(mut attrs: BTreeMap<String, String>) -> (ManifestItem, BTreeMap<String, String>) {
+    let item = ManifestItem {
+        id: attrs.remove("id").unwrap_or_default(),
+        href: attrs.remove("href").unwrap_or_default(),
+        media_type: attrs.remove("media-type").unwrap_or_default(),
+        properties: attrs.remove("properties"),
+    };
+    (item, attrs)
 }
 
 fn local_name(qname: &str) -> &str {

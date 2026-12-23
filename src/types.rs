@@ -380,13 +380,55 @@ pub fn is_safe_zip_path(raw: &str) -> bool {
     !raw.split('/').any(|seg| seg == "..")
 }
 
+fn hex_val(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Strictly percent-decodes a URI path reference into UTF-8.
+/// Returns `None` on malformed `%XX` escapes or invalid UTF-8 byte sequences.
+pub fn percent_decode_path(raw: &str) -> Option<String> {
+    if !raw.contains('%') {
+        return Some(raw.to_string());
+    }
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut idx = 0usize;
+    while idx < bytes.len() {
+        if bytes[idx] == b'%' {
+            let hi = hex_val(*bytes.get(idx + 1)?)?;
+            let lo = hex_val(*bytes.get(idx + 2)?)?;
+            out.push((hi << 4) | lo);
+            idx += 3;
+        } else {
+            out.push(bytes[idx]);
+            idx += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 /// Resolves a relative href against the directory containing the OPF file inside the archive.
 pub fn resolve_opf_href(opf_path: &str, href: &str) -> String {
-    let opf_dir = match opf_path.rsplit_once('/') {
+    let raw_dir = match opf_path.rsplit_once('/') {
         Some((dir, _)) => dir,
         None => "",
     };
-    let clean_href = href.split('#').next().unwrap_or(href).replace('\\', "/");
+    let opf_dir = percent_decode_path(raw_dir).unwrap_or_else(|| raw_dir.to_string());
+    let stripped_href = href
+        .split('#')
+        .next()
+        .unwrap_or(href)
+        .split('?')
+        .next()
+        .unwrap_or(href);
+    let clean_href = percent_decode_path(stripped_href)
+        .unwrap_or_else(|| stripped_href.to_string())
+        .replace('\\', "/");
     let combined = if opf_dir.is_empty() {
         clean_href
     } else {
@@ -405,15 +447,16 @@ pub fn resolve_opf_href(opf_path: &str, href: &str) -> String {
     parts.join("/")
 }
 
-/// Resolves a relative OPF `href` and returns `None` if it is unsafe or escapes the archive root.
+/// Resolves a relative OPF `href` and returns `None` if it is malformed, unsafe, or escapes the archive root.
 pub fn checked_resolve_opf_href(opf_path: &str, href: &str) -> Option<String> {
-    let clean = href
+    let stripped = href
         .split('#')
         .next()
         .unwrap_or(href)
         .split('?')
         .next()
         .unwrap_or(href);
+    let clean = percent_decode_path(stripped)?;
     if clean.is_empty() || clean.contains('\0') || clean.contains('\\') || clean.starts_with('/') {
         return None;
     }
@@ -421,7 +464,8 @@ pub fn checked_resolve_opf_href(opf_path: &str, href: &str) -> Option<String> {
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return None;
     }
-    let opf_dir = opf_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let raw_opf_dir = opf_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let opf_dir = percent_decode_path(raw_opf_dir)?;
     let mut parts: Vec<&str> = Vec::new();
     for seg in opf_dir.split('/') {
         if !seg.is_empty() && seg != "." {

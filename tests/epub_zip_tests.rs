@@ -302,3 +302,110 @@ fn rejects_oversized_uncompressed_zip_entry() {
     }
     assert!(EpubBook::open(&bomb).is_err());
 }
+
+#[test]
+fn handles_percent_encoded_opf_and_manifest_paths_and_rejects_encoded_traversal() {
+    let dir = tempdir().unwrap();
+
+    let encoded_epub = dir.path().join("encoded.epub");
+    let mut entries = BTreeMap::new();
+    entries.insert(
+        "META-INF/container.xml".into(),
+        br#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/my%20book.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>"#
+            .to_vec(),
+    );
+    entries.insert(
+        "OEBPS/my book.opf".into(),
+        br#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:pct-1</dc:identifier>
+    <dc:title>Encoded Paths</dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="cov" href="images/my%20cover.png" media-type="image/png" properties="cover-image"/>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#
+            .to_vec(),
+    );
+    entries.insert(
+        "OEBPS/images/my cover.png".into(),
+        vec![137, 80, 78, 71, 13, 10, 26, 10],
+    );
+    entries.insert("OEBPS/text/ch1.xhtml".into(), b"<html/>".to_vec());
+    write_max_compressed_epub(File::create(&encoded_epub).unwrap(), &entries).unwrap();
+
+    let mut book = EpubBook::open(&encoded_epub).unwrap();
+    let images = book.list_images();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].archive_path, "OEBPS/images/my cover.png");
+    assert!(images[0].is_cover);
+
+    book.remove_image("OEBPS/images/my cover.png").unwrap();
+    assert!(book.list_images().is_empty());
+    assert!(book.opf.active_cover_id().is_none());
+    book.save_in_place(&Prefs::default()).unwrap();
+
+    let reopened = EpubBook::open(&encoded_epub).unwrap();
+    assert!(reopened.list_images().is_empty());
+
+    let encoded_escape = dir.path().join("encoded-escape.epub");
+    let mut bad = BTreeMap::new();
+    bad.insert(
+        "META-INF/container.xml".into(),
+        br#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/%2e%2e/evil.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>"#
+            .to_vec(),
+    );
+    bad.insert("evil.opf".into(), b"<package><spine/></package>".to_vec());
+    write_max_compressed_epub(File::create(&encoded_escape).unwrap(), &bad).unwrap();
+    assert!(EpubBook::open(&encoded_escape).is_err());
+}
+
+#[test]
+fn rejects_case_colliding_writes_and_avoids_collision_when_adding_images() {
+    let dir = tempdir().unwrap();
+
+    let mut collide_entries = build_fixture_entries();
+    collide_entries.insert("OEBPS/Cover.png".into(), b"one".to_vec());
+    collide_entries.insert("OEBPS/cover.png".into(), b"two".to_vec());
+    let mut buf = std::io::Cursor::new(Vec::new());
+    assert!(write_max_compressed_epub(&mut buf, &collide_entries).is_err());
+
+    let epub_path = dir.path().join("case-add.epub");
+    let mut entries = build_fixture_entries();
+    entries.insert("OEBPS/images/Cover.png".into(), vec![137, 80, 78, 71]);
+    write_max_compressed_epub(File::create(&epub_path).unwrap(), &entries).unwrap();
+
+    let mut book = EpubBook::open(&epub_path).unwrap();
+    book.add_image_bytes(
+        "cover.png",
+        "image/png",
+        vec![137, 80, 78, 71, 13, 10, 26, 10],
+        true,
+        true,
+    )
+    .unwrap();
+    book.save_in_place(&Prefs::default()).unwrap();
+
+    let reopened = EpubBook::open(&epub_path).unwrap();
+    let paths: Vec<String> = reopened
+        .list_images()
+        .into_iter()
+        .map(|i| i.archive_path)
+        .collect();
+    assert!(paths.contains(&"OEBPS/images/Cover.png".to_string()));
+    assert!(paths.contains(&"OEBPS/images/cover-1.png".to_string()));
+}

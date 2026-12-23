@@ -180,3 +180,57 @@ fn preserves_cdata_prefixed_spine_closing_whitespace_and_nested_metadata_xml() {
     assert!(out.contains("<opf:itemref idref=\"ch1\"/>"));
     assert!(parse_opf_document(out.as_bytes()).is_ok());
 }
+
+#[test]
+fn preserves_extra_manifest_attrs_bindings_and_nested_collections() {
+    let xml = r##"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:extras</dc:identifier>
+    <dc:title>Extras Book</dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml" media-overlay="smil1" fallback="ch1-fb" data-custom="keep-me"/>
+    <item id="alt" href="images/alt.png" media-type="image/png"/>
+    <item id="ch1-fb" href="text/ch1.html" media-type="text/html"/>
+    <item id="smil1" href="smil/ch1.smil" media-type="application/smil+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="ch1"/>
+  </spine>
+  <bindings>
+    <mediaType media-type="application/x-demo" handler="h1"/>
+  </bindings>
+  <collection role="set">
+    <metadata><dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">Outer Set</dc:title></metadata>
+    <collection role="sub-set">
+      <link href="text/ch1.xhtml"/>
+    </collection>
+  </collection>
+</package>"##;
+
+    let mut doc = parse_opf_document(xml.as_bytes()).unwrap();
+    doc.set_first_dc("dc:title", "Extras Book (Edited)");
+    doc.manifest.retain(|i| i.id != "alt");
+
+    let out = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
+    assert!(out.contains("media-overlay=\"smil1\""));
+    assert!(out.contains("fallback=\"ch1-fb\""));
+    assert!(out.contains("data-custom=\"keep-me\""));
+    assert!(!out.contains("id=\"alt\""));
+    assert!(out.contains("<bindings>"));
+    assert!(out.contains("media-type=\"application/x-demo\""));
+    assert!(out.contains("<collection role=\"set\">"));
+    assert!(out.contains("<collection role=\"sub-set\">"));
+
+    // Verify a second round-trip keeps the preserved attributes and sections intact.
+    let reparsed = parse_opf_document(out.as_bytes()).unwrap();
+    assert_eq!(reparsed.first_dc("dc:title"), Some("Extras Book (Edited)"));
+    let out2 = String::from_utf8(serialize_opf_document(&reparsed).unwrap()).unwrap();
+    assert!(out2.contains("media-overlay=\"smil1\""));
+    assert!(out2.contains("fallback=\"ch1-fb\""));
+    assert!(out2.contains("data-custom=\"keep-me\""));
+    assert!(out2.contains("<bindings>"));
+    assert!(out2.contains("<collection role=\"sub-set\">"));
+}

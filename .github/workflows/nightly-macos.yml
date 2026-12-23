@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build-macos:
     name: Nightly macOS DMGs
-    runs-on: macos-latest
+    runs-on: macos-15
     outputs:
       version: ${{ steps.meta.outputs.version }}
     steps:

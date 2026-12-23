@@ -2,8 +2,8 @@ use crate::{
     cover::{build_image_inventory, next_unique_image_location, next_unique_manifest_id},
     metadata::{parse_opf_document, serialize_opf_document, OpfDocument},
     types::{
-        checked_resolve_opf_href, is_safe_zip_path, mime_for_image_path, resolve_opf_href,
-        ImageAsset, ManifestItem, MetaEntry, Prefs, SaveReport,
+        checked_resolve_opf_href, is_safe_zip_path, mime_for_image_path, percent_decode_path,
+        resolve_opf_href, ImageAsset, ManifestItem, MetaEntry, Prefs, SaveReport,
     },
 };
 use anyhow::{bail, Context, Result};
@@ -110,9 +110,12 @@ impl EpubBook {
         let container_xml = entries
             .get("META-INF/container.xml")
             .ok_or_else(|| anyhow::anyhow!("EPUB is missing META-INF/container.xml"))?;
-        let opf_path = parse_container_rootfile(container_xml)?;
+        let raw_opf_path = parse_container_rootfile(container_xml)?;
+        let opf_path = percent_decode_path(&raw_opf_path).ok_or_else(|| {
+            anyhow::anyhow!("Invalid percent-encoding in OPF rootfile path: {raw_opf_path}")
+        })?;
         if !is_safe_zip_path(&opf_path) {
-            bail!("Unsafe OPF rootfile path in container.xml: {opf_path}");
+            bail!("Unsafe OPF rootfile path in container.xml: {raw_opf_path}");
         }
         let opf_bytes = entries
             .get(&opf_path)
@@ -254,8 +257,6 @@ impl EpubBook {
             staged_opf.touch_modified_now();
         }
         let opf_bytes = serialize_opf_document(&staged_opf)?;
-        let mut staged_entries = self.entries.clone();
-        staged_entries.insert(self.opf_path.clone(), opf_bytes.clone());
 
         let parent_dir = target_path
             .parent()
@@ -265,8 +266,13 @@ impl EpubBook {
 
         let mut tmp = NamedTempFile::new_in(parent_dir)
             .with_context(|| format!("Unable to create temp file in {}", parent_dir.display()))?;
-        let entry_count = write_max_compressed_epub(tmp.as_file_mut(), &staged_entries)?;
+        let entry_count = write_max_compressed_epub_with_override(
+            tmp.as_file_mut(),
+            &self.entries,
+            Some((&self.opf_path, &opf_bytes)),
+        )?;
         tmp.as_file_mut().flush()?;
+        tmp.as_file().sync_all()?;
 
         let saved_bytes = tmp.as_file().metadata()?.len();
         let original_bytes = self.original_size_bytes;
@@ -301,6 +307,14 @@ pub fn write_max_compressed_epub<W: Write + std::io::Seek>(
     writer: W,
     entries: &BTreeMap<String, Vec<u8>>,
 ) -> Result<usize> {
+    write_max_compressed_epub_with_override(writer, entries, None)
+}
+
+fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
+    writer: W,
+    entries: &BTreeMap<String, Vec<u8>>,
+    override_entry: Option<(&str, &[u8])>,
+) -> Result<usize> {
     let mut zip = ZipWriter::new(writer);
 
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -311,10 +325,17 @@ pub fn write_max_compressed_epub<W: Write + std::io::Seek>(
         .compression_method(CompressionMethod::Deflated)
         .compression_level(Some(MAX_DEFLATE_LEVEL));
 
+    let mut seen_lower: BTreeSet<String> = BTreeSet::new();
+    let mut wrote_override = false;
     let mut count = 1usize;
-    for (path, data) in entries {
+
+    let write_one = |zip: &mut ZipWriter<W>,
+                     seen_lower: &mut BTreeSet<String>,
+                     path: &str,
+                     data: &[u8]|
+     -> Result<bool> {
         if path == "mimetype" {
-            continue;
+            return Ok(false);
         }
         if path.eq_ignore_ascii_case("mimetype") {
             bail!("Refusing to write non-canonical mimetype entry path: {path}");
@@ -322,9 +343,31 @@ pub fn write_max_compressed_epub<W: Write + std::io::Seek>(
         if !is_safe_zip_path(path) {
             bail!("Refusing to write unsafe archive path: {path}");
         }
+        if !seen_lower.insert(path.to_ascii_lowercase()) {
+            bail!("Refusing to write case-colliding archive path: {path}");
+        }
         zip.start_file(path, deflated)?;
         zip.write_all(data)?;
-        count += 1;
+        Ok(true)
+    };
+
+    for (path, data) in entries {
+        let payload: &[u8] = match override_entry {
+            Some((ov_path, ov_data)) if path == ov_path => {
+                wrote_override = true;
+                ov_data
+            }
+            _ => data.as_slice(),
+        };
+        if write_one(&mut zip, &mut seen_lower, path, payload)? {
+            count += 1;
+        }
+    }
+
+    if let Some((ov_path, ov_data)) = override_entry {
+        if !wrote_override && write_one(&mut zip, &mut seen_lower, ov_path, ov_data)? {
+            count += 1;
+        }
     }
 
     zip.finish()?;

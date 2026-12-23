@@ -120,12 +120,23 @@ fn count_xhtml_refs(xhtml_blobs: &[String], archive_path: &str, href: &str) -> u
         .count()
 }
 
+pub const MAX_IMAGE_DIMENSION: u32 = 16_384;
+pub const MAX_IMAGE_ALLOC_BYTES: u64 = 128 * 1024 * 1024;
+
+pub fn preview_image_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
+    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
+    limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
+    limits
+}
+
 fn decode_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    image::ImageReader::new(std::io::Cursor::new(bytes))
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
-        .ok()?
-        .into_dimensions()
-        .ok()
+        .ok()?;
+    reader.limits(preview_image_limits());
+    reader.into_dimensions().ok()
 }
 
 fn sanitize_segment(raw: &str, allow_dot: bool) -> String {
@@ -170,6 +181,10 @@ pub fn next_unique_image_location(
         .and_then(|i| i.href.rsplit_once('/').map(|(d, _)| d.to_string()))
         .unwrap_or_else(|| "images".to_string());
 
+    let existing_lower: BTreeSet<String> = entries
+        .keys()
+        .map(|k| k.to_ascii_lowercase())
+        .collect();
     let mut attempt = 0usize;
     loop {
         let candidate_name = if attempt == 0 {
@@ -183,7 +198,7 @@ pub fn next_unique_image_location(
             format!("{image_dir}/{candidate_name}")
         };
         let archive_path = resolve_opf_href(opf_path, &href);
-        if !entries.contains_key(&archive_path) {
+        if !existing_lower.contains(&archive_path.to_ascii_lowercase()) {
             return (href, archive_path);
         }
         attempt += 1;

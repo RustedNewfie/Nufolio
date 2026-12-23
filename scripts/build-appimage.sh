@@ -126,9 +126,26 @@ if [[ -z "$appimagetool_bin" ]]; then
     appimagetool_bin="$(command -v appimagetool)"
   else
     appimagetool_bin="${stage_root}/appimagetool-${host_arch}.AppImage"
-    tool_url="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${host_arch}.AppImage"
-    echo "Downloading appimagetool (${host_arch})..."
+    appimagetool_version="${APPIMAGETOOL_VERSION:-1.9.1}"
+    tool_url="${APPIMAGETOOL_URL:-https://github.com/AppImage/appimagetool/releases/download/${appimagetool_version}/appimagetool-${host_arch}.AppImage}"
+    expected_sha256="${APPIMAGETOOL_SHA256:-}"
+    if [[ -z "$expected_sha256" && "$appimagetool_version" == "1.9.1" && -z "${APPIMAGETOOL_URL:-}" ]]; then
+      case "$host_arch" in
+        x86_64)  expected_sha256="e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03" ;;
+        aarch64) expected_sha256="d6a061996de690434996c2a523eafedd0a23780aaf02d69ce364537e71607e94" ;;
+      esac
+    fi
+    if [[ -z "$expected_sha256" ]]; then
+      echo "ERROR: No pinned SHA-256 for appimagetool '${appimagetool_version}' (${host_arch}). Set APPIMAGETOOL_SHA256 explicitly." >&2
+      exit 1
+    fi
+    if ! command -v sha256sum >/dev/null 2>&1; then
+      echo "ERROR: sha256sum is required to verify downloaded appimagetool." >&2
+      exit 1
+    fi
+    echo "Downloading appimagetool ${appimagetool_version} (${host_arch})..."
     curl -fsSL "$tool_url" -o "$appimagetool_bin"
+    printf '%s  %s\n' "$expected_sha256" "$appimagetool_bin" | sha256sum -c -
     chmod 755 "$appimagetool_bin"
   fi
 fi
