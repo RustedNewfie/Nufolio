@@ -2,7 +2,7 @@
 ; Build via: scripts\build-windows.ps1 (passes /DAppVersion and /DExePath)
 
 #ifndef AppVersion
-  #define AppVersion "0.0.5"
+  #define AppVersion "0.0.6"
 #endif
 #ifndef ExePath
   #define ExePath "..\..\target\x86_64-pc-windows-msvc\release\nufolio-epub-editor.exe"
