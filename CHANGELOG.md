@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.0.5] - 2026-12-22
 
 ### Fixed
+- **Secure image decoding:** explicit limits on image dimensions and decoder memory allocation prevent resource exhaustion from crafted images (native + web preview), with regression tests (40 total).
+- **AppImage tooling pinned:** `scripts/build-appimage.sh` downloads appimagetool 1.9.1 (was the rolling `continuous` build) and verifies its pinned SHA-256 per architecture before running it.
+- **Workflow hardening:** CI and release workflows declare least-privilege `permissions: contents: read`; macOS jobs run on `macos-15`.
+- Applied `cargo fmt` and synced the README test counts (40).
 - Linux CI/release `rust-cache` is now keyed by runner (`key: ${{ matrix.runner }}`); the stale ubuntu-24.04 cache restored on ubuntu-22.04-arm broke `cargo check` (`can't find crate for eframe`).
 - Regenerated the DMG installer background for v0.0.5 (660×440).
 - Regenerated `Cargo.lock` for 0.0.5 (root package was still 0.0.4, breaking `--locked` CI) and applied `cargo fmt`.
