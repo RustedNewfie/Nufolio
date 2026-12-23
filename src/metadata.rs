@@ -1,5 +1,5 @@
+use crate::error::{EpubError, Result};
 use crate::types::{EpubVersion, ManifestItem, MetaEntry, MetaKind};
-use anyhow::{bail, Result};
 use chrono::Utc;
 use quick_xml::{
     events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event},
@@ -26,6 +26,7 @@ pub struct OpfDocument {
     nested_meta_xml: BTreeMap<u64, NestedMetaXml>,
     manifest_extra_attrs: BTreeMap<String, BTreeMap<String, String>>,
     extra_sections_raw: Vec<String>,
+    manifest_unknown_raw: Vec<String>,
     next_uid: u64,
 }
 
@@ -91,6 +92,25 @@ impl OpfDocument {
         });
     }
 
+    /// Names of metadata entries whose nested XML markup will be flattened
+    /// on save because the entry was edited (NO-03 warning surface).
+    pub fn nested_flatten_warnings(&self) -> Vec<String> {
+        self.metadata
+            .iter()
+            .filter(|entry| {
+                self.nested_meta_xml
+                    .get(&entry.uid)
+                    .is_some_and(|(val, attrs, _)| entry.value != *val || entry.attrs != *attrs)
+            })
+            .map(|entry| entry.name.clone())
+            .collect()
+    }
+
+    /// Raw unknown package-level sections preserved verbatim (NO-03).
+    pub fn extra_sections_raw(&self) -> &[String] {
+        &self.extra_sections_raw
+    }
+
     /// Updates or inserts EPUB 3 `dcterms:modified` in strict UTC `YYYY-MM-DDThh:mm:ssZ` format.
     pub fn set_modified_timestamp(&mut self, iso_utc: &str) {
         if let Some(entry) = self
@@ -138,8 +158,46 @@ impl OpfDocument {
     }
 }
 
+/// Decodes XML bytes as UTF-8 or UTF-16LE/BE (BOM or `<?xml` pattern),
+/// transcoding UTF-16 to UTF-8 text (NO-11).
+pub fn decode_xml_text(xml_bytes: &[u8]) -> Result<String> {
+    let utf16: Option<bool> = if xml_bytes.starts_with(&[0xFF, 0xFE]) {
+        Some(true)
+    } else if xml_bytes.starts_with(&[0xFE, 0xFF]) {
+        Some(false)
+    } else if xml_bytes.starts_with(&[0x3C, 0x00, 0x3F, 0x00]) {
+        Some(true)
+    } else if xml_bytes.starts_with(&[0x00, 0x3C, 0x00, 0x3F]) {
+        Some(false)
+    } else {
+        None
+    };
+    if let Some(little_endian) = utf16 {
+        if !xml_bytes.len().is_multiple_of(2) {
+            return Err(EpubError::invalid_opf("truncated UTF-16 XML"));
+        }
+        let units: Vec<u16> = xml_bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| {
+                if little_endian {
+                    u16::from_le_bytes([c[0], c[1]])
+                } else {
+                    u16::from_be_bytes([c[0], c[1]])
+                }
+            })
+            .collect();
+        let text = String::from_utf16(&units)
+            .map_err(|e| EpubError::invalid_opf(format!("invalid UTF-16 XML: {e}")))?;
+        return Ok(text.trim_start_matches('\u{feff}').to_string());
+    }
+    let text = std::str::from_utf8(xml_bytes)?;
+    Ok(text.trim_start_matches('\u{feff}').to_string())
+}
+
 pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
-    let raw_xml = std::str::from_utf8(xml_bytes)?.to_string();
+    let raw_xml = decode_xml_text(xml_bytes)?;
     let mut reader = Reader::from_str(&raw_xml);
     reader.config_mut().trim_text(false);
 
@@ -164,6 +222,10 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
     let mut spine_raw: Option<String> = None;
     let mut guide_raw: Option<String> = None;
     let mut extra_sections_raw: Vec<String> = Vec::new();
+    let mut manifest_unknown_raw: Vec<String> = Vec::new();
+    let mut manifest_unknown_span: Option<(usize, usize)> = None;
+    let mut saw_metadata = false;
+    let mut saw_manifest = false;
     let mut open_elements: Vec<String> = Vec::new();
     let mut buf = Vec::new();
 
@@ -175,26 +237,30 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                 let local = local_name(&qname).to_owned();
                 if open_elements.is_empty() {
                     if saw_package_root {
-                        bail!("OPF XML parse error: multiple root elements found (<{qname}>)");
+                        return Err(EpubError::invalid_opf(format!(
+                            "OPF XML parse error: multiple root elements found (<{qname}>)"
+                        )));
                     }
                     if local != "package" {
-                        bail!(
+                        return Err(EpubError::invalid_opf(format!(
                             "OPF XML parse error: expected <package> root element, found <{qname}>"
-                        );
+                        )));
                     }
                     saw_package_root = true;
                 }
                 let parent_depth = open_elements.len();
                 open_elements.push(qname.clone());
-                let attrs = read_attrs(&e);
+                let attrs = read_attrs(&e)?;
 
                 if parent_depth == 0 && local == "package" {
                     package_attrs = attrs;
-                } else if parent_depth == 1 && local == "metadata" && !in_metadata {
+                } else if parent_depth == 1 && local == "metadata" && !saw_metadata {
+                    saw_metadata = true;
                     in_metadata = true;
                     metadata_depth = 0;
                     metadata_attrs = attrs;
-                } else if parent_depth == 1 && local == "manifest" && !in_manifest {
+                } else if parent_depth == 1 && local == "manifest" && !saw_manifest {
+                    saw_manifest = true;
                     in_manifest = true;
                 } else if parent_depth == 1
                     && local == "spine"
@@ -208,11 +274,16 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     && guide_span.is_none()
                 {
                     guide_span = Some((pos_before, open_elements.len()));
-                } else if parent_depth == 1
-                    && (local == "bindings" || local == "collection")
-                    && extra_section_span.is_none()
-                {
+                } else if parent_depth == 1 && extra_section_span.is_none() {
+                    // NO-03: preserve any unknown (or duplicate) package-level
+                    // section verbatim instead of dropping it.
                     extra_section_span = Some((pos_before, open_elements.len()));
+                } else if in_manifest
+                    && parent_depth == 2
+                    && local != "item"
+                    && manifest_unknown_span.is_none()
+                {
+                    manifest_unknown_span = Some((pos_before, open_elements.len()));
                 } else if in_metadata {
                     if metadata_depth == 0 {
                         active_entry = Some(make_meta_entry(&mut next_uid, qname, &local, attrs));
@@ -236,15 +307,17 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                 let local = local_name(&qname).to_owned();
                 if open_elements.is_empty() {
                     if saw_package_root {
-                        bail!("OPF XML parse error: multiple root elements found (<{qname}>)");
+                        return Err(EpubError::invalid_opf(format!(
+                            "OPF XML parse error: multiple root elements found (<{qname}>)"
+                        )));
                     }
                     if local != "package" {
-                        bail!(
+                        return Err(EpubError::invalid_opf(format!(
                             "OPF XML parse error: expected <package> root element, found <{qname}>"
-                        );
+                        )));
                     }
                     saw_package_root = true;
-                    package_attrs = read_attrs(&e);
+                    package_attrs = read_attrs(&e)?;
                 } else if open_elements.len() == 1
                     && local == "spine"
                     && spine_raw.is_none()
@@ -263,21 +336,25 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         guide_raw =
                             Some(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
                     }
-                } else if open_elements.len() == 1
-                    && (local == "bindings" || local == "collection")
-                    && extra_section_span.is_none()
-                {
+                } else if open_elements.len() == 1 && extra_section_span.is_none() {
                     if let Some(slice) = raw_xml.get(pos_before..pos_after) {
                         extra_sections_raw
                             .push(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
                     }
+                } else if in_manifest && open_elements.len() == 2 && local != "item" {
+                    if let Some(slice) = raw_xml.get(pos_before..pos_after) {
+                        manifest_unknown_raw.push(format!(
+                            "    {}",
+                            slice.trim_start_matches('\u{feff}').trim()
+                        ));
+                    }
                 } else if in_metadata && metadata_depth == 0 {
-                    let attrs = read_attrs(&e);
+                    let attrs = read_attrs(&e)?;
                     metadata.push(make_meta_entry(&mut next_uid, qname, &local, attrs));
                 } else if in_metadata && metadata_depth > 0 {
                     active_entry_has_nested = true;
                 } else if in_manifest && local == "item" && open_elements.len() == 2 {
-                    let attrs = read_attrs(&e);
+                    let attrs = read_attrs(&e)?;
                     let (item, extras) = item_from_attrs(attrs);
                     if !extras.is_empty() && !item.id.is_empty() {
                         manifest_extra_attrs.insert(item.id.clone(), extras);
@@ -287,9 +364,10 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
             }
             Ok(Event::Text(t)) => {
                 if let Some(entry) = active_entry.as_mut() {
-                    entry
-                        .value
-                        .push_str(&quick_xml::escape::unescape(&t.xml10_content())?);
+                    entry.value.push_str(
+                        &quick_xml::escape::unescape(&t.xml10_content())
+                            .map_err(|e| EpubError::invalid_opf(e.to_string()))?,
+                    );
                 }
             }
             Ok(Event::CData(c)) => {
@@ -300,9 +378,10 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
             Ok(Event::GeneralRef(r)) => {
                 if let Some(entry) = active_entry.as_mut() {
                     let reference = format!("&{};", r.xml10_content());
-                    entry
-                        .value
-                        .push_str(&quick_xml::escape::unescape(&reference)?);
+                    entry.value.push_str(
+                        &quick_xml::escape::unescape(&reference)
+                            .map_err(|e| EpubError::invalid_opf(e.to_string()))?,
+                    );
                 }
             }
             Ok(Event::End(e)) => {
@@ -310,7 +389,11 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                 let qname = e.name().as_ref().to_owned();
                 match open_elements.pop() {
                     Some(open) if open == qname => {}
-                    _ => bail!("OPF XML parse error: unexpected closing tag </{qname}>"),
+                    _ => {
+                        return Err(EpubError::invalid_opf(format!(
+                            "OPF XML parse error: unexpected closing tag </{qname}>"
+                        )))
+                    }
                 }
                 let closed_depth = open_elements.len() + 1;
                 let local = local_name(&qname);
@@ -338,6 +421,17 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         if let Some(slice) = raw_xml.get(start..pos_after) {
                             extra_sections_raw
                                 .push(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
+                        }
+                    }
+                }
+                if let Some((start, target_depth)) = manifest_unknown_span {
+                    if closed_depth == target_depth {
+                        manifest_unknown_span = None;
+                        if let Some(slice) = raw_xml.get(start..pos_after) {
+                            manifest_unknown_raw.push(format!(
+                                "    {}",
+                                slice.trim_start_matches('\u{feff}').trim()
+                            ));
                         }
                     }
                 }
@@ -383,27 +477,40 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
             }
             Ok(Event::Eof) => {
                 if let Some(unclosed) = open_elements.last() {
-                    bail!("OPF XML parse error: unclosed element <{unclosed}>");
+                    return Err(EpubError::invalid_opf(format!(
+                        "OPF XML parse error: unclosed element <{unclosed}>"
+                    )));
                 }
                 break;
             }
-            Err(err) => bail!("OPF XML parse error: {err}"),
+            Err(err) => {
+                return Err(EpubError::invalid_opf(format!(
+                    "OPF XML parse error: {err}"
+                )))
+            }
             _ => {}
         }
         buf.clear();
     }
 
     if !saw_package_root {
-        bail!("OPF XML parse error: missing <package> root element");
+        return Err(EpubError::invalid_opf(
+            "OPF XML parse error: missing <package> root element",
+        ));
     }
-    let spine_raw = spine_raw
-        .ok_or_else(|| anyhow::anyhow!("OPF XML parse error: missing required <spine> element"))?;
+    let spine_raw = spine_raw.ok_or_else(|| {
+        EpubError::invalid_opf("OPF XML parse error: missing required <spine> element")
+    })?;
 
+    // NO-11: normalize version; missing becomes 3.0, unknown majors reject.
     let raw_version = package_attrs
         .get("version")
         .cloned()
         .unwrap_or_else(|| "3.0".into());
-    let version = EpubVersion::from_opf_version(&raw_version);
+    let version = EpubVersion::parse_opf_version(&raw_version).ok_or_else(|| {
+        EpubError::invalid_opf(format!("unsupported OPF version '{raw_version}'"))
+    })?;
+    package_attrs.insert("version".into(), version.as_str().into());
 
     if !package_attrs.contains_key("xmlns") {
         package_attrs.insert("xmlns".into(), "http://www.idpf.org/2007/opf".into());
@@ -427,6 +534,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
         nested_meta_xml,
         manifest_extra_attrs,
         extra_sections_raw,
+        manifest_unknown_raw,
         next_uid,
     })
 }
@@ -459,7 +567,7 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
         for (k, v) in &entry.attrs {
             el.push_attribute((k.as_str(), v.as_str()));
         }
-        if entry.value.is_empty() && entry.kind == MetaKind::Meta {
+        if entry.value.is_empty() && entry.kind != MetaKind::DublinCore {
             writer.write_event(Event::Empty(el))?;
         } else {
             writer.write_event(Event::Start(el))?;
@@ -488,6 +596,10 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
         }
         writer.write_event(Event::Empty(el))?;
     }
+    for raw in &doc.manifest_unknown_raw {
+        writer.get_mut().write_all(b"\n")?;
+        writer.get_mut().write_all(raw.as_bytes())?;
+    }
     writer.write_event(Event::End(BytesEnd::new("manifest")))?;
 
     let mut out = String::from_utf8(writer.into_inner().into_inner())?;
@@ -506,15 +618,26 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
     Ok(out.into_bytes())
 }
 
-fn read_attrs(e: &BytesStart<'_>) -> BTreeMap<String, String> {
+fn read_attrs(e: &BytesStart<'_>) -> Result<BTreeMap<String, String>> {
+    // NO-03: attribute errors (bad entities, duplicates) propagate instead
+    // of silently dropping the attribute.
     let mut map = BTreeMap::new();
-    for attr in e.attributes().flatten() {
+    for attr in e.attributes() {
+        let attr =
+            attr.map_err(|err| EpubError::invalid_opf(format!("OPF XML attribute error: {err}")))?;
         let key = attr.key.as_ref().to_owned();
-        if let Ok(val) = attr.normalized_value(XmlVersion::Implicit1_0) {
-            map.insert(key, val.into_owned());
+        let val = attr
+            .normalized_value(XmlVersion::Implicit1_0)
+            .map_err(|err| {
+                EpubError::invalid_opf(format!("OPF XML attribute value error: {err}"))
+            })?;
+        if map.insert(key.clone(), val.into_owned()).is_some() {
+            return Err(EpubError::invalid_opf(format!(
+                "OPF XML duplicate attribute '{key}'"
+            )));
         }
     }
-    map
+    Ok(map)
 }
 
 fn item_from_attrs(
@@ -543,8 +666,12 @@ fn make_meta_entry(
     *next_uid += 1;
     let kind = if local == "meta" {
         MetaKind::Meta
-    } else {
+    } else if local == "link" {
+        MetaKind::Link
+    } else if name.starts_with("dc:") {
         MetaKind::DublinCore
+    } else {
+        MetaKind::Other
     };
     MetaEntry {
         uid,

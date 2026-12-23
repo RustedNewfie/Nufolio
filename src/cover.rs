@@ -1,8 +1,8 @@
 use crate::{
+    error::{EpubError, Result},
     metadata::OpfDocument,
-    types::{mime_for_image_path, resolve_opf_href, ImageAsset},
+    types::{mime_for_image_path, resolve_archive_href, resolve_opf_href, ImageAsset},
 };
-use anyhow::{bail, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -16,11 +16,8 @@ pub fn build_image_inventory(
     entries: &BTreeMap<String, Vec<u8>>,
 ) -> Vec<ImageAsset> {
     let cover_id = opf.active_cover_id();
-    let xhtml_blobs: Vec<String> = entries
-        .iter()
-        .filter(|(p, _)| is_xhtml_path(p))
-        .map(|(_, data)| String::from_utf8_lossy(data).into_owned())
-        .collect();
+    // NO-10: one pass over referencing documents, not one rescan per image.
+    let references = ReferenceIndex::build(entries);
 
     let mut seen_paths = BTreeSet::new();
     let mut assets = Vec::new();
@@ -34,7 +31,7 @@ pub fn build_image_inventory(
         let data = entries.get(&archive_path);
         let size_bytes = data.map(|d| d.len()).unwrap_or(0);
         let dimensions = data.and_then(|d| decode_dimensions(d));
-        let xhtml_refs = count_xhtml_refs(&xhtml_blobs, &archive_path, &item.href);
+        let xhtml_refs = references.count_for(&archive_path);
 
         assets.push(ImageAsset {
             id: item.id.clone(),
@@ -56,7 +53,7 @@ pub fn build_image_inventory(
         let Some(mime) = mime_for_image_path(Path::new(path)) else {
             continue;
         };
-        let xhtml_refs = count_xhtml_refs(&xhtml_blobs, path, path);
+        let xhtml_refs = references.count_for(path);
         assets.push(ImageAsset {
             id: "(orphan)".into(),
             href: path.clone(),
@@ -78,47 +75,150 @@ pub fn build_image_inventory(
     assets
 }
 
-fn is_xhtml_path(path: &str) -> bool {
+fn is_referencing_doc(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
-    lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm")
+    [".xhtml", ".html", ".htm", ".css", ".ncx", ".svg"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
 }
 
-fn is_name_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || ch == '.' || ch == '-' || ch == '_'
-}
-
-fn doc_contains_bounded(doc: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return false;
+/// Extracts archive paths referenced by one document (NO-10): `href`/`src`/
+/// `xlink:href` attributes and CSS `url(...)`, percent-decoded and resolved
+/// relative to the document through the single href resolver. External,
+/// fragment-only, and root-escaping references are ignored; mere filename
+/// mentions in text do not count.
+pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
+    let lower = text.to_ascii_lowercase();
+    let bytes = text.as_bytes();
+    let mut out: Vec<String> = Vec::new();
+    let push_ref = |raw: &str, out: &mut Vec<String>| {
+        let raw = raw.trim().trim_matches(|c| c == '"' || c == '\'');
+        if raw.is_empty()
+            || raw.starts_with('#')
+            || raw.contains("://")
+            || raw.starts_with("data:")
+            || raw.starts_with("mailto:")
+        {
+            return;
+        }
+        if let Some(resolved) = resolve_archive_href(doc_path, raw) {
+            if !out.contains(&resolved) {
+                out.push(resolved);
+            }
+        }
+    };
+    for attr in ["xlink:href", "href", "src"] {
+        let mut from = 0usize;
+        while let Some(rel) = lower[from..].find(attr) {
+            let start = from + rel;
+            let after = start + attr.len();
+            // Attribute name must not be part of a longer name (data-src).
+            let prev_ok = start == 0
+                || !matches!(bytes[start - 1], b'-' | b'_' | b':')
+                    && !bytes[start - 1].is_ascii_alphanumeric();
+            let mut idx = after;
+            while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
+                idx += 1;
+            }
+            if prev_ok && idx < bytes.len() && bytes[idx] == b'=' {
+                idx += 1;
+                while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
+                    idx += 1;
+                }
+                if idx < bytes.len() && (bytes[idx] == b'"' || bytes[idx] == b'\'') {
+                    let quote = bytes[idx];
+                    let val_start = idx + 1;
+                    if let Some(end_rel) = text[val_start..].find(quote as char) {
+                        push_ref(&text[val_start..val_start + end_rel], &mut out);
+                    }
+                } else {
+                    let val_start = idx;
+                    while idx < bytes.len()
+                        && !bytes[idx].is_ascii_whitespace()
+                        && bytes[idx] != b'>'
+                    {
+                        idx += 1;
+                    }
+                    push_ref(&text[val_start..idx], &mut out);
+                }
+            }
+            from = after;
+        }
     }
     let mut from = 0usize;
-    while let Some(rel) = doc[from..].find(needle) {
-        let start = from + rel;
-        let end = start + needle.len();
-        let prev_ok = doc[..start]
-            .chars()
-            .next_back()
-            .map(|c| !is_name_char(c))
-            .unwrap_or(true);
-        let next_ok = doc[end..]
-            .chars()
-            .next()
-            .map(|c| !is_name_char(c))
-            .unwrap_or(true);
-        if prev_ok && next_ok {
-            return true;
+    while let Some(rel) = lower[from..].find("url(") {
+        let start = from + rel + 4;
+        if let Some(end_rel) = text[start..].find(')') {
+            push_ref(&text[start..start + end_rel], &mut out);
         }
-        from = start + needle.len().max(1);
+        from = start;
     }
-    false
+    out
 }
 
-fn count_xhtml_refs(xhtml_blobs: &[String], archive_path: &str, href: &str) -> usize {
-    let file_name = archive_path.rsplit('/').next().unwrap_or(archive_path);
-    xhtml_blobs
-        .iter()
-        .filter(|doc| doc_contains_bounded(doc, file_name) || doc_contains_bounded(doc, href))
-        .count()
+/// Document-reference counts per archive path, built in a single pass over
+/// referencing documents (NO-10).
+#[derive(Clone, Debug, Default)]
+pub struct ReferenceIndex {
+    counts: BTreeMap<String, usize>,
+}
+
+impl ReferenceIndex {
+    pub fn build(entries: &BTreeMap<String, Vec<u8>>) -> Self {
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for (path, data) in entries {
+            if !is_referencing_doc(path) {
+                continue;
+            }
+            let text = String::from_utf8_lossy(data);
+            for target in extract_document_references(path, &text) {
+                *counts.entry(target).or_insert(0) += 1;
+            }
+        }
+        Self { counts }
+    }
+
+    pub fn count_for(&self, archive_path: &str) -> usize {
+        self.counts.get(archive_path).copied().unwrap_or(0)
+    }
+}
+
+/// Cache for [`ReferenceIndex`] keyed by a fingerprint of the referencing
+/// documents, so repeated inventory builds do not rescan (NO-10).
+#[derive(Clone, Debug, Default)]
+pub struct ReferenceCache {
+    fingerprint: u64,
+    index: Option<ReferenceIndex>,
+}
+
+impl ReferenceCache {
+    pub fn get_or_build(&mut self, entries: &BTreeMap<String, Vec<u8>>) -> &ReferenceIndex {
+        let fingerprint = entries_fingerprint(entries);
+        if self.index.is_none() || self.fingerprint != fingerprint {
+            self.index = Some(ReferenceIndex::build(entries));
+            self.fingerprint = fingerprint;
+        }
+        self.index.as_ref().expect("index just built")
+    }
+}
+
+fn entries_fingerprint(entries: &BTreeMap<String, Vec<u8>>) -> u64 {
+    // FNV-1a over referencing-document paths and bytes.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for (path, data) in entries {
+        if is_referencing_doc(path) {
+            mix(path.as_bytes());
+            mix(&data.len().to_le_bytes());
+            mix(data);
+        }
+    }
+    hash
 }
 
 pub const MAX_IMAGE_DIMENSION: u32 = 16_384;
@@ -287,9 +387,11 @@ fn avif_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
 /// dimension/allocation limits, SVG must be plain UTF-8 without entities.
 pub fn validate_imported_image(media_type: &str, bytes: &[u8]) -> Result<()> {
     let sniffed = sniff_image_media_type(bytes)
-        .ok_or_else(|| anyhow::anyhow!("Unrecognized or corrupt image data"))?;
+        .ok_or_else(|| EpubError::image_rejected("Unrecognized or corrupt image data"))?;
     if sniffed != media_type {
-        bail!("Image content ({sniffed}) does not match declared type ({media_type})");
+        return Err(EpubError::image_rejected(format!(
+            "Image content ({sniffed}) does not match declared type ({media_type})"
+        )));
     }
     match media_type {
         "image/svg+xml" => {
@@ -297,16 +399,20 @@ pub fn validate_imported_image(media_type: &str, bytes: &[u8]) -> Result<()> {
                 return Ok(()); // .svgz, gzip header verified by sniff
             }
             let text = std::str::from_utf8(bytes)
-                .map_err(|_| anyhow::anyhow!("SVG image is not valid UTF-8"))?;
+                .map_err(|_| EpubError::image_rejected("SVG image is not valid UTF-8"))?;
             if text.to_ascii_lowercase().contains("<!entity") {
-                bail!("SVG image with <!ENTITY declarations is not accepted");
+                return Err(EpubError::image_rejected(
+                    "SVG image with <!ENTITY declarations is not accepted",
+                ));
             }
             Ok(())
         }
         "image/avif" => {
             if let Some((w, h)) = avif_dimensions(bytes) {
                 if w == 0 || h == 0 || w > MAX_IMAGE_DIMENSION || h > MAX_IMAGE_DIMENSION {
-                    bail!("AVIF dimensions {w}x{h} exceed limit {MAX_IMAGE_DIMENSION}");
+                    return Err(EpubError::image_rejected(format!(
+                        "AVIF dimensions {w}x{h} exceed limit {MAX_IMAGE_DIMENSION}"
+                    )));
                 }
             }
             Ok(())
@@ -314,13 +420,15 @@ pub fn validate_imported_image(media_type: &str, bytes: &[u8]) -> Result<()> {
         _ => {
             let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
                 .with_guessed_format()
-                .map_err(|e| anyhow::anyhow!("Corrupt image header: {e}"))?;
+                .map_err(|e| EpubError::image_rejected(format!("Corrupt image header: {e}")))?;
             reader.limits(preview_image_limits());
-            let (w, h) = reader
-                .into_dimensions()
-                .map_err(|e| anyhow::anyhow!("Corrupt or oversized image header: {e}"))?;
+            let (w, h) = reader.into_dimensions().map_err(|e| {
+                EpubError::image_rejected(format!("Corrupt or oversized image header: {e}"))
+            })?;
             if w == 0 || h == 0 || w > MAX_IMAGE_DIMENSION || h > MAX_IMAGE_DIMENSION {
-                bail!("Image dimensions {w}x{h} exceed limit {MAX_IMAGE_DIMENSION}");
+                return Err(EpubError::image_rejected(format!(
+                    "Image dimensions {w}x{h} exceed limit {MAX_IMAGE_DIMENSION}"
+                )));
             }
             Ok(())
         }

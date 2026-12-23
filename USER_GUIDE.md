@@ -66,14 +66,15 @@ The left panel displays the **Cover Preview** alongside every image inside the E
 
 The right panel offers three synchronized views:
 
-1. **Metadata**: Structured form for core Dublin Core elements (Title, Subtitle, Author with MARC relator role & file-as, Language, Identifier / ISBN / UUID, Publisher, Publication Date, Series / Collection, Subjects, Rights, Description) and EPUB 3 `dcterms:modified`.
+1. **Metadata**: Structured form for core Dublin Core elements (Title, Author, Language, Identifier / ISBN / UUID, Publisher, Publication Date, Subjects, Rights, Description). Fields are repeatable: use **Add value** for additional creators/subjects/titles and **×** to remove a value. A **Validation** panel above the editor flags missing/empty identifier, title, or language, duplicate manifest IDs, missing manifest files, and dangling cover pointers; saving with validation problems asks for confirmation first. **Undo** (toolbar or Cmd/Ctrl+Z) reverts metadata, cover, and image changes.
 2. **All Tags**: Ordered raw table of every `<dc:*>` and `<meta>` entry inside `content.opf`, allowing you to add, edit, reorder, or delete individual tags while preserving unknown third-party metadata.
 3. **OPF XML**: Read-only live XML preview showing the exact serialized `<metadata>` and `<manifest>` that will be written on save.
 
 ## 5. Saving & Maximum Compression
 
-- **Save** *(default)*: Safely writes to a temporary file alongside the original EPUB and atomically replaces the original file.
+- **Save** *(default)*: Safely writes to a temporary file alongside the original EPUB and atomically replaces the original file. If the file changed on disk since it was opened, Save refuses instead of overwriting the external edit (use **Save As** to write elsewhere). Saving through a symlink updates the real file and keeps the link; original file permissions are preserved.
 - **Save As**: Opens a file dialog so you can choose a new target filename and folder.
+- **Shortcuts**: Cmd/Ctrl+O open, Cmd/Ctrl+S save, Cmd/Ctrl+Shift+S save as, Cmd/Ctrl+Z undo. The status log at the bottom can be expanded with **Show log**.
 
 On every save, Nufolio writes `mimetype` **first and uncompressed (`Stored`)** per the EPUB OCF specification, then compresses every remaining file at **DEFLATE level 9 (maximum compression)** and logs the before/after file size difference.
 

@@ -92,7 +92,7 @@ fn no02_rejects_corrupt_mislabelled_and_oversized_imports() {
             true
         )
         .is_err());
-    assert!(!book.dirty);
+    assert!(!book.is_dirty());
     assert!(book.list_images().is_empty());
 }
 
@@ -154,19 +154,21 @@ fn no06_remove_image_cleans_duplicates_attrs_and_warns() {
     let mut book = EpubBook::open(&path).unwrap();
     let warnings = book.remove_image("OEBPS/images/cover.png").unwrap();
     assert!(
-        warnings.iter().any(|w| w.contains("guide")),
+        warnings.iter().any(|w| w.to_string().contains("guide")),
         "guide warning: {warnings:?}"
     );
     assert!(
-        warnings.iter().any(|w| w.contains("styles.css")),
+        warnings
+            .iter()
+            .any(|w| w.to_string().contains("styles.css")),
         "css warning: {warnings:?}"
     );
     assert!(
-        warnings.iter().any(|w| w.contains("ch1.xhtml")),
+        warnings.iter().any(|w| w.to_string().contains("ch1.xhtml")),
         "xhtml warning: {warnings:?}"
     );
-    assert!(book.opf.manifest.iter().all(|i| !i.is_image()));
-    assert!(book.opf.active_cover_id().is_none());
+    assert!(book.opf().manifest.iter().all(|i| !i.is_image()));
+    assert!(book.opf().active_cover_id().is_none());
     let xml = book.serialized_opf_xml().unwrap();
     assert!(!xml.contains("media-overlay"), "extra attrs purged: {xml}");
     assert!(
@@ -195,8 +197,8 @@ fn no07_promote_orphan_to_cover_roundtrip() {
     let id = book
         .promote_orphan_image("images/orphan.png", true, true)
         .unwrap();
-    assert_eq!(book.opf.active_cover_id().as_deref(), Some(id.as_str()));
-    let item = book.opf.manifest.iter().find(|i| i.id == id).unwrap();
+    assert_eq!(book.opf().active_cover_id().as_deref(), Some(id.as_str()));
+    let item = book.opf().manifest.iter().find(|i| i.id == id).unwrap();
     assert_eq!(item.href, "../images/orphan.png");
     assert!(!book.list_images()[0].is_orphan);
     // Promoting again is idempotent; missing/corrupt orphans are rejected.
@@ -208,8 +210,7 @@ fn no07_promote_orphan_to_cover_roundtrip() {
     assert!(book
         .promote_orphan_image("images/nope.png", false, true)
         .is_err());
-    book.entries
-        .insert("images/bad.png".into(), b"junk".to_vec());
+    book.insert_archive_entry("images/bad.png".into(), b"junk".to_vec());
     assert!(book
         .promote_orphan_image("images/bad.png", false, true)
         .is_err());

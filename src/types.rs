@@ -1,4 +1,4 @@
-use crate::i18n::Language;
+use crate::i18n::{fill, Language, Translations};
 use std::{
     collections::BTreeMap,
     fs,
@@ -57,10 +57,22 @@ pub enum EpubVersion {
 
 impl EpubVersion {
     pub fn from_opf_version(raw: &str) -> Self {
-        if raw.trim().starts_with('2') {
-            Self::V2
-        } else {
-            Self::V3
+        Self::parse_opf_version(raw).unwrap_or(Self::V3)
+    }
+
+    /// Parses an OPF `version` attribute (NO-11): `2`, `2.0`, `2.0.1` map
+    /// to EPUB 2 and `3`, `3.0`, `3.2` to EPUB 3; anything else is `None`
+    /// so callers can reject instead of silently treating it as EPUB 3.
+    pub fn parse_opf_version(raw: &str) -> Option<Self> {
+        let mut parts = raw.trim().split('.');
+        let major: u32 = parts.next()?.parse().ok()?;
+        for part in parts {
+            part.parse::<u32>().ok()?;
+        }
+        match major {
+            2 => Some(Self::V2),
+            3 => Some(Self::V3),
+            _ => None,
         }
     }
 
@@ -83,6 +95,11 @@ impl EpubVersion {
 pub enum MetaKind {
     DublinCore,
     Meta,
+    /// EPUB 3 `<link>` element in metadata (NO-03), modeled separately so it
+    /// is never mistaken for a Dublin Core entry.
+    Link,
+    /// Unknown metadata element, preserved verbatim by name/attrs/value.
+    Other,
 }
 
 /// Ordered metadata entry mirroring Sigil's EPUB 2 & 3 Metadata Editor table.
@@ -426,43 +443,12 @@ pub fn percent_decode_path(raw: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// Resolves a relative href against the directory containing the OPF file inside the archive.
-pub fn resolve_opf_href(opf_path: &str, href: &str) -> String {
-    let raw_dir = match opf_path.rsplit_once('/') {
-        Some((dir, _)) => dir,
-        None => "",
-    };
-    let opf_dir = percent_decode_path(raw_dir).unwrap_or_else(|| raw_dir.to_string());
-    let stripped_href = href
-        .split('#')
-        .next()
-        .unwrap_or(href)
-        .split('?')
-        .next()
-        .unwrap_or(href);
-    let clean_href = percent_decode_path(stripped_href)
-        .unwrap_or_else(|| stripped_href.to_string())
-        .replace('\\', "/");
-    let combined = if opf_dir.is_empty() {
-        clean_href
-    } else {
-        format!("{opf_dir}/{clean_href}")
-    };
-    let mut parts: Vec<&str> = Vec::new();
-    for seg in combined.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            other => parts.push(other),
-        }
-    }
-    parts.join("/")
-}
-
-/// Resolves a relative OPF `href` and returns `None` if it is malformed, unsafe, or escapes the archive root.
-pub fn checked_resolve_opf_href(opf_path: &str, href: &str) -> Option<String> {
+/// Single href resolver (NO-15) shared by OPF manifest hrefs and document
+/// references (NO-10). Resolves `href` against the directory of
+/// `base_archive_path`, percent-decoding first. Returns `None` for empty,
+/// absolute, drive-letter, backslash, NUL, malformed-escape, or
+/// archive-root-escaping references.
+pub fn resolve_archive_href(base_archive_path: &str, href: &str) -> Option<String> {
     let stripped = href
         .split('#')
         .next()
@@ -478,10 +464,13 @@ pub fn checked_resolve_opf_href(opf_path: &str, href: &str) -> Option<String> {
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return None;
     }
-    let raw_opf_dir = opf_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-    let opf_dir = percent_decode_path(raw_opf_dir)?;
+    let raw_base_dir = base_archive_path
+        .rsplit_once('/')
+        .map(|(d, _)| d)
+        .unwrap_or("");
+    let base_dir = percent_decode_path(raw_base_dir)?;
     let mut parts: Vec<&str> = Vec::new();
-    for seg in opf_dir.split('/') {
+    for seg in base_dir.split('/') {
         if !seg.is_empty() && seg != "." {
             if seg == ".." {
                 return None;
@@ -507,6 +496,37 @@ pub fn checked_resolve_opf_href(opf_path: &str, href: &str) -> Option<String> {
     } else {
         None
     }
+}
+
+/// Resolves a relative href against the OPF directory. Lenient display form
+/// of [`resolve_archive_href`]: unsafe/escaping hrefs fall back to a plain
+/// normalized join so the UI can still show something; validation paths use
+/// [`checked_resolve_opf_href`].
+pub fn resolve_opf_href(opf_path: &str, href: &str) -> String {
+    if let Some(resolved) = resolve_archive_href(opf_path, href) {
+        return resolved;
+    }
+    let stripped = href.split('#').next().unwrap_or(href);
+    let clean = percent_decode_path(stripped)
+        .unwrap_or_else(|| stripped.to_string())
+        .replace('\\', "/");
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in clean.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.join("/")
+}
+
+/// Resolves a relative OPF `href` and returns `None` if it is malformed,
+/// unsafe, or escapes the archive root.
+pub fn checked_resolve_opf_href(opf_path: &str, href: &str) -> Option<String> {
+    resolve_archive_href(opf_path, href)
 }
 
 /// Infers image MIME type from a filename extension.
@@ -550,3 +570,44 @@ pub const MARC_RELATORS: &[(&str, &str)] = &[
     ("ctb", "Contributor"),
     ("pbl", "Publisher"),
 ];
+
+/// Pre-save validation issue (NO-05). `detail` carries the offending
+/// field/id/path; rendering is localized.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ValidationIssue {
+    MissingField { field: String },
+    EmptyField { field: String },
+    DuplicateManifestId { id: String },
+    MissingManifestFile { path: String },
+    DanglingCover { id: String },
+}
+
+impl ValidationIssue {
+    pub fn localize(&self, tr: &Translations) -> String {
+        match self {
+            Self::MissingField { field } => fill(tr.validation_missing_field, &[("field", field)]),
+            Self::EmptyField { field } => fill(tr.validation_empty_field, &[("field", field)]),
+            Self::DuplicateManifestId { id } => fill(tr.validation_duplicate_id, &[("id", id)]),
+            Self::MissingManifestFile { path } => {
+                fill(tr.validation_missing_file, &[("path", path)])
+            }
+            Self::DanglingCover { id } => fill(tr.validation_dangling_cover, &[("id", id)]),
+        }
+    }
+}
+
+impl std::fmt::Display for ValidationIssue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingField { field } => write!(f, "Missing required field: {field}"),
+            Self::EmptyField { field } => write!(f, "Empty field: {field}"),
+            Self::DuplicateManifestId { id } => write!(f, "Duplicate manifest ID: {id}"),
+            Self::MissingManifestFile { path } => {
+                write!(f, "Manifest file missing from archive: {path}")
+            }
+            Self::DanglingCover { id } => {
+                write!(f, "Cover points to missing manifest item: {id}")
+            }
+        }
+    }
+}

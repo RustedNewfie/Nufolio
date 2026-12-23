@@ -73,11 +73,11 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
     let file_submenu = Submenu::new(tr.menu_file, true);
     let open_label = format!("{}…", tr.btn_open_epub);
     let save_as_label = format!("{}…", tr.btn_save_as);
-    let open_item = MenuItem::new(&open_label, true, None);
+    let open_item = MenuItem::new(&open_label, true, "meta+KeyO".parse().ok());
     let open_id = open_item.id().clone();
-    let save_item = MenuItem::new(tr.btn_save, true, None);
+    let save_item = MenuItem::new(tr.btn_save, true, "meta+KeyS".parse().ok());
     let save_id = save_item.id().clone();
-    let save_as_item = MenuItem::new(&save_as_label, true, None);
+    let save_as_item = MenuItem::new(&save_as_label, true, "meta+shift+KeyS".parse().ok());
     let save_as_id = save_as_item.id().clone();
     let _ = file_submenu.append(&open_item);
     let _ = file_submenu.append(&PredefinedMenuItem::separator());
