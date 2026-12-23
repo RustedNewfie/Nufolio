@@ -509,7 +509,9 @@ fn read_attrs(e: &BytesStart<'_>) -> BTreeMap<String, String> {
     map
 }
 
-fn item_from_attrs(mut attrs: BTreeMap<String, String>) -> (ManifestItem, BTreeMap<String, String>) {
+fn item_from_attrs(
+    mut attrs: BTreeMap<String, String>,
+) -> (ManifestItem, BTreeMap<String, String>) {
     let item = ManifestItem {
         id: attrs.remove("id").unwrap_or_default(),
         href: attrs.remove("href").unwrap_or_default(),

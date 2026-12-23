@@ -181,10 +181,7 @@ pub fn next_unique_image_location(
         .and_then(|i| i.href.rsplit_once('/').map(|(d, _)| d.to_string()))
         .unwrap_or_else(|| "images".to_string());
 
-    let existing_lower: BTreeSet<String> = entries
-        .keys()
-        .map(|k| k.to_ascii_lowercase())
-        .collect();
+    let existing_lower: BTreeSet<String> = entries.keys().map(|k| k.to_ascii_lowercase()).collect();
     let mut attempt = 0usize;
     loop {
         let candidate_name = if attempt == 0 {
