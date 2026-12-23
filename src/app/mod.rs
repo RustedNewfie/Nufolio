@@ -407,12 +407,16 @@ impl App {
             return;
         }
         let decode_result = {
-            let Some(bytes) = self.book.as_ref().and_then(|b| b.entries().get(&path)) else {
+            let Some(bytes) = self
+                .book
+                .as_ref()
+                .and_then(|b| b.read_entry(&path).ok().flatten())
+            else {
                 self.cover_texture = None;
                 self.failed_preview_path = None;
                 return;
             };
-            image::ImageReader::new(std::io::Cursor::new(bytes))
+            image::ImageReader::new(std::io::Cursor::new(&bytes))
                 .with_guessed_format()
                 .map_err(|e| e.to_string())
                 .and_then(|mut reader| {

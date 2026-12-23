@@ -76,7 +76,7 @@ The right panel offers three synchronized views:
 - **Save As**: Opens a file dialog so you can choose a new target filename and folder.
 - **Shortcuts**: Cmd/Ctrl+O open, Cmd/Ctrl+S save, Cmd/Ctrl+Shift+S save as, Cmd/Ctrl+Z undo. The status log at the bottom can be expanded with **Show log**.
 
-On every save, Nufolio writes `mimetype` **first and uncompressed (`Stored`)** per the EPUB OCF specification, then compresses every remaining file at **DEFLATE level 9 (maximum compression)** and logs the before/after file size difference.
+On every save, Nufolio writes `mimetype` **first and uncompressed (`Stored`)** per the EPUB OCF specification, then stores pre-compressed media as-is and compresses every remaining file at **DEFLATE level 9 (maximum compression)**; entries are streamed from an on-disk snapshot, so large books are not held in RAM. It logs the before/after file size difference.
 
 ## 6. Settings & Themes
 

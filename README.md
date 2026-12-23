@@ -12,7 +12,7 @@
   <a href="https://github.com/RustedNewfie/Nufolio/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/RustedNewfie/Nufolio/ci.yml?style=flat-square&label=CI&color=black" alt="CI"></a> <a href="https://github.com/RustedNewfie/Nufolio/releases/latest"><img src="https://img.shields.io/github/v/release/RustedNewfie/Nufolio?style=flat-square&label=release&color=black" alt="Latest release"></a> <a href="https://github.com/RustedNewfie/Nufolio/releases"><img src="https://img.shields.io/github/downloads/RustedNewfie/Nufolio/total?style=flat-square&label=downloads&color=grey" alt="Downloads"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black?style=flat-square" alt="License: MIT"></a> <img src="https://img.shields.io/badge/Rust-1.96%2B-black?style=flat-square" alt="Rust"> <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-grey?style=flat-square" alt="macOS, Windows, Linux">
 </p>
 
-A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button or drag-and-drop), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **maximum DEFLATE level 9 ZIP compression**.
+A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button or drag-and-drop), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **lazy streaming entries** (media stored, text at DEFLATE level 9).
 
 > **v0.0.6:** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
@@ -32,7 +32,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
   - Writes EPUB 3 `properties="cover-image"` and optional EPUB 2 `<meta name="cover">` fallback for Sigil parity.
 - **Maximum Spec-Compliant ZIP Compression:**
   - `mimetype` is always written **first and uncompressed (`Stored`)** (`application/epub+zip`).
-  - All other archive entries are compressed at **DEFLATE level 9**.
+  - Pre-compressed media (JPEG/PNG/WebP/GIF/AVIF/audio/video/fonts) is `Stored`; all other entries are compressed at **DEFLATE level 9** (NO-04).
   - Atomic save via sibling temp file protects the original `.epub` from partial writes.
 - **44-Language UI & Flag Picker (from Nuflow):**
   - Supports all 44 Nuflow languages with automatic OS/browser locale detection, native-script dropdown with painted vector flags, live macOS menu refresh, and `settings.cfg` persistence.
@@ -50,7 +50,7 @@ The editor works directly on the book's OPF package document with Sigil-compatib
 3. The raw ordered **All Tags** table and live **OPF XML** preview show exactly what will be written back to the archive.
 4. The active cover can be any image inside the EPUB (manifest-tracked or orphan); switching writes EPUB 3 `properties="cover-image"` plus the optional EPUB 2 `<meta name="cover">` fallback for Sigil parity.
 5. Adding images assigns collision-free manifest IDs and paths; removing an image counts XHTML references and cleans up cover pointers automatically.
-6. Saving rewrites the archive with `mimetype` first and uncompressed (`Stored`), all other entries at **DEFLATE level 9**, via an atomic sibling temp file.
+6. Saving rewrites the archive with `mimetype` first and uncompressed (`Stored`), pre-compressed media `Stored`, other entries at **DEFLATE level 9**, via an atomic sibling temp file.
 
 ## Requirements and building on macOS, Windows & Linux
 
@@ -109,7 +109,7 @@ Release artifacts:
 
 ## Unit and regression tests
 
-The codebase includes **57 standalone integration tests** across 9 per-module files in `tests/`:
+The codebase includes **67 standalone integration tests** across 10 per-module files in `tests/`:
 
 - `tests/metadata_tests.rs` (8 tests): EPUB 3 parsing/round-trip preserving unknown `meta` entries, cover switching with EPUB 2 fallback for Sigil parity, EPUB 2 parsing + custom Dublin Core entries, XML special-character escaping with comments and self-closing sections, malformed-XML rejection + cover management without the EPUB 2 fallback, non-`<package>` root / multiple-root / missing-`<spine>` rejection, and CDATA + prefixed `<opf:spine>` (with closing whitespace) + nested metadata XML preservation.
 - `tests/cover_tests.rs` (7 tests): manifest/orphan image detection with XHTML reference counting, collision-free manifest path/ID generation, case-insensitive XHTML reference matching with boundaries, dotfile sanitization + default empty manifest image directory handling, and header-only PNG dimension extraction with invalid-bytes fallback.
@@ -118,6 +118,7 @@ The codebase includes **57 standalone integration tests** across 9 per-module fi
 - `tests/app_tests.rs` (5 tests): Paper/Inverted E-Ink themes using pure monochrome canvas with zero rounding, About heart color matching Nuflow crimson, log colors adapting to light/dark themes, bundled app icon PNG validity, and `remove_image_warnings` cover/XHTML-ref warning reporting.
 - `tests/i18n_tests.rs` (3 tests): all 44 Nuflow languages exposed with unique codes, locale tag/alias parsing, and macOS `AppleLanguages` plist output parsing.
 - `tests/wave1_tests.rs` (7 tests): imported-image validation, complete image removal, orphan promotion, and atomic settings.
+- `tests/wave3_tests.rs` (10 tests): lazy entry index + on-demand reads, streaming save storing media/deflating text, cancel leaving the original intact, undo across save, external-change Save-As from snapshot, and `proptest` properties (href resolver, percent-decoding, metadata round-trip, parser panic-freedom).
 - `tests/wave2_tests.rs` (10 tests): external-change/symlink/permission-safe save, unknown OPF section preservation, validation + undo, localized typed errors, shortcut dispatch, single-pass reference extraction, mimetype/rootfile/UTF-16/version handling, and single-resolver equivalence.
 - `tests/corpus_tests.rs` (3 tests): synthetic EPUB corpus round-trip with OCF and metadata invariants, adversarial corpus rejecting malformed and traversal archives cleanly, and external real-world EPUB corpus round-tripping non-destructively.
 
@@ -192,7 +193,7 @@ Nufolio/
 │   ├── menu.rs                     # Localized macOS native menu (About/Settings/Open/Save/Save As/Hide/Quit)
 │   ├── metadata.rs                 # Sigil-compatible EPUB 2 & 3 OPF metadata editor engine
 │   ├── cover.rs                    # Cover detection/switching & embedded image manager
-│   ├── epub.rs                     # OCF-compliant atomic save engine (mimetype Stored first, DEFLATE level 9)
+│   ├── epub.rs                     # OCF-compliant atomic save engine (lazy index, streaming save, media Stored, text DEFLATE 9)
 │   └── i18n/                       # 44-language UI localization + locale auto-detection
 └── tests/
     ├── app_tests.rs                # E-Ink themes, About heart, log colors & bundled icon tests

@@ -15,9 +15,25 @@ pub fn build_image_inventory(
     opf: &OpfDocument,
     entries: &BTreeMap<String, Vec<u8>>,
 ) -> Vec<ImageAsset> {
+    let sizes: BTreeMap<String, u64> = entries
+        .iter()
+        .map(|(path, data)| (path.clone(), data.len() as u64))
+        .collect();
+    build_image_inventory_lazy(opf_path, opf, &sizes, &|path| entries.get(path).cloned())
+}
+
+/// Lazy inventory (NO-04): sizes come from the entry index; bytes are
+/// read on demand only for referencing documents and image headers,
+/// one entry at a time.
+pub fn build_image_inventory_lazy(
+    opf_path: &str,
+    opf: &OpfDocument,
+    sizes: &BTreeMap<String, u64>,
+    read: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Vec<ImageAsset> {
     let cover_id = opf.active_cover_id();
     // NO-10: one pass over referencing documents, not one rescan per image.
-    let references = ReferenceIndex::build(entries);
+    let references = ReferenceIndex::build_lazy(sizes.keys().map(String::as_str), read);
 
     let mut seen_paths = BTreeSet::new();
     let mut assets = Vec::new();
@@ -28,9 +44,8 @@ pub fn build_image_inventory(
         }
         let archive_path = resolve_opf_href(opf_path, &item.href);
         seen_paths.insert(archive_path.clone());
-        let data = entries.get(&archive_path);
-        let size_bytes = data.map(|d| d.len()).unwrap_or(0);
-        let dimensions = data.and_then(|d| decode_dimensions(d));
+        let size_bytes = sizes.get(&archive_path).copied().unwrap_or(0) as usize;
+        let dimensions = read(&archive_path).and_then(|d| decode_dimensions(&d));
         let xhtml_refs = references.count_for(&archive_path);
 
         assets.push(ImageAsset {
@@ -46,7 +61,7 @@ pub fn build_image_inventory(
         });
     }
 
-    for (path, data) in entries {
+    for (path, size) in sizes {
         if seen_paths.contains(path) {
             continue;
         }
@@ -59,8 +74,8 @@ pub fn build_image_inventory(
             href: path.clone(),
             archive_path: path.clone(),
             media_type: mime.to_string(),
-            size_bytes: data.len(),
-            dimensions: decode_dimensions(data),
+            size_bytes: *size as usize,
+            dimensions: read(path).and_then(|d| decode_dimensions(&d)),
             is_cover: false,
             is_orphan: true,
             xhtml_refs,
@@ -165,12 +180,24 @@ pub struct ReferenceIndex {
 
 impl ReferenceIndex {
     pub fn build(entries: &BTreeMap<String, Vec<u8>>) -> Self {
+        Self::build_lazy(entries.keys().map(String::as_str), &|path| {
+            entries.get(path).cloned()
+        })
+    }
+
+    /// Lazy variant (NO-04): referencing documents are read one at a
+    /// time through `read`; nothing else is materialized.
+    pub fn build_lazy<'a>(
+        paths: impl Iterator<Item = &'a str>,
+        read: &dyn Fn(&str) -> Option<Vec<u8>>,
+    ) -> Self {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        for (path, data) in entries {
+        for path in paths {
             if !is_referencing_doc(path) {
                 continue;
             }
-            let text = String::from_utf8_lossy(data);
+            let Some(data) = read(path) else { continue };
+            let text = String::from_utf8_lossy(&data);
             for target in extract_document_references(path, &text) {
                 *counts.entry(target).or_insert(0) += 1;
             }
@@ -259,6 +286,17 @@ pub fn next_unique_image_location(
     entries: &BTreeMap<String, Vec<u8>>,
     raw_name: &str,
 ) -> (String, String) {
+    let paths: BTreeSet<String> = entries.keys().cloned().collect();
+    next_unique_image_location_paths(opf_path, opf, &paths, raw_name)
+}
+
+/// Paths-only variant (NO-04): collision check needs the index, not bytes.
+pub fn next_unique_image_location_paths(
+    opf_path: &str,
+    opf: &OpfDocument,
+    existing_paths: &BTreeSet<String>,
+    raw_name: &str,
+) -> (String, String) {
     let sanitized = sanitize_segment(raw_name, true);
     let (raw_stem, raw_ext) = match sanitized.rsplit_once('.') {
         Some((s, e)) => (s, e.to_ascii_lowercase()),
@@ -282,7 +320,10 @@ pub fn next_unique_image_location(
         .and_then(|i| i.href.rsplit_once('/').map(|(d, _)| d.to_string()))
         .unwrap_or_else(|| "images".to_string());
 
-    let existing_lower: BTreeSet<String> = entries.keys().map(|k| k.to_ascii_lowercase()).collect();
+    let existing_lower: BTreeSet<String> = existing_paths
+        .iter()
+        .map(|k| k.to_ascii_lowercase())
+        .collect();
     let mut attempt = 0usize;
     loop {
         let candidate_name = if attempt == 0 {

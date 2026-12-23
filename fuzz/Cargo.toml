@@ -1,0 +1,36 @@
+[package]
+name = "nufolio-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+nufolio-epub-editor = { path = ".." }
+tempfile = "3"
+
+[[bin]]
+name = "opf"
+path = "fuzz_targets/opf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zip_open"
+path = "fuzz_targets/zip_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cover_sniff"
+path = "fuzz_targets/cover_sniff.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
