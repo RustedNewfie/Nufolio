@@ -131,8 +131,8 @@ if [[ -z "$appimagetool_bin" ]]; then
     expected_sha256="${APPIMAGETOOL_SHA256:-}"
     if [[ -z "$expected_sha256" && "$appimagetool_version" == "1.9.1" && -z "${APPIMAGETOOL_URL:-}" ]]; then
       case "$host_arch" in
-        x86_64)  expected_sha256="e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03" ;;
-        aarch64) expected_sha256="d6a061996de690434996c2a523eafedd0a23780aaf02d69ce364537e71607e94" ;;
+        x86_64)  expected_sha256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0" ;;
+        aarch64) expected_sha256="f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158" ;;
       esac
     fi
     if [[ -z "$expected_sha256" ]]; then
