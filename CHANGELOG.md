@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.0.6] - Unreleased
 
+### Added
+- **Bundled corpus fixtures + EPUBCheck CI job (companion parity with Nuflow/Nuframe):** `tests/corpus/` now ships 8 public-domain/CC0 EPUB fixtures (a lean subset of Nuflow's corpus: `pl`, `en`, `de`, `el`, `ru`, `hy`, `ka`, `vi` — see `tests/corpus/CORPUS.md` and `tests/corpus/LICENSE-CORPUS.md`), exercised by a new bundled-corpus round-trip test (open, retitle, save, reopen, OCF invariants) alongside the existing synthetic/adversarial/external corpus tests. CI gains an `EPUBCheck (corpus sample)` job mirroring Nuflow's (pinned EPUBCheck 5.4.0 with SHA-256 verification, run on `tests/corpus/pl/pan-tadeusz.epub`).
+
 ### Fixed
 - **appimagetool 1.9.1 SHA-256 pins (`scripts/build-appimage.sh`):** the pinned digests were those of the rolling `continuous` build, so Linux release jobs failed checksum verification deterministically; replaced with the actual `1.9.1` release digests for `x86_64` and `aarch64` (matching Nuframe).
 - **Lazy/streaming entries (NO-04):** opening a book now builds an entry index (path + size) from archive headers and reads only mimetype/container/OPF; entry bytes are read on demand from an immutable temp-file snapshot of the source archive (disk tradeoff instead of RAM copies, so external-change detection and Save-As semantics are unchanged and undo snapshots stay valid across saves). Saving streams entry-by-entry with a progress/cancel callback (cancel leaves the original intact), stores pre-compressed media (JPEG/PNG/WebP/GIF/AVIF/audio/video/fonts) instead of DEFLATE-9'ing it, and keeps DEFLATE level 9 for text/XML/CSS. Header sizes are pre-checked at open and actual sizes re-verified while reading/streaming.

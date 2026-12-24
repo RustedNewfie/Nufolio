@@ -109,7 +109,7 @@ Release artifacts:
 
 ## Unit and regression tests
 
-The codebase includes **67 standalone integration tests** across 10 per-module files in `tests/`:
+The codebase includes **68 standalone integration tests** across 10 per-module files in `tests/`:
 
 - `tests/metadata_tests.rs` (8 tests): EPUB 3 parsing/round-trip preserving unknown `meta` entries, cover switching with EPUB 2 fallback for Sigil parity, EPUB 2 parsing + custom Dublin Core entries, XML special-character escaping with comments and self-closing sections, malformed-XML rejection + cover management without the EPUB 2 fallback, non-`<package>` root / multiple-root / missing-`<spine>` rejection, and CDATA + prefixed `<opf:spine>` (with closing whitespace) + nested metadata XML preservation.
 - `tests/cover_tests.rs` (7 tests): manifest/orphan image detection with XHTML reference counting, collision-free manifest path/ID generation, case-insensitive XHTML reference matching with boundaries, dotfile sanitization + default empty manifest image directory handling, and header-only PNG dimension extraction with invalid-bytes fallback.
@@ -120,7 +120,7 @@ The codebase includes **67 standalone integration tests** across 10 per-module f
 - `tests/wave1_tests.rs` (7 tests): imported-image validation, complete image removal, orphan promotion, and atomic settings.
 - `tests/wave3_tests.rs` (10 tests): lazy entry index + on-demand reads, streaming save storing media/deflating text, cancel leaving the original intact, undo across save, external-change Save-As from snapshot, and `proptest` properties (href resolver, percent-decoding, metadata round-trip, parser panic-freedom).
 - `tests/wave2_tests.rs` (10 tests): external-change/symlink/permission-safe save, unknown OPF section preservation, validation + undo, localized typed errors, shortcut dispatch, single-pass reference extraction, mimetype/rootfile/UTF-16/version handling, and single-resolver equivalence.
-- `tests/corpus_tests.rs` (3 tests): synthetic EPUB corpus round-trip with OCF and metadata invariants, adversarial corpus rejecting malformed and traversal archives cleanly, and external real-world EPUB corpus round-tripping non-destructively.
+- `tests/corpus_tests.rs` (4 tests): synthetic EPUB corpus round-trip with OCF and metadata invariants, adversarial corpus rejecting malformed and traversal archives cleanly, external real-world EPUB corpus round-tripping non-destructively, and the 8 bundled public-domain/CC0 fixtures in `tests/corpus/` (subset of Nuflow's corpus, see `tests/corpus/CORPUS.md`) opened, retitled, saved, and reopened. CI also runs a pinned EPUBCheck 5.4.0 job on a corpus sample (`tests/corpus/pl/pan-tadeusz.epub`), mirroring Nuflow.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. macOS jobs run on the `macos-15` runner. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
 
@@ -197,7 +197,8 @@ Nufolio/
 │   └── i18n/                       # 44-language UI localization + locale auto-detection
 └── tests/
     ├── app_tests.rs                # E-Ink themes, About heart, log colors & bundled icon tests
-    ├── corpus_tests.rs             # Synthetic/adversarial/real-world EPUB corpus round-trip tests
+    ├── corpus/                     # 8 bundled public-domain/CC0 EPUB fixtures (CORPUS.md)
+    ├── corpus_tests.rs             # Synthetic/adversarial/bundled/real-world EPUB corpus tests
     ├── cover_tests.rs              # Cover/orphan detection, collision-free IDs & XHTML reference tests
     ├── epub_zip_tests.rs           # OCF packaging, atomic save & traversal rejection tests
     ├── i18n_tests.rs               # 44-language schema and locale parser tests
