@@ -1209,6 +1209,99 @@ export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]>
   return assets;
 }
 
+export interface ValidationMessage {
+  field: string;
+  message: string;
+}
+
+export function validateOpf(book: EpubBook): ValidationMessage[] {
+  const issues: ValidationMessage[] = [];
+  for (const tag of ['dc:identifier', 'dc:title', 'dc:language']) {
+    const val = getFirstDc(book.opf, tag);
+    if (!val.trim()) {
+      issues.push({ field: tag, message: `Missing or empty required field ${tag}` });
+    }
+  }
+  const uniqueId = book.opf.packageAttrs['unique-identifier'];
+  if (uniqueId && !book.opf.metadata.some((m) => m.attrs.id === uniqueId)) {
+    issues.push({
+      field: 'dc:identifier',
+      message: `unique-identifier="${uniqueId}" does not match any metadata id`,
+    });
+  }
+  const seenIds = new Set<string>();
+  for (const item of book.opf.manifest) {
+    if (!item.id || !item.href.trim()) {
+      issues.push({ field: 'manifest', message: 'Manifest item has empty id or href' });
+      continue;
+    }
+    if (seenIds.has(item.id)) {
+      issues.push({ field: 'manifest', message: `Duplicate manifest id "${item.id}"` });
+    }
+    seenIds.add(item.id);
+    const href = item.href.trim();
+    if (href.includes('://') || href.startsWith('data:') || href.startsWith('#')) continue;
+    const resolved = checkedResolveOpfHref(book.opfPath, href);
+    if (!resolved || !book.entries.has(resolved)) {
+      issues.push({ field: 'manifest', message: `Missing archive file for "${item.href}"` });
+    }
+  }
+  const coverId = getActiveCoverId(book.opf);
+  if (coverId && !book.opf.manifest.some((i) => i.id === coverId)) {
+    issues.push({ field: 'cover', message: `Cover pointer "${coverId}" not found in manifest` });
+  }
+  return issues;
+}
+
+function relativeHrefFromOpf(opfPath: string, archivePath: string): string {
+  const opfDir = opfPath.includes('/')
+    ? opfPath.slice(0, opfPath.lastIndexOf('/')).split('/').filter(Boolean)
+    : [];
+  const target = archivePath.split('/').filter(Boolean);
+  let common = 0;
+  while (common < opfDir.length && common < target.length && opfDir[common] === target[common]) {
+    common++;
+  }
+  const up = Array.from({ length: opfDir.length - common }, () => '..');
+  const tail = target.slice(common).map((seg) => encodeURIComponent(seg));
+  return [...up, ...tail].join('/');
+}
+
+export function promoteOrphanImage(
+  book: EpubBook,
+  archivePath: string,
+  makeCover: boolean,
+  writeEpub2Fallback: boolean,
+): { book: EpubBook; id: string } {
+  const existing = book.opf.manifest.find(
+    (i) => resolveOpfHref(book.opfPath, i.href) === archivePath,
+  );
+  if (existing) {
+    const nextOpf = makeCover
+      ? applyCoverId(book.opf, existing.id, writeEpub2Fallback)
+      : book.opf;
+    return {
+      book: makeCover ? { ...book, opf: nextOpf, dirty: true } : book,
+      id: existing.id,
+    };
+  }
+  const mediaType = mimeForImageName(archivePath) ?? 'image/png';
+  const fileName = archivePath.split('/').pop() ?? archivePath;
+  const id = nextUniqueManifestId(book.opf, fileName);
+  const href = relativeHrefFromOpf(book.opfPath, archivePath);
+  let nextOpf: OpfDocument = {
+    ...book.opf,
+    manifest: [...book.opf.manifest, { id, href, mediaType }],
+  };
+  if (makeCover) {
+    nextOpf = applyCoverId(nextOpf, id, writeEpub2Fallback);
+  }
+  return {
+    book: { ...book, opf: nextOpf, dirty: true },
+    id,
+  };
+}
+
 /**
  * Exports an OCF-compliant EPUB with `mimetype` stored first and all other files
  * compressed with DEFLATE level 9 (maximum compression).

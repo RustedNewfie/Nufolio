@@ -20,7 +20,14 @@
 @layer base {
   body {
     font-family: "BitterPro", Georgia, serif;
+    font-size: 16px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .dark body {
+    letter-spacing: 0.01em;
   }
 
   code,
@@ -41,4 +48,110 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Tactile E-Ink Microinteractions (compositor-only, <= 220ms) */
+@keyframes ui-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-pop-spring {
+  0% {
+    opacity: 0.6;
+    transform: scale(0.84);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ui-log-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ui-press {
+  transition:
+    transform 110ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ui-press:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.ui-panel-in {
+  animation: ui-fade-up 170ms cubic-bezier(0, 0, 0.2, 1) both;
+}
+
+.ui-modal-backdrop {
+  animation: ui-fade-in 140ms cubic-bezier(0, 0, 0.2, 1) both;
+}
+
+.ui-modal-card {
+  animation: ui-fade-up 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ui-pop {
+  animation: ui-pop-spring 190ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.ui-log-in {
+  animation: ui-log-in 160ms cubic-bezier(0, 0, 0.2, 1) both;
+}
+
+.ui-switch-thumb {
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.ui-focus {
+  outline: none;
+}
+
+.ui-focus:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-press,
+  .ui-switch-thumb {
+    transition: none !important;
+  }
+  .ui-press:active:not(:disabled) {
+    transform: none !important;
+  }
+  .ui-panel-in,
+  .ui-modal-backdrop,
+  .ui-modal-card,
+  .ui-pop,
+  .ui-log-in {
+    animation: none !important;
+  }
 }

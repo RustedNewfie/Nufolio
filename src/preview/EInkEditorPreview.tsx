@@ -1,19 +1,22 @@
 import {
   BookOpen,
+  Check,
   FolderOpen,
-  Info,
   Moon,
   Save,
-  Settings,
   Sun,
+  Undo2,
   Upload,
 } from 'lucide-react';
-import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { AboutModal } from './AboutModal';
+import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CoverPanel } from './CoverPanel';
-import { RemoveImageModal, SaveAsModal, UnsavedChangesModal } from './EditorModals';
+import {
+  RemoveImageModal,
+  SaveAsModal,
+  UnsavedChangesModal,
+  ValidationSaveModal,
+} from './EditorModals';
 import { type EditorTab, MetadataPanel } from './MetadataPanel';
-import { SettingsModal } from './SettingsModal';
 import {
   type EpubBook,
   type ImageAsset,
@@ -24,15 +27,15 @@ import {
   createSampleEpubBook,
   exportMaxCompressedEpub,
   formatBytes,
-  loadPrefs,
   mimeForImageName,
   nextUniqueImageLocation,
   nextUniqueManifestId,
   openEpubFile,
+  promoteOrphanImage,
   resolveOpfHref,
-  savePrefs,
   serializeOpfXml,
   validateImageBytes,
+  validateOpf,
 } from './epubEngine';
 import { getTranslations } from './i18n';
 import { getEInkTokens } from './themeTokens';
@@ -40,6 +43,7 @@ import { getEInkTokens } from './themeTokens';
 type LogKind = 'info' | 'success' | 'warning' | 'error';
 
 interface LogMessage {
+  id: number;
   kind: LogKind;
   text: string;
 }
@@ -49,6 +53,14 @@ type PendingBookAction =
   | { kind: 'pick-open' }
   | { kind: 'close' }
   | { kind: 'load-sample' };
+
+interface EInkEditorPreviewProps {
+  prefs: Prefs;
+  onPrefsChange: (next: Prefs) => void;
+  externalNotice?: string | null;
+}
+
+const MAX_UNDO_STEPS = 30;
 
 function triggerDownload(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -61,59 +73,72 @@ function triggerDownload(blob: Blob, fileName: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export function EInkEditorPreview() {
-  const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
-  const [book, setBook] = useState<EpubBook | null>(null);
+export function EInkEditorPreview({
+  prefs,
+  onPrefsChange,
+  externalNotice,
+}: EInkEditorPreviewProps) {
+  const [docState, setDocState] = useState<{ book: EpubBook | null; history: EpubBook[] }>({
+    book: null,
+    history: [],
+  });
+  const book = docState.book;
+  const undoStack = docState.history;
   const [images, setImages] = useState<ImageAsset[]>([]);
   const [selectedImgPath, setSelectedImgPath] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<EditorTab>('metadata');
-  const [showSettings, setShowSettings] = useState(false);
-  const [showAbout, setShowAbout] = useState(false);
   const [showSaveAs, setShowSaveAs] = useState(false);
   const [saveAsName, setSaveAsName] = useState('');
   const [pendingRemove, setPendingRemove] = useState<ImageAsset | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingBookAction | null>(null);
+  const [pendingValidationSave, setPendingValidationSave] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [loadingSample, setLoadingSample] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
   const [log, setLog] = useState<LogMessage>({
+    id: 0,
     kind: 'info',
-    text: 'Ready · Open or drop a single .epub file to edit metadata and cover.',
+    text: 'Ready · Open or drop an .epub file to edit metadata and cover.',
   });
 
   const epubInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const prevUrlsRef = useRef<string[]>([]);
+  const logSeqRef = useRef(1);
+
+  const pushLog = useCallback((kind: LogKind, text: string) => {
+    setLog({ id: logSeqRef.current++, kind, text });
+  }, []);
 
   const isDark = prefs.theme === 'dark';
   const tr = getTranslations(prefs.language);
   const tokens = useMemo(() => getEInkTokens(isDark), [isDark]);
 
-  // Keep Tailwind dark class synchronized with E-Ink theme selection
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
-    return () => {
-      document.documentElement.classList.remove('dark');
-    };
-  }, [isDark]);
+    if (externalNotice) {
+      pushLog('success', externalNotice);
+    }
+  }, [externalNotice, pushLog]);
 
-  // Load sample EPUB on first render so the cover preview and editor are immediately interactive
+  // Load sample EPUB on first render so cover preview and editor are immediately usable
   useEffect(() => {
     let active = true;
     createSampleEpubBook()
       .then((sample) => {
         if (!active) return;
-        setBook(sample);
-        setLog({
-          kind: 'info',
-          text: `Loaded sample ${sample.fileName} · EPUB ${sample.opf.version} · 3 images`,
-        });
+        setDocState({ book: sample, history: [] });
+        pushLog(
+          'info',
+          `Loaded ${sample.fileName} · EPUB ${sample.opf.version} · ${formatBytes(sample.originalSizeBytes)}`,
+        );
       })
       .catch((err) => {
         if (!active) return;
-        setLog({
-          kind: 'error',
-          text: `Could not load sample EPUB: ${err instanceof Error ? err.message : String(err)}`,
-        });
+        pushLog(
+          'error',
+          `Could not load sample EPUB: ${err instanceof Error ? err.message : String(err)}`,
+        );
       })
       .finally(() => {
         if (active) setLoadingSample(false);
@@ -121,9 +146,9 @@ export function EInkEditorPreview() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [pushLog]);
 
-  // Rebuild image inventory & revoke stale object URLs whenever book archive/manifest changes
+  // Rebuild image inventory & revoke stale object URLs whenever book changes
   useEffect(() => {
     let cancelled = false;
     if (!book) {
@@ -159,64 +184,178 @@ export function EInkEditorPreview() {
   );
 
   const opfXml = useMemo(() => (book ? serializeOpfXml(book.opf) : ''), [book]);
+  const validationIssues = useMemo(() => (book ? validateOpf(book) : []), [book]);
 
-  const mutateBook = (fn: (prev: EpubBook) => EpubBook) => {
-    setBook((prev) => (prev ? { ...fn(prev), dirty: true } : prev));
-  };
+  const mutateBook = useCallback((fn: (prev: EpubBook) => EpubBook) => {
+    setDocState((prev) => {
+      if (!prev.book) return prev;
+      return {
+        book: { ...fn(prev.book), dirty: true },
+        history: [...prev.history.slice(-(MAX_UNDO_STEPS - 1)), prev.book],
+      };
+    });
+  }, []);
 
-  const handleOpenFile = async (file: File) => {
-    if (!file.name.toLowerCase().endsWith('.epub')) {
-      setLog({ kind: 'error', text: 'Please select a valid .epub file (one file at a time).' });
-      return;
-    }
-    try {
-      const opened = await openEpubFile(file);
-      setBook(opened);
-      setActiveTab('metadata');
-      setLog({
-        kind: 'info',
-        text: `Opened ${opened.fileName} · EPUB ${opened.opf.version} · ${formatBytes(opened.originalSizeBytes)}`,
-      });
-    } catch (err) {
-      setLog({
-        kind: 'error',
-        text: `Failed to open EPUB: ${err instanceof Error ? err.message : String(err)}`,
-      });
-    }
-  };
+  const handleUndo = useCallback(() => {
+    if (docState.history.length === 0) return;
+    setDocState((prev) => {
+      if (prev.history.length === 0) return prev;
+      const previous = prev.history[prev.history.length - 1];
+      return {
+        book: { ...previous, dirty: true },
+        history: prev.history.slice(0, -1),
+      };
+    });
+    pushLog('info', 'Reverted last change.');
+  }, [docState.history.length, pushLog]);
 
-  const executePendingAction = async (action: PendingBookAction) => {
-    switch (action.kind) {
-      case 'open-file':
-        await handleOpenFile(action.file);
-        break;
-      case 'pick-open':
-        epubInputRef.current?.click();
-        break;
-      case 'close':
-        setBook(null);
-        setLog({ kind: 'info', text: 'Closed current EPUB.' });
-        break;
-      case 'load-sample': {
-        const sample = await createSampleEpubBook();
-        setBook(sample);
-        setActiveTab('metadata');
-        setLog({
-          kind: 'info',
-          text: `Loaded sample ${sample.fileName} · EPUB ${sample.opf.version}`,
-        });
-        break;
+  const handleOpenFile = useCallback(
+    async (file: File) => {
+      if (!file.name.toLowerCase().endsWith('.epub')) {
+        pushLog('error', 'Please select a valid .epub file.');
+        return;
       }
-    }
-  };
+      try {
+        const opened = await openEpubFile(file);
+        setDocState({ book: opened, history: [] });
+        setActiveTab('metadata');
+        pushLog(
+          'info',
+          `Opened ${opened.fileName} · EPUB ${opened.opf.version} · ${formatBytes(opened.originalSizeBytes)}`,
+        );
+      } catch (err) {
+        pushLog(
+          'error',
+          `Failed to open EPUB: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    },
+    [pushLog],
+  );
 
-  const requestBookAction = (action: PendingBookAction) => {
-    if (book?.dirty) {
-      setPendingAction(action);
-    } else {
-      void executePendingAction(action);
-    }
-  };
+  const executePendingAction = useCallback(
+    async (action: PendingBookAction) => {
+      switch (action.kind) {
+        case 'open-file':
+          await handleOpenFile(action.file);
+          break;
+        case 'pick-open':
+          epubInputRef.current?.click();
+          break;
+        case 'close':
+          setDocState({ book: null, history: [] });
+          pushLog('info', 'Closed current EPUB.');
+          break;
+        case 'load-sample': {
+          const sample = await createSampleEpubBook();
+          setDocState({ book: sample, history: [] });
+          setActiveTab('metadata');
+          pushLog('info', `Loaded sample ${sample.fileName} · EPUB ${sample.opf.version}`);
+          break;
+        }
+      }
+    },
+    [handleOpenFile, pushLog],
+  );
+
+  const requestBookAction = useCallback(
+    (action: PendingBookAction) => {
+      if (book?.dirty) {
+        setPendingAction(action);
+      } else {
+        void executePendingAction(action);
+      }
+    },
+    [book?.dirty, executePendingAction],
+  );
+
+  const executeSaveForced = useCallback(
+    async (targetFileName: string): Promise<boolean> => {
+      if (!book) return false;
+      setSaving(true);
+      try {
+        const normalizedName = targetFileName.toLowerCase().endsWith('.epub')
+          ? targetFileName
+          : `${targetFileName}.epub`;
+        const result = await exportMaxCompressedEpub(book, normalizedName, prefs);
+        triggerDownload(result.blob, result.fileName);
+        setDocState((prev) =>
+          prev.book
+            ? {
+                ...prev,
+                book: {
+                  ...prev.book,
+                  fileName: result.fileName,
+                  originalSizeBytes: result.savedBytes,
+                  opf: result.opf,
+                  dirty: false,
+                },
+              }
+            : prev,
+        );
+        setJustSaved(true);
+        window.setTimeout(() => setJustSaved(false), 1600);
+        const sign = result.savingsPct >= 0 ? '−' : '+';
+        pushLog(
+          'success',
+          `Saved ${result.fileName} · ${formatBytes(result.originalBytes)} → ${formatBytes(result.savedBytes)} (${sign}${Math.abs(result.savingsPct).toFixed(1)}%) · DEFLATE level 9`,
+        );
+        return true;
+      } catch (err) {
+        pushLog(
+          'error',
+          `Save failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return false;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [book, prefs, pushLog],
+  );
+
+  const requestSave = useCallback(
+    async (targetFileName: string): Promise<boolean> => {
+      if (!book) return false;
+      if (validationIssues.length > 0) {
+        setPendingValidationSave(targetFileName);
+        return false;
+      }
+      return executeSaveForced(targetFileName);
+    },
+    [book, validationIssues.length, executeSaveForced],
+  );
+
+  // Keyboard shortcuts matching desktop app: Cmd/Ctrl+O open, S save, Shift+S save-as, Z undo
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const cmd = e.metaKey || e.ctrlKey;
+      if (!cmd) return;
+      const key = e.key.toLowerCase();
+      if (key === 'o') {
+        e.preventDefault();
+        requestBookAction({ kind: 'pick-open' });
+      } else if (key === 's' && e.shiftKey) {
+        if (!book) return;
+        e.preventDefault();
+        setSaveAsName(book.fileName);
+        setShowSaveAs(true);
+      } else if (key === 's') {
+        if (!book) return;
+        e.preventDefault();
+        void requestSave(book.fileName);
+      } else if (key === 'z' && !e.shiftKey) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (undoStack.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [book, undoStack.length, handleUndo, requestBookAction, requestSave]);
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -229,23 +368,20 @@ export function EInkEditorPreview() {
     if (!book) return;
     const mediaType = mimeForImageName(file.name);
     if (!mediaType) {
-      setLog({
-        kind: 'error',
-        text: `Unsupported image type "${file.name}". Use PNG, JPEG, WebP, GIF, or SVG.`,
-      });
+      pushLog(
+        'error',
+        `Unsupported image type "${file.name}". Use PNG, JPEG, WebP, GIF, SVG, or AVIF.`,
+      );
       return;
     }
     if (file.size === 0) {
-      setLog({
-        kind: 'error',
-        text: `Cannot add empty image file "${file.name}".`,
-      });
+      pushLog('error', `Cannot add empty image file "${file.name}".`);
       return;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     const validationErr = validateImageBytes(file.name, mediaType, bytes);
     if (validationErr) {
-      setLog({ kind: 'error', text: validationErr });
+      pushLog('error', validationErr);
       return;
     }
     const { href, archivePath } = nextUniqueImageLocation(
@@ -256,99 +392,72 @@ export function EInkEditorPreview() {
     );
     const id = nextUniqueManifestId(book.opf, file.name);
 
-    const nextEntries = new Map(book.entries);
-    nextEntries.set(archivePath, bytes);
-    const nextManifest = [...book.opf.manifest, { id, href, mediaType }];
-    setBook({
-      ...book,
-      entries: nextEntries,
-      opf: { ...book.opf, manifest: nextManifest },
-      dirty: true,
+    mutateBook((prev) => {
+      const nextEntries = new Map(prev.entries);
+      nextEntries.set(archivePath, bytes);
+      return {
+        ...prev,
+        entries: nextEntries,
+        opf: { ...prev.opf, manifest: [...prev.opf.manifest, { id, href, mediaType }] },
+      };
     });
     setSelectedImgPath(archivePath);
-    setLog({
-      kind: 'success',
-      text: `Added image '${archivePath}' (manifest id: ${id}).`,
-    });
+    pushLog('success', `Added image '${archivePath}' (manifest id: ${id}).`);
   };
 
   const handleSetCover = (asset: ImageAsset) => {
-    if (!book || asset.isOrphan) return;
+    if (!book) return;
+    if (asset.isOrphan) {
+      const assignedId = nextUniqueManifestId(book.opf, asset.archivePath);
+      mutateBook((prev) =>
+        promoteOrphanImage(prev, asset.archivePath, true, prefs.writeEpub2CoverMeta).book,
+      );
+      setSelectedImgPath(asset.archivePath);
+      pushLog(
+        'success',
+        `Promoted orphan '${asset.archivePath}' (${assignedId}) and set as cover.`,
+      );
+      return;
+    }
     mutateBook((prev) => ({
       ...prev,
       opf: applyCoverId(prev.opf, asset.id, prefs.writeEpub2CoverMeta),
     }));
     setSelectedImgPath(asset.archivePath);
-    setLog({
-      kind: 'success',
-      text: `Set '${asset.href}' as cover (${book.opf.version === '3.0' ? 'properties="cover-image"' : '<meta name="cover">'}${book.opf.version === '3.0' && prefs.writeEpub2CoverMeta ? ' + EPUB 2 fallback' : ''}).`,
-    });
+    pushLog(
+      'success',
+      `Set '${asset.href}' as cover (${book.opf.version === '3.0' ? 'properties="cover-image"' : '<meta name="cover">'}${book.opf.version === '3.0' && prefs.writeEpub2CoverMeta ? ' + EPUB 2 fallback' : ''}).`,
+    );
   };
 
   const confirmRemoveImage = () => {
     if (!book || !pendingRemove) return;
     const targetPath = pendingRemove.archivePath;
-    const removedManifest = book.opf.manifest.find(
-      (i) => resolveOpfHref(book.opfPath, i.href) === targetPath,
-    );
-    const nextEntries = new Map(book.entries);
-    nextEntries.delete(targetPath);
-
-    let nextOpf = book.opf;
-    if (removedManifest) {
-      nextOpf = clearCoverIfMatches(
-        {
-          ...nextOpf,
-          manifest: nextOpf.manifest.filter((i) => i.id !== removedManifest.id),
-        },
-        removedManifest.id,
+    mutateBook((prev) => {
+      const removedManifest = prev.opf.manifest.find(
+        (i) => resolveOpfHref(prev.opfPath, i.href) === targetPath,
       );
-    }
-    setBook({
-      ...book,
-      entries: nextEntries,
-      opf: nextOpf,
-      dirty: true,
+      const nextEntries = new Map(prev.entries);
+      nextEntries.delete(targetPath);
+
+      let nextOpf = prev.opf;
+      if (removedManifest) {
+        nextOpf = clearCoverIfMatches(
+          {
+            ...nextOpf,
+            manifest: nextOpf.manifest.filter((i) => i.id !== removedManifest.id),
+          },
+          removedManifest.id,
+        );
+      }
+      return {
+        ...prev,
+        entries: nextEntries,
+        opf: nextOpf,
+      };
     });
     setPendingRemove(null);
-    setLog({
-      kind: 'warning',
-      text: `Removed '${targetPath}' from EPUB archive.`,
-    });
-  };
-
-  const executeSave = async (targetFileName: string): Promise<boolean> => {
-    if (!book) return false;
-    try {
-      const normalizedName = targetFileName.toLowerCase().endsWith('.epub')
-        ? targetFileName
-        : `${targetFileName}.epub`;
-      const result = await exportMaxCompressedEpub(book, normalizedName, prefs);
-      triggerDownload(result.blob, result.fileName);
-      setBook((prev) =>
-        prev
-          ? {
-              ...prev,
-              fileName: result.fileName,
-              originalSizeBytes: result.savedBytes,
-              opf: result.opf,
-              dirty: false,
-            }
-          : prev,
-      );
-      const sign = result.savingsPct >= 0 ? '−' : '+';
-      setLog({
-        kind: 'success',
-        text: `Saved ${result.fileName} · ${formatBytes(result.originalBytes)} → ${formatBytes(result.savedBytes)} (${sign}${Math.abs(result.savingsPct).toFixed(1)}%) · DEFLATE level 9`,
-      });
-      return true;
-    } catch (err) {
-      setLog({
-        kind: 'error',
-        text: `Save failed: ${err instanceof Error ? err.message : String(err)}`,
-      });
-      return false;
-    }
+    pushLog('warning', `Removed '${targetPath}' from EPUB archive.`);
   };
 
   const { frameClass, dividerClass, mutedClass, secondaryBtn, primaryBtn } = tokens;
@@ -369,7 +478,7 @@ export function EInkEditorPreview() {
           : mutedClass;
 
   return (
-    <div className="space-y-6">
+    <div>
       <input
         ref={epubInputRef}
         type="file"
@@ -393,7 +502,6 @@ export function EInkEditorPreview() {
         }}
       />
 
-      {/* Authentic Nuflow Monochrome E-Ink Desktop Window Frame */}
       <section
         onDragOver={(e) => {
           e.preventDefault();
@@ -401,242 +509,190 @@ export function EInkEditorPreview() {
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`border-[1.5px] rounded-none font-eink transition-colors ${frameClass} ${
-          isDragging ? 'outline-2 outline-offset-2 outline-current' : ''
+        className={`relative border-[1.5px] rounded-none font-eink transition-colors ${frameClass} ${
+          isDragging ? 'outline-2 outline-offset-4 outline-current' : ''
         }`}
       >
-        {/* Native-Style Top Toolbar */}
+        {/* Focused Document Action Bar (no duplicate brand logo or global links) */}
         <div
-          className={`px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3 ${dividerClass}`}
+          className={`px-5 py-3 border-b flex flex-wrap items-center justify-between gap-4 ${dividerClass}`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <img
-              src="/icon.png"
-              alt="Nufolio icon"
-              referrerPolicy="no-referrer"
-              className="w-7 h-7 object-contain bg-white border border-current shrink-0"
-            />
-            <div className="min-w-0">
-              <h1 className="text-sm font-bold leading-tight truncate">
-                Nufolio - EPUB Metadata &amp; Cover Editor
-              </h1>
-              {book && (
-                <p className={`text-[11px] font-mono tabular-nums truncate ${mutedClass}`}>
-                  {book.fileName} · EPUB {book.opf.version} ·{' '}
-                  {formatBytes(book.originalSizeBytes)}
-                  {book.dirty ? ` · ${tr.label_unsaved}` : ''}
-                </p>
-              )}
-            </div>
+            <BookOpen className="w-5 h-5 shrink-0" aria-hidden="true" />
+            {book ? (
+              <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <h1 className="text-base font-bold leading-tight truncate">{book.fileName}</h1>
+                <span className={`text-xs font-mono tabular-nums ${mutedClass}`}>
+                  EPUB {book.opf.version} · {formatBytes(book.originalSizeBytes)}
+                </span>
+                {book.dirty && (
+                  <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
+                    · {tr.label_unsaved}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <h1 className="text-base font-bold leading-tight">{tr.heading_drop_epub}</h1>
+            )}
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
               onClick={() => requestBookAction({ kind: 'pick-open' })}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border rounded-none transition-colors cursor-pointer whitespace-nowrap ${secondaryBtn}`}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
             >
-              <FolderOpen className="w-3.5 h-3.5" />
+              <FolderOpen className="w-4 h-4 shrink-0" />
               <span>{tr.btn_open_epub}</span>
             </button>
 
             <button
               type="button"
-              disabled={!book}
-              onClick={() => book && void executeSave(book.fileName)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border rounded-none transition-colors cursor-pointer whitespace-nowrap ${primaryBtn}`}
+              disabled={undoStack.length === 0 || !book}
+              onClick={handleUndo}
+              title="Undo (Ctrl/Cmd+Z)"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
             >
-              <Save className="w-3.5 h-3.5" />
-              <span>{tr.btn_save}</span>
+              <Undo2 className="w-4 h-4 shrink-0" />
+              <span>{tr.btn_undo}</span>
             </button>
 
             <button
               type="button"
-              disabled={!book}
+              disabled={!book || saving}
+              onClick={() => book && void requestSave(book.fileName)}
+              className={`inline-flex items-center gap-2 px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${primaryBtn}`}
+            >
+              {justSaved ? (
+                <Check className="w-4 h-4 shrink-0 ui-pop" />
+              ) : (
+                <Save className="w-4 h-4 shrink-0" />
+              )}
+              <span>{saving ? 'Saving…' : justSaved ? 'Saved' : tr.btn_save}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!book || saving}
               onClick={() => {
                 if (!book) return;
                 setSaveAsName(book.fileName);
                 setShowSaveAs(true);
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border rounded-none transition-colors cursor-pointer whitespace-nowrap ${secondaryBtn}`}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
             >
-              <Upload className="w-3.5 h-3.5 rotate-180" />
+              <Upload className="w-4 h-4 rotate-180 shrink-0" />
               <span>{tr.btn_save_as}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                const next: Prefs = { ...prefs, theme: isDark ? 'light' : 'dark' };
-                setPrefs(next);
-                savePrefs(next);
-              }}
-              title="Toggle Paper (Light) / Inverted (Dark)"
-              aria-label="Toggle E-Ink theme"
-              className={`p-1.5 border rounded-none transition-colors cursor-pointer ${secondaryBtn}`}
+              onClick={() =>
+                onPrefsChange({ ...prefs, theme: isDark ? 'light' : 'dark' })
+              }
+              title={isDark ? tr.theme_light_label : tr.theme_dark_label}
+              aria-label={isDark ? tr.theme_light_label : tr.theme_dark_label}
+              className={`inline-flex items-center justify-center w-[38px] h-[38px] border rounded-none cursor-pointer shrink-0 ${secondaryBtn}`}
             >
-              {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowSettings(true)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border rounded-none transition-colors cursor-pointer whitespace-nowrap ${secondaryBtn}`}
-            >
-              <Settings className="w-3.5 h-3.5" />
-              <span>{tr.btn_settings}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowAbout(true)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border rounded-none transition-colors cursor-pointer whitespace-nowrap ${secondaryBtn}`}
-            >
-              <Info className="w-3.5 h-3.5" />
-              <span>{tr.btn_about}</span>
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
           </div>
         </div>
 
-        {/* Main Workspace Body */}
-        <div className="p-4">
-          {loadingSample ? (
-            <div className="min-h-[460px] flex items-center justify-center text-xs font-mono">
-              Loading sample EPUB…
+        {/* Single-Elevation Split Workspace */}
+        {loadingSample ? (
+          <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] lg:divide-x divide-black/15 dark:divide-white/20 min-h-[540px]">
+            <div className="p-5 space-y-4">
+              <div className="h-5 w-40 bg-black/10 dark:bg-white/10" />
+              <div className="max-w-[260px] mx-auto aspect-[3/4] bg-black/5 dark:bg-white/5 border border-current/15" />
+              <div className="h-12 bg-black/5 dark:bg-white/5" />
             </div>
-          ) : !book ? (
-            <div
-              className={`min-h-[460px] border border-dashed flex flex-col items-center justify-center text-center p-8 ${tokens.panelBorder}`}
-            >
-              <BookOpen className="w-8 h-8 mb-3" />
-              <h2 className="text-base font-bold">{tr.heading_drop_epub}</h2>
-              <p className={`text-xs max-w-md mt-1.5 leading-relaxed ${mutedClass}`}>
-                Edit EPUB 2 &amp; 3 metadata in Sigil format, preview and replace cover artwork,
-                add or delete embedded images, and save at maximum DEFLATE level 9 compression.
-              </p>
-              <div className="flex items-center gap-3 mt-5">
-                <button
-                  type="button"
-                  onClick={() => epubInputRef.current?.click()}
-                  className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold border rounded-none cursor-pointer transition-colors ${primaryBtn}`}
-                >
-                  <FolderOpen className="w-3.5 h-3.5" />
-                  <span>{tr.btn_open_epub}…</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void executePendingAction({ kind: 'load-sample' })}
-                  className={`inline-flex items-center gap-2 px-4 py-2 text-xs border rounded-none cursor-pointer transition-colors ${secondaryBtn}`}
-                >
-                  <span>Load Sample EPUB</span>
-                </button>
+            <div className="p-5 space-y-4">
+              <div className="h-9 w-72 bg-black/10 dark:bg-white/10" />
+              <div className="grid grid-cols-2 gap-4">
+                <div className="h-10 bg-black/5 dark:bg-white/5" />
+                <div className="h-10 bg-black/5 dark:bg-white/5" />
+                <div className="h-10 bg-black/5 dark:bg-white/5" />
+                <div className="h-10 bg-black/5 dark:bg-white/5" />
               </div>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-[400px_1fr] gap-4 items-stretch">
-              <CoverPanel
-                images={images}
-                selectedImage={selectedImage}
-                tokens={tokens}
-                tr={tr}
-                onSelectImage={setSelectedImgPath}
-                onAddImageClick={() => imageInputRef.current?.click()}
-                onSetCover={handleSetCover}
-                onRequestRemove={setPendingRemove}
-              />
-
-              <MetadataPanel
-                book={book}
-                activeTab={activeTab}
-                autoUpdateModified={prefs.autoUpdateModified}
-                opfXml={opfXml}
-                tokens={tokens}
-                tr={tr}
-                onTabChange={setActiveTab}
-                onMutateBook={mutateBook}
-                onCloseBook={() => requestBookAction({ kind: 'close' })}
-              />
+          </div>
+        ) : !book ? (
+          <div className="min-h-[500px] flex flex-col items-center justify-center text-center p-8">
+            <BookOpen className="w-9 h-9 mb-4" aria-hidden="true" />
+            <h2 className="text-lg font-bold text-balance">{tr.heading_drop_epub}</h2>
+            <p className={`text-sm max-w-md mt-2 leading-relaxed ${mutedClass}`}>
+              Edit EPUB 2 &amp; 3 metadata in Sigil format, preview and replace cover artwork,
+              add or delete embedded images, and export with DEFLATE level 9 compression.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 mt-6">
+              <button
+                type="button"
+                onClick={() => epubInputRef.current?.click()}
+                className={`inline-flex items-center gap-2 px-5 py-2.5 min-h-[40px] text-sm font-bold border rounded-none cursor-pointer ${primaryBtn}`}
+              >
+                <FolderOpen className="w-4 h-4" />
+                <span>{tr.btn_open_epub}…</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void executePendingAction({ kind: 'load-sample' })}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-sm border rounded-none cursor-pointer ${secondaryBtn}`}
+              >
+                <span>Load Sample EPUB</span>
+              </button>
             </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] lg:divide-x divide-black/15 dark:divide-white/20 items-stretch">
+            <CoverPanel
+              images={images}
+              selectedImage={selectedImage}
+              tokens={tokens}
+              tr={tr}
+              onSelectImage={setSelectedImgPath}
+              onAddImageClick={() => imageInputRef.current?.click()}
+              onSetCover={handleSetCover}
+              onRequestRemove={setPendingRemove}
+            />
 
-        {/* Bottom Compact Status Console (matching Nuflow src/app/console.rs) */}
+            <MetadataPanel
+              book={book}
+              activeTab={activeTab}
+              autoUpdateModified={prefs.autoUpdateModified}
+              opfXml={opfXml}
+              validationIssues={validationIssues}
+              tokens={tokens}
+              tr={tr}
+              onTabChange={setActiveTab}
+              onMutateBook={mutateBook}
+              onCloseBook={() => requestBookAction({ kind: 'close' })}
+            />
+          </div>
+        )}
+
+        {/* Drag-and-drop subtle overlay */}
+        {isDragging && (
+          <div className="pointer-events-none absolute inset-0 bg-white/90 dark:bg-black/90 flex items-center justify-center p-6 ui-modal-backdrop">
+            <div className="border-2 border-dashed border-current px-8 py-6 text-center">
+              <p className="text-base font-bold">{tr.heading_drop_epub}</p>
+              <p className={`text-xs mt-1 ${mutedClass}`}>{tr.drop_hint}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Clean Action Log Footer (real operation state + shortcut hint) */}
         <div
-          className={`px-4 py-2 border-t text-[11px] font-mono tabular-nums flex flex-wrap items-center justify-between gap-2 ${dividerClass}`}
+          className={`px-5 py-2.5 border-t text-xs font-mono tabular-nums flex flex-wrap items-center justify-between gap-3 ${dividerClass}`}
         >
-          <span className={logColor}>{log.text}</span>
-          <span className={mutedClass}>
-            Theme: {isDark ? 'Inverted (Dark)' : 'Paper (Light)'} · OCF ZIP DEFLATE-9
+          <span key={log.id} className={`ui-log-in ${logColor}`}>
+            {log.text}
+          </span>
+          <span className={`hidden sm:inline ${mutedClass}`}>
+            Ctrl/Cmd+O Open · Ctrl/Cmd+S Save · Ctrl/Cmd+Z Undo
           </span>
         </div>
       </section>
-
-      {/* Asset Showcase Strip: Custom Newfoundland Dog Icon & DMG Background */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-4 font-eink">
-        <div className="border border-black bg-white p-4 flex items-center gap-4">
-          <img
-            src="/icon.png"
-            alt="Nufolio Light icon"
-            referrerPolicy="no-referrer"
-            className="w-20 h-20 border border-black object-contain bg-white shrink-0"
-          />
-          <div className="min-w-0">
-            <h3 className="text-xs font-bold">Nufolio App Icon</h3>
-            <p className="text-[11px] text-neutral-600 mt-1 leading-relaxed">
-              512×512 monochrome line-art Newfoundland dog aligning a hardcover book cover.
-            </p>
-            <p className="text-[10px] font-mono text-neutral-500 mt-1">
-              PNG · .icns · 7-res .ico
-            </p>
-          </div>
-        </div>
-
-        <div className="border border-black bg-white p-4 flex items-center gap-4">
-          <div className="w-28 h-20 border border-black overflow-hidden bg-white shrink-0 flex items-center justify-center">
-            <img
-              src="/src/assets/images/nufolio_dmg_bg_1797763896444.jpg"
-              alt="macOS DMG installer background"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-xs font-bold">3 macOS DMGs + Windows</h3>
-            <p className="text-[11px] text-neutral-600 mt-1 leading-relaxed">
-              Universal, Apple Silicon (arm64), and Intel (x86_64) DMGs plus Windows x64 Setup &amp; Portable.
-            </p>
-          </div>
-        </div>
-
-        <div className="border border-black bg-white p-4 flex flex-col justify-center">
-          <h3 className="text-xs font-bold">Typography &amp; Icons</h3>
-          <p className="text-[11px] text-neutral-600 mt-1 leading-relaxed">
-            Matches Nuflow verbatim: <span className="font-bold">Bitter Pro</span> slab-serif, DejaVu Sans fallback, monospace XML/metrics, and Lucide monochrome icons.
-          </p>
-        </div>
-      </section>
-
-      {/* Modals */}
-      <SettingsModal
-        open={showSettings}
-        prefs={prefs}
-        onChange={(next) => {
-          setPrefs(next);
-          savePrefs(next);
-        }}
-        onSaveDefault={() => {
-          savePrefs(prefs);
-          setLog({ kind: 'success', text: tr.msg_saved_defaults });
-        }}
-        onClose={() => setShowSettings(false)}
-      />
-
-      <AboutModal
-        open={showAbout}
-        onClose={() => setShowAbout(false)}
-        isDark={isDark}
-        lang={prefs.language}
-      />
 
       <SaveAsModal
         open={showSaveAs}
@@ -648,7 +704,20 @@ export function EInkEditorPreview() {
         onCancel={() => setShowSaveAs(false)}
         onConfirm={(target) => {
           setShowSaveAs(false);
-          void executeSave(target);
+          void requestSave(target);
+        }}
+      />
+
+      <ValidationSaveModal
+        open={pendingValidationSave !== null}
+        issues={validationIssues}
+        tokens={tokens}
+        tr={tr}
+        onCancel={() => setPendingValidationSave(null)}
+        onSaveAnyway={() => {
+          const target = pendingValidationSave;
+          setPendingValidationSave(null);
+          if (target) void executeSaveForced(target);
         }}
       />
 
@@ -673,7 +742,7 @@ export function EInkEditorPreview() {
         onSaveAndContinue={() => {
           const action = pendingAction;
           if (!action || !book) return;
-          void executeSave(book.fileName).then((ok) => {
+          void requestSave(book.fileName).then((ok) => {
             if (ok) {
               setPendingAction(null);
               void executePendingAction(action);

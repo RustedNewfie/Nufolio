@@ -1,4 +1,5 @@
-import { BookOpen, Check, ImagePlus, Trash2 } from 'lucide-react';
+import { BookOpen, Check, FileImage, ImagePlus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { type ImageAsset, formatBytes } from './epubEngine';
 import { type Translations } from './i18n';
 import { type EInkTokens } from './themeTokens';
@@ -24,51 +25,66 @@ export function CoverPanel({
   onSetCover,
   onRequestRemove,
 }: CoverPanelProps) {
-  const { isDark, panelBorder, mutedClass, secondaryBtn } = tokens;
+  const { isDark, dividerClass, subtleSurface, mutedClass, secondaryBtn } = tokens;
+  const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({});
+
+  const markBroken = (url: string) => {
+    setBrokenUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
 
   return (
-    <div className={`border p-4 flex flex-col min-w-0 ${panelBorder}`}>
-      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-current/20">
-        <h2 className="text-sm font-bold">{tr.heading_cover_images}</h2>
+    <div className="p-5 flex flex-col min-w-0">
+      <div className={`flex items-center justify-between gap-3 pb-3 border-b ${dividerClass}`}>
+        <h2 className="text-base font-bold leading-snug">{tr.heading_cover_images}</h2>
         <button
           type="button"
           onClick={onAddImageClick}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs border rounded-none cursor-pointer transition-colors whitespace-nowrap ${secondaryBtn}`}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
         >
-          <ImagePlus className="w-3.5 h-3.5" />
+          <ImagePlus className="w-4 h-4 shrink-0" />
           <span>{tr.btn_add_image}</span>
         </button>
       </div>
 
       {/* Primary Cover Preview */}
-      <div className="py-4 flex flex-col items-center">
+      <div className="py-5 flex flex-col items-center">
         {selectedImage ? (
           <>
             <div
               className={`w-full max-w-[260px] aspect-[3/4] border flex items-center justify-center overflow-hidden ${
-                isDark ? 'border-white bg-neutral-950' : 'border-black bg-neutral-50'
-              }`}
+                isDark ? 'border-white/70' : 'border-black/80'
+              } ${subtleSurface}`}
             >
-              <img
-                src={selectedImage.objectUrl}
-                alt={selectedImage.href}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain"
-              />
+              {brokenUrls[selectedImage.objectUrl] ? (
+                <div className={`flex flex-col items-center justify-center p-4 text-center ${mutedClass}`}>
+                  <FileImage className="w-8 h-8 mb-2" aria-hidden="true" />
+                  <span className="text-xs font-mono font-bold">Preview unavailable</span>
+                  <span className="text-xs font-mono mt-1 break-all">{selectedImage.mediaType}</span>
+                </div>
+              ) : (
+                <img
+                  key={selectedImage.objectUrl}
+                  src={selectedImage.objectUrl}
+                  alt={selectedImage.href}
+                  referrerPolicy="no-referrer"
+                  onError={() => markBroken(selectedImage.objectUrl)}
+                  className="w-full h-full object-contain ui-panel-in"
+                />
+              )}
             </div>
             <div
-              className={`mt-2.5 text-center font-mono text-[11px] tabular-nums space-y-0.5 ${mutedClass}`}
+              className={`mt-3 text-center font-mono text-xs tabular-nums space-y-1 ${mutedClass}`}
             >
-              <p className="font-bold">
+              <p className="font-bold text-current">
                 {selectedImage.isCover
                   ? 'Active Cover'
                   : selectedImage.isOrphan
-                    ? 'Orphan Image (not in manifest)'
+                    ? 'Orphan Image (unlisted)'
                     : 'Embedded Image'}
                 {' · '}
                 {selectedImage.width && selectedImage.height
                   ? `${selectedImage.width}×${selectedImage.height} px`
-                  : 'vector/unknown'}
+                  : 'vector'}
               </p>
               <p className="break-all">
                 {selectedImage.archivePath} · {formatBytes(selectedImage.sizeBytes)}
@@ -77,73 +93,84 @@ export function CoverPanel({
           </>
         ) : (
           <div
-            className={`w-full max-w-[260px] aspect-[3/4] border border-dashed flex flex-col items-center justify-center p-4 text-center text-xs ${mutedClass} ${
-              isDark ? 'border-white/50' : 'border-black/40'
+            className={`w-full max-w-[260px] aspect-[3/4] border border-dashed flex flex-col items-center justify-center p-5 text-center text-xs ${mutedClass} ${
+              isDark ? 'border-white/40' : 'border-black/35'
             }`}
           >
-            <BookOpen className="w-6 h-6 mb-2" />
-            <span>No image files inside this EPUB. Click {tr.btn_add_image} to import one.</span>
+            <BookOpen className="w-7 h-7 mb-2.5" aria-hidden="true" />
+            <span>No images in this EPUB. Click {tr.btn_add_image} to import artwork.</span>
           </div>
         )}
       </div>
 
-      {/* All Embedded Images List */}
-      <div className="mt-auto pt-3 border-t border-current/20">
-        <div className="flex items-center justify-between text-xs mb-2">
-          <span className="font-bold">All Images in EPUB</span>
+      {/* Embedded & Orphan Image Inventory */}
+      <div className={`mt-auto pt-4 border-t ${dividerClass}`}>
+        <div className="flex items-center justify-between text-xs mb-3">
+          <span className="font-bold uppercase tracking-wider">Archive Images</span>
           <span className={`font-mono tabular-nums ${mutedClass}`}>{images.length} total</span>
         </div>
-        <div className="space-y-1.5 max-h-[210px] overflow-y-auto pr-0.5">
+
+        <div className="space-y-2 max-h-[240px] overflow-y-auto pr-0.5">
           {images.map((asset) => {
             const active = selectedImage?.archivePath === asset.archivePath;
             return (
               <div
                 key={asset.archivePath}
-                onClick={() => onSelectImage(asset.archivePath)}
-                className={`p-2 border flex items-center gap-2.5 cursor-pointer transition-colors ${
+                className={`border flex items-center gap-2 transition-colors ${
                   active
                     ? isDark
                       ? 'bg-white text-black border-white'
                       : 'bg-black text-white border-black'
                     : isDark
-                      ? 'border-white/30 hover:border-white'
-                      : 'border-black/25 hover:border-black'
+                      ? 'border-white/25 hover:border-white'
+                      : 'border-black/20 hover:border-black'
                 }`}
               >
-                <img
-                  src={asset.objectUrl}
-                  alt={asset.href}
-                  referrerPolicy="no-referrer"
-                  className="w-8 h-10 object-cover border border-current shrink-0 bg-white"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="font-mono text-[11px] font-bold truncate">
-                    {asset.href.split('/').pop()}
-                  </p>
-                  <p
-                    className={`text-[10px] font-mono tabular-nums truncate ${
-                      active
-                        ? isDark
-                          ? 'text-neutral-700'
-                          : 'text-neutral-300'
-                        : mutedClass
-                    }`}
-                  >
-                    {asset.isCover ? 'Cover · ' : ''}
-                    {formatBytes(asset.sizeBytes)}
-                    {asset.xhtmlRefs > 0 ? ` · ${asset.xhtmlRefs} ref` : ''}
-                  </p>
-                </div>
-                <div
-                  className="flex items-center gap-1 shrink-0"
-                  onClick={(e) => e.stopPropagation()}
+                <button
+                  type="button"
+                  onClick={() => onSelectImage(asset.archivePath)}
+                  className="flex-1 min-w-0 p-2.5 flex items-center gap-3 text-left cursor-pointer ui-focus"
                 >
-                  {!asset.isCover && !asset.isOrphan && (
+                  {brokenUrls[asset.objectUrl] ? (
+                    <div className="w-9 h-11 border border-current flex items-center justify-center shrink-0 bg-white text-black">
+                      <FileImage className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                  ) : (
+                    <img
+                      src={asset.objectUrl}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      onError={() => markBroken(asset.objectUrl)}
+                      className="w-9 h-11 object-cover border border-current shrink-0 bg-white"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-xs font-bold truncate">
+                      {asset.href.split('/').pop()}
+                    </p>
+                    <p
+                      className={`text-xs font-mono tabular-nums truncate mt-0.5 ${
+                        active
+                          ? isDark
+                            ? 'text-neutral-700'
+                            : 'text-neutral-300'
+                          : mutedClass
+                      }`}
+                    >
+                      {asset.isCover ? 'Cover · ' : asset.isOrphan ? 'Orphan · ' : ''}
+                      {formatBytes(asset.sizeBytes)}
+                      {asset.xhtmlRefs > 0 ? ` · ${asset.xhtmlRefs} ref` : ''}
+                    </p>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-1.5 pr-2.5 shrink-0">
+                  {!asset.isCover && (
                     <button
                       type="button"
                       onClick={() => onSetCover(asset)}
                       title={tr.btn_set_cover}
-                      className={`px-2 py-1 text-[10px] font-bold border rounded-none cursor-pointer transition-colors whitespace-nowrap ${
+                      className={`px-2.5 py-1.5 min-h-[32px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ui-press ui-focus ${
                         active
                           ? isDark
                             ? 'border-black text-black hover:bg-neutral-200'
@@ -155,14 +182,20 @@ export function CoverPanel({
                     </button>
                   )}
                   {asset.isCover && (
-                    <Check className="w-3.5 h-3.5 mr-1" aria-label="Active cover" />
+                    <span
+                      className="inline-flex items-center justify-center w-8 h-8 ui-pop"
+                      title="Active cover"
+                      aria-label="Active cover"
+                    >
+                      <Check className="w-4 h-4" />
+                    </span>
                   )}
                   <button
                     type="button"
                     onClick={() => onRequestRemove(asset)}
                     title={tr.btn_remove}
                     aria-label={`${tr.btn_remove} ${asset.href}`}
-                    className={`p-1 border rounded-none cursor-pointer transition-colors ${
+                    className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ui-press ui-focus ${
                       active
                         ? isDark
                           ? 'border-black text-black hover:bg-neutral-200'
@@ -170,7 +203,7 @@ export function CoverPanel({
                         : secondaryBtn
                     }`}
                   >
-                    <Trash2 className="w-3 h-3" />
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>

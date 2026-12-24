@@ -1,9 +1,21 @@
-import { ArrowDown, ArrowUp, Code2, Plus, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  CheckCircle2,
+  Code2,
+  Copy,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { useState } from 'react';
 import {
   type EpubBook,
   MARC_RELATORS,
   type MetaEntry,
   type OpfDocument,
+  type ValidationMessage,
   getFirstDc,
   getMetaProperty,
   getSeriesInfo,
@@ -21,6 +33,7 @@ interface MetadataPanelProps {
   activeTab: EditorTab;
   autoUpdateModified: boolean;
   opfXml: string;
+  validationIssues: ValidationMessage[];
   tokens: EInkTokens;
   tr: Translations;
   onTabChange: (tab: EditorTab) => void;
@@ -65,14 +78,24 @@ export function MetadataPanel({
   activeTab,
   autoUpdateModified,
   opfXml,
+  validationIssues,
   tokens,
   tr,
   onTabChange,
   onMutateBook,
   onCloseBook,
 }: MetadataPanelProps) {
-  const { isDark, panelBorder, dividerClass, mutedClass, inputClass, secondaryBtn, primaryBtn } =
-    tokens;
+  const {
+    isDark,
+    dividerClass,
+    subtleSurface,
+    mutedClass,
+    inputClass,
+    secondaryBtn,
+    primaryBtn,
+    ghostBtn,
+  } = tokens;
+  const [copiedXml, setCopiedXml] = useState(false);
 
   const titleMainEntry = book.opf.metadata.find(
     (m) => m.kind === 'dc' && m.name === 'dc:title',
@@ -121,44 +144,94 @@ export function MetadataPanel({
     });
   };
 
+  const handleCopyXml = async () => {
+    try {
+      await navigator.clipboard.writeText(opfXml);
+      setCopiedXml(true);
+      window.setTimeout(() => setCopiedXml(false), 1500);
+    } catch {
+      // Ignore clipboard failures in restricted iframes
+    }
+  };
+
   return (
-    <div className={`border p-4 flex flex-col min-w-0 ${panelBorder}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-current/20">
-        <div className="flex items-center gap-1">
+    <div className="p-5 flex flex-col min-w-0">
+      {/* Segmented Editor Navigation + Close Action */}
+      <div className={`flex flex-wrap items-center justify-between gap-3 pb-3 border-b ${dividerClass}`}>
+        <div
+          role="tablist"
+          aria-label="OPF Editor Views"
+          className={`inline-flex items-center p-1 border ${isDark ? 'border-white/30 bg-neutral-950' : 'border-black/25 bg-neutral-100'}`}
+        >
           {(
             [
               ['metadata', tr.tab_metadata],
               ['tags', `${tr.tab_all_tags} (${book.opf.metadata.length})`],
               ['xml', tr.tab_opf_xml],
             ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onTabChange(id)}
-              className={`px-3 py-1 text-xs border rounded-none transition-colors cursor-pointer whitespace-nowrap ${
-                activeTab === id ? `${primaryBtn} font-bold` : secondaryBtn
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+          ).map(([id, label]) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onTabChange(id)}
+                className={`px-3 py-1.5 min-h-[32px] text-xs font-bold rounded-none transition-colors cursor-pointer whitespace-nowrap ui-press ui-focus ${
+                  active
+                    ? isDark
+                      ? 'bg-white text-black'
+                      : 'bg-black text-white'
+                    : isDark
+                      ? 'text-neutral-300 hover:text-white'
+                      : 'text-neutral-700 hover:text-black'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
 
         <button
           type="button"
           onClick={onCloseBook}
-          className={`text-xs underline-offset-2 hover:underline cursor-pointer ${mutedClass}`}
+          className={`px-2 py-1.5 text-xs font-bold underline-offset-4 hover:underline cursor-pointer ${ghostBtn}`}
         >
           {tr.btn_close_book}
         </button>
       </div>
 
+      {/* Live Pre-Save EPUB Validation Bar */}
+      <div className={`py-2.5 border-b text-xs ${dividerClass}`}>
+        {validationIssues.length === 0 ? (
+          <div className="flex items-center gap-2 text-green-800 dark:text-green-300 font-bold">
+            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{tr.validation_ok}</span>
+          </div>
+        ) : (
+          <div className="space-y-1 text-red-700 dark:text-red-400">
+            <div className="flex items-center gap-2 font-bold">
+              <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {tr.heading_validation} ({validationIssues.length})
+              </span>
+            </div>
+            <ul className="pl-6 list-disc space-y-0.5">
+              {validationIssues.map((issue, idx) => (
+                <li key={`${issue.field}-${idx}`}>{issue.message}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+
       {activeTab === 'metadata' && (
-        <div className="pt-4 space-y-4 overflow-y-auto max-h-[600px] pr-1">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">Title (dc:title)</span>
+        <div key="tab-metadata" className="pt-4 space-y-5 overflow-y-auto max-h-[600px] pr-1 ui-panel-in">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">{tr.field_title}</span>
               <input
                 type="text"
                 value={titleMainEntry?.value ?? ''}
@@ -168,12 +241,12 @@ export function MetadataPanel({
                     opf: setFirstDc(prev.opf, 'dc:title', e.target.value),
                   }))
                 }
-                className={`w-full px-2.5 py-1.5 text-xs border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">Subtitle (EPUB 3 refinement)</span>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">Subtitle</span>
               <input
                 type="text"
                 value={titleSubEntry?.value ?? ''}
@@ -231,14 +304,14 @@ export function MetadataPanel({
                     };
                   });
                 }}
-                className={`w-full px-2.5 py-1.5 text-xs border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px_1fr] gap-3">
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">Creator / Author (dc:creator)</span>
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px_1fr] gap-4">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">{tr.field_author}</span>
               <input
                 type="text"
                 value={creatorEntry?.value ?? ''}
@@ -248,12 +321,12 @@ export function MetadataPanel({
                     opf: setFirstDc(prev.opf, 'dc:creator', e.target.value),
                   }))
                 }
-                className={`w-full px-2.5 py-1.5 text-xs border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">MARC Role</span>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">MARC Role</span>
               <select
                 value={creatorRole}
                 onChange={(e) =>
@@ -262,7 +335,7 @@ export function MetadataPanel({
                     opf: withCreatorRefinement(prev.opf, 'role', e.target.value),
                   }))
                 }
-                className={`w-full px-2 py-1.5 text-xs border rounded-none ${inputClass}`}
+                className={`w-full px-2.5 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               >
                 {MARC_RELATORS.map(([code, label]) => (
                   <option key={code} value={code}>
@@ -272,8 +345,8 @@ export function MetadataPanel({
               </select>
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">File-As (Sort Name)</span>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">File-As (Sort Name)</span>
               <input
                 type="text"
                 value={creatorFileAs}
@@ -284,14 +357,14 @@ export function MetadataPanel({
                     opf: withCreatorRefinement(prev.opf, 'file-as', e.target.value),
                   }))
                 }
-                className={`w-full px-2.5 py-1.5 text-xs border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">Language (BCP 47)</span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">{tr.field_language}</span>
               <input
                 type="text"
                 value={getFirstDc(book.opf, 'dc:language')}
@@ -301,12 +374,12 @@ export function MetadataPanel({
                     opf: setFirstDc(prev.opf, 'dc:language', e.target.value),
                   }))
                 }
-                className={`w-full px-2.5 py-1.5 text-xs font-mono border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono border rounded-none ${inputClass}`}
               />
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">Identifier (ISBN / UUID)</span>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">{tr.field_identifier}</span>
               <input
                 type="text"
                 value={getFirstDc(book.opf, 'dc:identifier')}
@@ -316,12 +389,12 @@ export function MetadataPanel({
                     opf: setFirstDc(prev.opf, 'dc:identifier', e.target.value),
                   }))
                 }
-                className={`w-full px-2.5 py-1.5 text-xs font-mono border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono border rounded-none ${inputClass}`}
               />
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">Publication Date</span>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">{tr.field_date}</span>
               <input
                 type="text"
                 value={getFirstDc(book.opf, 'dc:date')}
@@ -332,14 +405,14 @@ export function MetadataPanel({
                     opf: setFirstDc(prev.opf, 'dc:date', e.target.value),
                   }))
                 }
-                className={`w-full px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono tabular-nums border rounded-none ${inputClass}`}
               />
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">Publisher (dc:publisher)</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">{tr.field_publisher}</span>
               <input
                 type="text"
                 value={getFirstDc(book.opf, 'dc:publisher')}
@@ -349,12 +422,12 @@ export function MetadataPanel({
                     opf: setFirstDc(prev.opf, 'dc:publisher', e.target.value),
                   }))
                 }
-                className={`w-full px-2.5 py-1.5 text-xs border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">Rights (dc:rights)</span>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">{tr.field_rights}</span>
               <input
                 type="text"
                 value={getFirstDc(book.opf, 'dc:rights')}
@@ -364,17 +437,14 @@ export function MetadataPanel({
                     opf: setFirstDc(prev.opf, 'dc:rights', e.target.value),
                   }))
                 }
-                className={`w-full px-2.5 py-1.5 text-xs border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_110px] gap-3">
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">
-                Series / Collection (
-                {book.opf.version === '3.0' ? 'belongs-to-collection' : 'calibre:series'})
-              </span>
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_120px] gap-4">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">Series / Collection</span>
               <input
                 type="text"
                 value={series.name}
@@ -384,12 +454,12 @@ export function MetadataPanel({
                     opf: setSeriesInfo(prev.opf, e.target.value, series.position),
                   }))
                 }
-                className={`w-full px-2.5 py-1.5 text-xs border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-xs font-bold">Position</span>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-bold block">Position</span>
               <input
                 type="text"
                 value={series.position}
@@ -399,13 +469,16 @@ export function MetadataPanel({
                     opf: setSeriesInfo(prev.opf, series.name, e.target.value),
                   }))
                 }
-                className={`w-full px-2.5 py-1.5 text-xs font-mono tabular-nums border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono tabular-nums border rounded-none ${inputClass}`}
               />
             </label>
           </div>
 
-          <label className="block space-y-1">
-            <span className="text-xs font-bold">Subjects / Tags (comma-separated)</span>
+          <label className="block space-y-1.5">
+            <span className="text-sm font-bold block">
+              {tr.field_subject}{' '}
+              <span className={`font-normal text-xs ${mutedClass}`}>(comma-separated)</span>
+            </span>
             <input
               type="text"
               value={subjectsCsv}
@@ -432,12 +505,12 @@ export function MetadataPanel({
                   };
                 });
               }}
-              className={`w-full px-2.5 py-1.5 text-xs border rounded-none ${inputClass}`}
+              className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
             />
           </label>
 
-          <label className="block space-y-1">
-            <span className="text-xs font-bold">Description / Synopsis (dc:description)</span>
+          <label className="block space-y-1.5">
+            <span className="text-sm font-bold block">{tr.field_description}</span>
             <textarea
               rows={3}
               value={getFirstDc(book.opf, 'dc:description')}
@@ -447,13 +520,13 @@ export function MetadataPanel({
                   opf: setFirstDc(prev.opf, 'dc:description', e.target.value),
                 }))
               }
-              className={`w-full px-2.5 py-1.5 text-xs border rounded-none resize-y ${inputClass}`}
+              className={`w-full px-3 py-2 text-sm border rounded-none resize-y leading-relaxed ${inputClass}`}
             />
           </label>
 
           {book.opf.version === '3.0' && (
             <div
-              className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${dividerClass} ${mutedClass}`}
+              className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums ${dividerClass} ${mutedClass}`}
             >
               <span>dcterms:modified: {modifiedStamp || 'Not set'}</span>
               <span>
@@ -467,7 +540,7 @@ export function MetadataPanel({
       )}
 
       {activeTab === 'tags' && (
-        <div className="pt-3 flex flex-col min-h-0 flex-1">
+        <div key="tab-tags" className="pt-4 flex flex-col min-h-0 flex-1 ui-panel-in">
           <div className="flex items-center gap-2 mb-3">
             <button
               type="button"
@@ -490,10 +563,10 @@ export function MetadataPanel({
                   },
                 }))
               }
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs border rounded-none cursor-pointer ${secondaryBtn}`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
             >
-              <Plus className="w-3 h-3" />
-              <span>Add Dublin Core</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>{tr.btn_add_dc_entry}</span>
             </button>
             <button
               type="button"
@@ -524,14 +597,18 @@ export function MetadataPanel({
                   },
                 }))
               }
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs border rounded-none cursor-pointer ${secondaryBtn}`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
             >
-              <Plus className="w-3 h-3" />
+              <Plus className="w-3.5 h-3.5" />
               <span>Add &lt;meta&gt;</span>
             </button>
           </div>
 
-          <div className="overflow-y-auto max-h-[540px] divide-y divide-current/15 border border-current/25">
+          <div
+            className={`overflow-y-auto max-h-[540px] divide-y ${
+              isDark ? 'divide-white/15 border-white/25' : 'divide-black/15 border-black/25'
+            } border`}
+          >
             {book.opf.metadata.map((entry, idx) => {
               const isContentAttr = entry.kind === 'meta' && 'content' in entry.attrs;
               const attrSummary = Object.entries(entry.attrs)
@@ -541,12 +618,12 @@ export function MetadataPanel({
               return (
                 <div
                   key={entry.uid}
-                  className="p-2 flex flex-wrap sm:flex-nowrap items-center gap-2 text-xs"
+                  className="p-2.5 flex flex-wrap sm:flex-nowrap items-center gap-2.5 text-xs"
                 >
-                  <div className="w-36 shrink-0">
+                  <div className="w-40 shrink-0">
                     <div className="font-mono font-bold truncate">{entry.name}</div>
                     {attrSummary && (
-                      <div className={`font-mono text-[10px] truncate ${mutedClass}`}>
+                      <div className={`font-mono text-xs truncate ${mutedClass}`}>
                         {attrSummary}
                       </div>
                     )}
@@ -570,7 +647,7 @@ export function MetadataPanel({
                         },
                       }));
                     }}
-                    className={`flex-1 min-w-[140px] px-2 py-1 text-xs font-mono border rounded-none ${inputClass}`}
+                    className={`flex-1 min-w-[160px] px-2.5 py-1.5 min-h-[36px] text-xs font-mono border rounded-none ${inputClass}`}
                   />
                   <div className="flex items-center gap-1 shrink-0">
                     <button
@@ -578,18 +655,18 @@ export function MetadataPanel({
                       onClick={() => moveTag(idx, -1)}
                       disabled={idx === 0}
                       aria-label="Move up"
-                      className={`p-1 border rounded-none cursor-pointer ${secondaryBtn}`}
+                      className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
                     >
-                      <ArrowUp className="w-3 h-3" />
+                      <ArrowUp className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => moveTag(idx, 1)}
                       disabled={idx === book.opf.metadata.length - 1}
                       aria-label="Move down"
-                      className={`p-1 border rounded-none cursor-pointer ${secondaryBtn}`}
+                      className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
                     >
-                      <ArrowDown className="w-3 h-3" />
+                      <ArrowDown className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
@@ -602,10 +679,10 @@ export function MetadataPanel({
                           },
                         }))
                       }
-                      aria-label="Delete tag"
-                      className={`p-1 border rounded-none cursor-pointer ${secondaryBtn}`}
+                      aria-label={tr.btn_remove_entry}
+                      className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -616,20 +693,34 @@ export function MetadataPanel({
       )}
 
       {activeTab === 'xml' && (
-        <div className="pt-3 flex flex-col flex-1 min-h-0">
-          <div className={`flex items-center justify-between text-[11px] font-mono mb-2 ${mutedClass}`}>
-            <span className="inline-flex items-center gap-1.5">
-              <Code2 className="w-3.5 h-3.5" />
+        <div key="tab-xml" className="pt-4 flex flex-col flex-1 min-h-0 ui-panel-in">
+          <div className="flex items-center justify-between text-xs font-mono mb-2.5">
+            <span className={`inline-flex items-center gap-1.5 ${mutedClass}`}>
+              <Code2 className="w-4 h-4" />
               <span>{book.opfPath}</span>
             </span>
-            <span>Serialized OPF preview</span>
+            <button
+              type="button"
+              onClick={handleCopyXml}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
+            >
+              {copiedXml ? (
+                <>
+                  <Check className="w-3.5 h-3.5 ui-pop" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy OPF XML</span>
+                </>
+              )}
+            </button>
           </div>
           <pre
-            className={`p-3 border font-mono text-[11px] leading-relaxed overflow-auto max-h-[540px] flex-1 ${
-              isDark
-                ? 'border-white/30 bg-black text-white'
-                : 'border-black/25 bg-neutral-50 text-black'
-            }`}
+            className={`p-4 border font-mono text-xs leading-relaxed overflow-auto max-h-[540px] flex-1 ${
+              isDark ? 'border-white/25' : 'border-black/20'
+            } ${subtleSurface}`}
           >
             <code>{opfXml}</code>
           </pre>

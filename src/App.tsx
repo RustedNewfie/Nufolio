@@ -1,71 +1,109 @@
-import { useState } from 'react';
-import { Code2, Download, Palette } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, Code2, Download, Palette } from 'lucide-react';
 import { AboutModal } from './preview/AboutModal';
 import { EInkEditorPreview } from './preview/EInkEditorPreview';
+import { SettingsModal } from './preview/SettingsModal';
 import { SourceExplorerView } from './preview/SourceExplorerView';
+import { type Prefs, loadPrefs, savePrefs } from './preview/epubEngine';
+import { getTranslations } from './preview/i18n';
 import { downloadRustSourceArchive } from './preview/rustFiles';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'preview' | 'source'>('preview');
+  const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
+  const [showSettings, setShowSettings] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const isDark = prefs.theme === 'dark';
+  const tr = getTranslations(prefs.language);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
+
+  const updatePrefs = (next: Prefs) => {
+    setPrefs(next);
+    savePrefs(next);
+  };
 
   const handleDownloadSource = async () => {
     setDownloading(true);
     try {
       await downloadRustSourceArchive();
+      setDownloaded(true);
+      window.setTimeout(() => setDownloaded(false), 1800);
     } finally {
       setDownloading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f4f4] text-black flex flex-col">
-      <header className="bg-white border-b border-black">
+    <div className="min-h-screen flex flex-col bg-neutral-100 text-black dark:bg-neutral-950 dark:text-white transition-colors">
+      <header className="bg-white dark:bg-black border-b border-black dark:border-white">
         <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
-          <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+          <a
+            href="#top"
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveTab('preview');
+            }}
+            className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 ui-focus"
+          >
             <img
               src="/icon.png"
               alt="Nufolio"
               referrerPolicy="no-referrer"
-              className="w-7 h-7 object-contain"
+              className="w-7 h-7 object-contain bg-white border border-black/15 dark:border-white/30"
             />
-            <span className="text-base font-bold tracking-tight font-eink">
-              Nufolio
-            </span>
-          </div>
+            <span className="text-lg font-bold tracking-tight font-eink">Nufolio</span>
+          </a>
 
-          <nav className="flex items-center gap-6 text-xs font-eink">
+          <nav
+            aria-label="Primary"
+            className="flex items-center gap-6 text-sm font-eink overflow-x-auto"
+          >
             <button
               type="button"
               onClick={() => setActiveTab('preview')}
-              className={`inline-flex items-center gap-1.5 pb-0.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b ${
+              aria-current={activeTab === 'preview' ? 'page' : undefined}
+              className={`inline-flex items-center gap-1.5 min-h-[40px] border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ui-focus ${
                 activeTab === 'preview'
-                  ? 'border-black font-bold text-black'
-                  : 'border-transparent text-neutral-600 hover:text-black'
+                  ? 'border-black dark:border-white font-bold text-black dark:text-white'
+                  : 'border-transparent text-neutral-600 dark:text-neutral-300 hover:text-black dark:hover:text-white'
               }`}
             >
-              <Palette className="w-3.5 h-3.5" />
-              <span>E-Ink GUI</span>
+              <Palette className="w-4 h-4 shrink-0" />
+              <span>Editor</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('source')}
-              className={`inline-flex items-center gap-1.5 pb-0.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b ${
+              aria-current={activeTab === 'source' ? 'page' : undefined}
+              className={`inline-flex items-center gap-1.5 min-h-[40px] border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ui-focus ${
                 activeTab === 'source'
-                  ? 'border-black font-bold text-black'
-                  : 'border-transparent text-neutral-600 hover:text-black'
+                  ? 'border-black dark:border-white font-bold text-black dark:text-white'
+                  : 'border-transparent text-neutral-600 dark:text-neutral-300 hover:text-black dark:hover:text-white'
               }`}
             >
-              <Code2 className="w-3.5 h-3.5" />
+              <Code2 className="w-4 h-4 shrink-0" />
               <span>Rust Source</span>
             </button>
             <button
               type="button"
-              onClick={() => setShowAbout(true)}
-              className="pb-0.5 border-b border-transparent text-neutral-600 hover:text-black transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => setShowSettings(true)}
+              className="inline-flex items-center min-h-[40px] border-b-2 border-transparent text-neutral-600 dark:text-neutral-300 hover:text-black dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 ui-focus"
             >
-              About
+              {tr.btn_settings}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAbout(true)}
+              className="inline-flex items-center min-h-[40px] border-b-2 border-transparent text-neutral-600 dark:text-neutral-300 hover:text-black dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 ui-focus"
+            >
+              {tr.btn_about}
             </button>
           </nav>
 
@@ -73,28 +111,61 @@ export default function App() {
             type="button"
             onClick={handleDownloadSource}
             disabled={downloading}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold font-eink text-white bg-black border border-black rounded-none hover:bg-neutral-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-sm font-bold font-eink text-white bg-black border border-black hover:bg-neutral-800 dark:text-black dark:bg-white dark:border-white dark:hover:bg-neutral-200 disabled:opacity-60 rounded-none cursor-pointer whitespace-nowrap shrink-0 ui-press ui-focus"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>{downloading ? 'Packaging…' : 'Download Rust Source'}</span>
+            {downloaded ? (
+              <Check className="w-4 h-4 ui-pop" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            <span>
+              {downloading ? 'Packaging…' : downloaded ? 'Archive Ready' : 'Download Source'}
+            </span>
           </button>
         </div>
       </header>
 
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-6 py-6">
-        {activeTab === 'preview' ? <EInkEditorPreview /> : <SourceExplorerView />}
+        {activeTab === 'preview' ? (
+          <div className="ui-panel-in">
+            <EInkEditorPreview
+              prefs={prefs}
+              onPrefsChange={updatePrefs}
+              externalNotice={statusNotice}
+            />
+          </div>
+        ) : (
+          <div className="ui-panel-in">
+            <SourceExplorerView isDark={isDark} />
+          </div>
+        )}
       </main>
 
-      <footer className="max-w-[1440px] w-full mx-auto px-6 pb-6 pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-600 font-eink">
+      <footer className="max-w-[1440px] w-full mx-auto px-6 pb-6 pt-2 flex flex-wrap items-center justify-between gap-4 text-xs text-neutral-600 dark:text-neutral-400 font-eink">
+        <span>Nufolio v0.0.7 · MIT License</span>
         <span>
-          Nufolio v0.0.7 · Native Rust (eframe/egui) web preview · MIT License
-        </span>
-        <span>
-          Made with <span style={{ color: '#DC2626' }}>&#x2764;&#xFE0E;</span> by RustedNewfie
+          Made with <span style={{ color: '#DC2626' }} aria-label="love">&#x2764;&#xFE0E;</span> by{' '}
+          RustedNewfie
         </span>
       </footer>
 
-      <AboutModal open={showAbout} onClose={() => setShowAbout(false)} />
+      <SettingsModal
+        open={showSettings}
+        prefs={prefs}
+        onChange={updatePrefs}
+        onSaveDefault={() => {
+          savePrefs(prefs);
+          setStatusNotice(tr.msg_saved_defaults);
+        }}
+        onClose={() => setShowSettings(false)}
+      />
+
+      <AboutModal
+        open={showAbout}
+        onClose={() => setShowAbout(false)}
+        isDark={isDark}
+        lang={prefs.language}
+      />
     </div>
   );
 }

@@ -1,7 +1,26 @@
-import { X } from 'lucide-react';
-import { type EpubBook, type ImageAsset } from './epubEngine';
+import { useEffect } from 'react';
+import { AlertTriangle, X } from 'lucide-react';
+import {
+  type EpubBook,
+  type ImageAsset,
+  type ValidationMessage,
+} from './epubEngine';
 import { type Translations } from './i18n';
 import { type EInkTokens } from './themeTokens';
+
+function useEscapeKey(active: boolean, onClose: () => void) {
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active, onClose]);
+}
 
 interface SaveAsModalProps {
   open: boolean;
@@ -24,55 +43,65 @@ export function SaveAsModal({
   onCancel,
   onConfirm,
 }: SaveAsModalProps) {
+  useEscapeKey(open && Boolean(book), onCancel);
   if (!open || !book) return null;
-  const { frameClass, inputClass, secondaryBtn, primaryBtn } = tokens;
+  const { frameClass, dividerClass, inputClass, secondaryBtn, primaryBtn } = tokens;
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 ui-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="nufolio-save-as-title"
       onClick={onCancel}
     >
-      <div
-        className={`border-[1.5px] max-w-md w-full p-5 font-eink ${frameClass}`}
+      <form
+        className={`border-[1.5px] max-w-md w-full p-5 font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onConfirm(fileName.trim() || book.fileName);
+        }}
       >
-        <div className="flex items-center justify-between pb-3 border-b border-current/20">
-          <h2 className="text-sm font-bold">{tr.btn_save_as}…</h2>
+        <div className={`flex items-center justify-between pb-3 border-b ${dividerClass}`}>
+          <h2 id="nufolio-save-as-title" className="text-base font-bold">
+            {tr.btn_save_as}…
+          </h2>
           <button
             type="button"
             onClick={onCancel}
             aria-label={tr.btn_close}
-            className={`p-1 border rounded-none cursor-pointer ${secondaryBtn}`}
+            className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <label className="block space-y-1.5 py-4">
-          <span className="text-xs font-bold">Target EPUB Filename</span>
+        <label className="block space-y-1.5 py-5">
+          <span className="text-sm font-bold block">Target EPUB Filename</span>
           <input
             type="text"
+            autoFocus
             value={fileName}
             onChange={(e) => onFileNameChange(e.target.value)}
-            className={`w-full px-3 py-2 text-xs font-mono border rounded-none ${inputClass}`}
+            className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono border rounded-none ${inputClass}`}
           />
         </label>
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-3">
           <button
             type="button"
             onClick={onCancel}
-            className={`px-4 py-1.5 text-xs border rounded-none cursor-pointer ${secondaryBtn}`}
+            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
           >
             {tr.btn_cancel}
           </button>
           <button
-            type="button"
-            onClick={() => onConfirm(fileName.trim() || book.fileName)}
-            className={`px-4 py-1.5 text-xs font-bold border rounded-none cursor-pointer ${primaryBtn}`}
+            type="submit"
+            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer ${primaryBtn}`}
           >
             {tr.btn_save}
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 }
@@ -92,47 +121,51 @@ export function RemoveImageModal({
   onCancel,
   onConfirm,
 }: RemoveImageModalProps) {
+  useEscapeKey(Boolean(asset), onCancel);
   if (!asset) return null;
-  const { frameClass, secondaryBtn, primaryBtn } = tokens;
+  const { frameClass, dividerClass, secondaryBtn, primaryBtn } = tokens;
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 ui-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="nufolio-remove-img-title"
       onClick={onCancel}
     >
       <div
-        className={`border-[1.5px] max-w-md w-full p-5 font-eink ${frameClass}`}
+        className={`border-[1.5px] max-w-md w-full p-5 font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-sm font-bold pb-2.5 border-b border-current/20">
+        <h2 id="nufolio-remove-img-title" className={`text-base font-bold pb-3 border-b ${dividerClass}`}>
           {tr.remove_image_title}
         </h2>
-        <p className="text-xs mt-3 leading-relaxed">
-          Remove <span className="font-mono font-bold">{asset.archivePath}</span> from this
-          EPUB archive?
+        <p className="text-sm mt-4 leading-relaxed">
+          Remove <span className="font-mono font-bold break-all">{asset.archivePath}</span> from
+          this EPUB archive?
         </p>
         {asset.isCover && (
-          <p className="text-xs mt-2 font-bold">
-            This is the active cover image. Cover pointers will be cleared cleanly.
+          <p className="text-xs mt-3 font-bold text-amber-700 dark:text-amber-300">
+            {tr.warn_cover_remove}
           </p>
         )}
         {asset.xhtmlRefs > 0 && (
-          <p className="text-xs mt-2 text-red-700 dark:text-red-400">
-            Warning: {asset.xhtmlRefs} XHTML file(s) currently reference this image.
+          <p className="text-xs mt-2 font-bold text-red-700 dark:text-red-400">
+            Warning: {asset.xhtmlRefs} document(s) currently reference this image.
           </p>
         )}
-        <div className="flex items-center justify-end gap-2 mt-5">
+        <div className="flex items-center justify-end gap-3 mt-6">
           <button
             type="button"
             onClick={onCancel}
-            className={`px-4 py-1.5 text-xs border rounded-none cursor-pointer ${secondaryBtn}`}
+            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
           >
             {tr.btn_cancel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`px-4 py-1.5 text-xs font-bold border rounded-none cursor-pointer ${primaryBtn}`}
+            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer ${primaryBtn}`}
           >
             {tr.btn_remove}
           </button>
@@ -159,45 +192,113 @@ export function UnsavedChangesModal({
   onDiscard,
   onCancel,
 }: UnsavedChangesModalProps) {
+  useEscapeKey(open, onCancel);
   if (!open) return null;
-  const { frameClass, secondaryBtn, primaryBtn } = tokens;
+  const { frameClass, dividerClass, secondaryBtn, primaryBtn } = tokens;
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 ui-modal-backdrop"
       role="dialog"
       aria-modal="true"
+      aria-labelledby="nufolio-unsaved-title"
       onClick={onCancel}
     >
       <div
-        className={`border-[1.5px] max-w-md w-full p-5 font-eink ${frameClass}`}
+        className={`border-[1.5px] max-w-md w-full p-5 font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-sm font-bold pb-2.5 border-b border-current/20">
+        <h2 id="nufolio-unsaved-title" className={`text-base font-bold pb-3 border-b ${dividerClass}`}>
           {tr.unsaved_title}
         </h2>
-        <p className="text-xs mt-3 leading-relaxed">{tr.unsaved_prompt}</p>
-        <div className="flex flex-wrap items-center justify-end gap-2 mt-5">
+        <p className="text-sm mt-4 leading-relaxed">{tr.unsaved_prompt}</p>
+        <div className="flex flex-wrap items-center justify-end gap-2.5 mt-6">
           <button
             type="button"
             onClick={onCancel}
-            className={`px-3.5 py-1.5 text-xs border rounded-none cursor-pointer ${secondaryBtn}`}
+            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
           >
             {tr.btn_cancel}
           </button>
           <button
             type="button"
             onClick={onDiscard}
-            className={`px-3.5 py-1.5 text-xs border rounded-none cursor-pointer ${secondaryBtn}`}
+            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
           >
             {tr.btn_discard}
           </button>
           <button
             type="button"
             onClick={onSaveAndContinue}
-            className={`px-3.5 py-1.5 text-xs font-bold border rounded-none cursor-pointer ${primaryBtn}`}
+            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer ${primaryBtn}`}
           >
             {tr.btn_save}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ValidationSaveModalProps {
+  open: boolean;
+  issues: ValidationMessage[];
+  tokens: EInkTokens;
+  tr: Translations;
+  onCancel: () => void;
+  onSaveAnyway: () => void;
+}
+
+export function ValidationSaveModal({
+  open,
+  issues,
+  tokens,
+  tr,
+  onCancel,
+  onSaveAnyway,
+}: ValidationSaveModalProps) {
+  useEscapeKey(open, onCancel);
+  if (!open) return null;
+  const { frameClass, dividerClass, secondaryBtn, primaryBtn } = tokens;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 ui-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="nufolio-validation-save-title"
+      onClick={onCancel}
+    >
+      <div
+        className={`border-[1.5px] max-w-md w-full p-5 font-eink ui-modal-card ${frameClass}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className={`flex items-center gap-2 pb-3 border-b ${dividerClass}`}>
+          <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0" aria-hidden="true" />
+          <h2 id="nufolio-validation-save-title" className="text-base font-bold">
+            {tr.heading_validation}
+          </h2>
+        </div>
+        <p className="text-sm mt-4 leading-relaxed">{tr.validation_save_anyway}</p>
+        <ul className="mt-3 pl-5 list-disc space-y-1 text-xs text-red-700 dark:text-red-400">
+          {issues.map((issue, idx) => (
+            <li key={`${issue.field}-${idx}`}>{issue.message}</li>
+          ))}
+        </ul>
+        <div className="flex items-center justify-end gap-3 mt-6">
+          <button
+            type="button"
+            onClick={onCancel}
+            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
+          >
+            {tr.btn_cancel}
+          </button>
+          <button
+            type="button"
+            onClick={onSaveAnyway}
+            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer ${primaryBtn}`}
+          >
+            {tr.btn_save_anyway}
           </button>
         </div>
       </div>
