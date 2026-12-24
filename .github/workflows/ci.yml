@@ -146,6 +146,23 @@ jobs:
       - name: Audit dependencies
         run: cargo audit
 
+  epubcheck:
+    name: EPUBCheck (corpus sample)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download pinned EPUBCheck 5.4.0
+        run: |
+          curl -sSL -o epubcheck.zip https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip
+          echo "33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c  epubcheck.zip" | sha256sum --check --strict
+          unzip -q epubcheck.zip
+
+      - name: Run EPUBCheck on corpus sample
+        run: |
+          java -jar epubcheck-5.4.0/epubcheck.jar tests/corpus/pl/pan-tadeusz.epub
+
   coverage:
     name: Coverage (informational)
     runs-on: ubuntu-22.04

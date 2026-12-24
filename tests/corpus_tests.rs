@@ -58,11 +58,15 @@ fn assert_ocf_invariants(path: &Path) {
     for idx in 1..archive.len() {
         let entry = archive.by_index(idx).unwrap();
         let name = entry.name().unwrap_or_default().into_owned();
-        // NO-04: pre-compressed media is Stored, everything else DEFLATE.
+        // NO-04: pre-compressed media is Stored, everything else DEFLATE
+        // (mirrors `is_precompressed_media` in src/epub.rs).
         let lower = name.to_ascii_lowercase();
-        let expected = if [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"]
-            .iter()
-            .any(|ext| lower.ends_with(ext))
+        let expected = if [
+            ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".mp3", ".mp4", ".m4a", ".m4v",
+            ".ogg", ".opus", ".woff", ".woff2",
+        ]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
         {
             CompressionMethod::Stored
         } else {
@@ -473,4 +477,74 @@ fn external_real_world_epub_corpus_roundtrips_non_destructively() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// Bundled corpus fixtures in `tests/corpus/` (see `tests/corpus/CORPUS.md`):
+/// a lean subset of Nuflow's public-domain/CC0 corpus covering Latin,
+/// Greek, Cyrillic, Armenian, Georgian, and Vietnamese-diacritic metadata.
+/// Each fixture is opened, retitled, saved, and reopened non-destructively.
+#[test]
+fn bundled_corpus_fixtures_roundtrip_with_metadata_edit() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
+    let mut books = Vec::new();
+    collect_epubs(&root, &mut books);
+    books.sort();
+    assert_eq!(
+        books.len(),
+        8,
+        "expected 8 bundled corpus fixtures, found: {books:?}"
+    );
+
+    let out_dir = tempdir().unwrap();
+    let prefs = Prefs {
+        auto_update_modified: false,
+        write_epub2_cover_meta: false,
+        ..Prefs::default()
+    };
+
+    for (idx, path) in books.iter().enumerate() {
+        let mut book = EpubBook::open(path)
+            .unwrap_or_else(|err| panic!("{}: open failed: {err}", path.display()));
+        let title = book
+            .opf()
+            .first_dc("dc:title")
+            .unwrap_or_else(|| panic!("{}: missing dc:title", path.display()))
+            .to_owned();
+        assert!(
+            !title.trim().is_empty(),
+            "{}: empty dc:title",
+            path.display()
+        );
+        let language = book.opf().first_dc("dc:language").map(str::to_owned);
+        let img_count = book.list_images().len();
+
+        let edited_title = format!("{title} (corpus)");
+        book.edit_opf(|opf| opf.set_first_dc("dc:title", &edited_title));
+
+        let target = out_dir.path().join(format!("bundled_{idx}.epub"));
+        book.save_to(&target, &prefs)
+            .unwrap_or_else(|err| panic!("{}: save_to failed: {err}", path.display()));
+        assert_ocf_invariants(&target);
+
+        let reopened = EpubBook::open(&target)
+            .unwrap_or_else(|err| panic!("{}: reopen failed: {err}", path.display()));
+        assert_eq!(
+            reopened.opf().first_dc("dc:title"),
+            Some(edited_title.as_str()),
+            "{}: edited title did not round-trip",
+            path.display()
+        );
+        assert_eq!(
+            reopened.opf().first_dc("dc:language"),
+            language.as_deref(),
+            "{}: dc:language drifted",
+            path.display()
+        );
+        assert_eq!(
+            reopened.list_images().len(),
+            img_count,
+            "{}: image count drifted",
+            path.display()
+        );
+    }
 }
