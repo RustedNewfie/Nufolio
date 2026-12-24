@@ -14,7 +14,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button or drag-and-drop), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **lazy streaming entries** (media stored, text at DEFLATE level 9).
 
-> **v0.0.6:** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.0.7:** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -67,9 +67,9 @@ cargo run --release
 ```
 
 To build three ad-hoc signed macOS `.dmg` disk images in `dist/`:
-- `dist/Nufolio-0.0.6-universal.dmg` (`arm64` + `x86_64`)
-- `dist/Nufolio-0.0.6-apple-silicon.dmg` (`arm64`)
-- `dist/Nufolio-0.0.6-intel.dmg` (`x86_64`)
+- `dist/Nufolio-0.0.7-universal.dmg` (`arm64` + `x86_64`)
+- `dist/Nufolio-0.0.7-apple-silicon.dmg` (`arm64`)
+- `dist/Nufolio-0.0.7-intel.dmg` (`x86_64`)
 
 ```sh
 bash scripts/build-universal.sh
@@ -84,7 +84,7 @@ bash scripts/build-universal.sh
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
-This builds the Windows x64 portable archive `dist\Nufolio-0.0.6-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nufolio.iss` to produce `dist\Nufolio-0.0.6-windows-x64-setup.exe`.
+This builds the Windows x64 portable archive `dist\Nufolio-0.0.7-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nufolio.iss` to produce `dist\Nufolio-0.0.7-windows-x64-setup.exe`.
 
 ### Linux (`x86_64` & `aarch64` AppImage)
 - **Ubuntu 22.04+ / Debian 12+ / Fedora / Arch / Raspberry Pi OS (64-bit)** with X11 or Wayland + OpenGL/EGL
@@ -96,16 +96,16 @@ sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxkbcommon-dev pkg
 bash scripts/build-appimage.sh
 ```
 
-This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nufolio-0.0.6-linux-x86_64.AppImage` or `dist/Nufolio-0.0.6-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nufolio-epub-editor.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nufolio-epub-editor.metainfo.xml`.
+This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nufolio-0.0.7-linux-x86_64.AppImage` or `dist/Nufolio-0.0.7-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nufolio-epub-editor.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nufolio-epub-editor.metainfo.xml`.
 
 Release artifacts:
-- `dist/Nufolio-0.0.6-universal.dmg` (macOS `arm64` + `x86_64`)
-- `dist/Nufolio-0.0.6-apple-silicon.dmg` (macOS `arm64`)
-- `dist/Nufolio-0.0.6-intel.dmg` (macOS `x86_64`)
-- `dist/Nufolio-0.0.6-linux-x86_64.AppImage` (Linux `x86_64`)
-- `dist/Nufolio-0.0.6-linux-aarch64.AppImage` (Linux `aarch64`)
-- `dist/Nufolio-0.0.6-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
-- `dist/Nufolio-0.0.6-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
+- `dist/Nufolio-0.0.7-universal.dmg` (macOS `arm64` + `x86_64`)
+- `dist/Nufolio-0.0.7-apple-silicon.dmg` (macOS `arm64`)
+- `dist/Nufolio-0.0.7-intel.dmg` (macOS `x86_64`)
+- `dist/Nufolio-0.0.7-linux-x86_64.AppImage` (Linux `x86_64`)
+- `dist/Nufolio-0.0.7-linux-aarch64.AppImage` (Linux `aarch64`)
+- `dist/Nufolio-0.0.7-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
+- `dist/Nufolio-0.0.7-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
 
 ## Unit and regression tests
 
@@ -124,7 +124,7 @@ The codebase includes **68 standalone integration tests** across 10 per-module f
 
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. macOS jobs run on the `macos-15` runner. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
 
-Run checks locally before creating release `v0.0.6`:
+Run checks locally before creating release `v0.0.7`:
 
 ```sh
 cargo fmt --check
@@ -147,7 +147,7 @@ bash scripts/check-version-sync.sh
 Nufolio/
 ├── .github/
 │   ├── workflows/
-│   │   ├── ci.yml            # macOS, Windows & Linux (x86_64/aarch64) Rust CI + web preview CI
+│   │   ├── ci.yml            # macOS, Windows & Linux Rust CI, preview i18n check, cargo audit, EPUBCheck & coverage
 │   │   ├── release.yml       # Release workflow (3 macOS DMGs + Windows Setup/ZIP + 2 Linux AppImages; optional macos_run_id nightly promotion)
 │   │   ├── nightly-macos.yml # Nightly macOS-only DMG build, non-public artifacts kept 30 days
 │   │   └── dependabot-auto-merge.yml # Auto-merges Dependabot patch updates after green CI
@@ -180,15 +180,20 @@ Nufolio/
 │   │   └── io.github.rustednewfie.nufolio-epub-editor.metainfo.xml # AppStream metadata for Linux AppImage
 │   └── windows/
 │       └── nufolio.iss             # Inno Setup 6 x64 installer script
+├── fuzz/
+│   ├── Cargo.toml                  # cargo-fuzz workspace manifest (NO-12)
+│   └── fuzz_targets/               # Fuzz targets: cover_sniff.rs, opf.rs, zip_open.rs
 ├── scripts/
 │   ├── build-appimage.sh           # Linux AppImage builder (x86_64 & aarch64)
 │   ├── build-universal.sh          # macOS E-Ink .dmg builder
 │   ├── build-windows.ps1           # Windows x64 Setup .exe + portable .zip builder
-│   └── check-version-sync.sh       # Cross-file version sync guard run in CI
+│   ├── check-version-sync.sh       # Cross-file version sync guard run in CI
+│   └── generate-preview-i18n.mjs   # Generates src/preview/i18n.ts from src/i18n/mod.rs (--check drift gate)
 ├── src/
 │   ├── lib.rs                      # Library crate root exposing modules for binary & standalone tests
 │   ├── main.rs                     # Thin launcher delegating to app::run()
 │   ├── app/                        # Modularized egui GUI (mod.rs, console.rs, theme.rs, flags.rs, dialogs.rs)
+│   ├── error.rs                    # Typed EpubError API with 44-language localized rendering (NO-08)
 │   ├── types.rs                    # AppTheme, Settings & cross-platform prefs persistence
 │   ├── menu.rs                     # Localized macOS native menu (About/Settings/Open/Save/Save As/Hide/Quit)
 │   ├── metadata.rs                 # Sigil-compatible EPUB 2 & 3 OPF metadata editor engine
@@ -203,7 +208,10 @@ Nufolio/
     ├── epub_zip_tests.rs           # OCF packaging, atomic save & traversal rejection tests
     ├── i18n_tests.rs               # 44-language schema and locale parser tests
     ├── metadata_tests.rs           # EPUB 2/3 metadata round-trip, cover fallback & XML escaping tests
-    └── types_tests.rs              # Traversal guards, OPF href resolution & settings persistence tests
+    ├── types_tests.rs              # Traversal guards, OPF href resolution & settings persistence tests
+    ├── wave1_tests.rs              # Imported-image validation, full removal, orphan promotion & atomic settings
+    ├── wave2_tests.rs              # Safe save, OPF preservation, validation/undo, typed errors & ref extraction
+    └── wave3_tests.rs              # Lazy/streaming save, cancel/undo safety & proptest parser properties
 ```
 
 ## Documentation

@@ -1,11 +1,11 @@
-# Nufolio User Guide (`v0.0.6`)
+# Nufolio User Guide (`v0.0.7`)
 
 Welcome to **Nufolio - EPUB Metadata & Cover Editor**, a focused single-book editor modeled on Sigil's EPUB 2 & 3 metadata standards and Nuflow's crisp monochrome E-Ink interface.
 
 ## 1. Installation & Launching (macOS, Windows & Linux)
 
 ### macOS — Option A: Pre-Built `.dmg` Installer
-Open `Nufolio-0.0.6-universal.dmg` (Apple Silicon + Intel), `Nufolio-0.0.6-apple-silicon.dmg`, or `Nufolio-0.0.6-intel.dmg` and drag **Nufolio.app** into **Applications**.
+Open `Nufolio-0.0.7-universal.dmg` (Apple Silicon + Intel), `Nufolio-0.0.7-apple-silicon.dmg`, or `Nufolio-0.0.7-intel.dmg` and drag **Nufolio.app** into **Applications**.
 
 The app is ad-hoc signed, so Gatekeeper may block the first launch. On macOS 15+ the old right-click → **Open** shortcut no longer bypasses Gatekeeper; instead open **System Settings → Privacy & Security** and click **Open Anyway** next to the Nufolio message, or run `xattr -dr com.apple.quarantine /Applications/Nufolio.app` in Terminal.
 
@@ -19,10 +19,10 @@ cargo run --release
 ```
 
 ### Windows 11 / 10 (x64) — Option A: Standard Setup `.exe` Installer
-Run `Nufolio-0.0.6-windows-x64-setup.exe` (Inno Setup). The installer is unsigned, so SmartScreen may warn on first launch — click **More info** → **Run anyway**.
+Run `Nufolio-0.0.7-windows-x64-setup.exe` (Inno Setup). The installer is unsigned, so SmartScreen may warn on first launch — click **More info** → **Run anyway**.
 
 ### Windows 11 / 10 (x64) — Option B: Portable `.zip`
-Extract `Nufolio-0.0.6-windows-x64-portable.zip` anywhere and launch the executable; no installation required.
+Extract `Nufolio-0.0.7-windows-x64-portable.zip` anywhere and launch the executable; no installation required.
 
 ### Windows 11 / 10 (x64) — Option C: Building from Source
 Requires Rust **1.96+** (`x86_64-pc-windows-msvc`) and Visual Studio Build Tools ("Desktop development with C++"):
@@ -32,7 +32,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
 ### Linux (`x86_64` & `aarch64`) — Option A: Pre-Built `.AppImage`
-Make `Nufolio-0.0.6-linux-x86_64.AppImage` or `Nufolio-0.0.6-linux-aarch64.AppImage` executable (`chmod +x`) and launch it.
+Make `Nufolio-0.0.7-linux-x86_64.AppImage` or `Nufolio-0.0.7-linux-aarch64.AppImage` executable (`chmod +x`) and launch it.
 
 ### Linux (`x86_64` & `aarch64`) — Option B: Building from Source
 Requires Rust **1.96+** and the system development libraries `libgtk-3-dev`, `libxkbcommon-dev`, `pkg-config`, `desktop-file-utils`, and `file`:

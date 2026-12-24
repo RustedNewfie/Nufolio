@@ -1,7 +1,8 @@
 use crate::{
     cover::{
-        build_image_inventory_lazy, extract_document_references, next_unique_image_location_paths,
-        next_unique_manifest_id, validate_imported_image,
+        build_image_inventory_lazy_mut, extract_document_references, has_valid_gzip_header,
+        is_referencing_doc, next_unique_image_location_paths, next_unique_manifest_id,
+        validate_imported_image,
     },
     error::{EpubError, Result},
     i18n::{fill, Translations},
@@ -17,7 +18,7 @@ use std::sync::Arc;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{Read, Write},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -29,6 +30,10 @@ pub const MAX_DEFLATE_LEVEL: i64 = 9;
 const MAX_ARCHIVE_ENTRIES: usize = 10_000;
 const MAX_ENTRY_UNCOMPRESSED_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
+/// Raw on-disk archive copy cap (RV-04): uncompressed cap plus generous ZIP
+/// container/header headroom so valid 256 MiB books open while huge corrupt
+/// files cannot fill `/tmp`.
+const MAX_RAW_ARCHIVE_BYTES: u64 = MAX_TOTAL_UNCOMPRESSED_BYTES + 16 * 1024 * 1024;
 
 /// Non-fatal book warning, rendered localized in the UI (NO-08).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,52 +75,80 @@ impl std::fmt::Display for BookWarning {
 }
 
 /// On-disk identity captured at open/save for external-change detection
-/// (NO-01): length + mtime + content hash, so same-size same-mtime edits
-/// are still caught.
+/// (NO-01 / RV-16): byte length + mtime + dual independent 64-bit hashes
+/// (128-bit digest) with zero extra dependencies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct SourceFingerprint {
     len: u64,
     modified: Option<SystemTime>,
-    hash: u64,
+    hash: (u64, u64),
+}
+
+struct Digest128 {
+    a: u64,
+    b: u64,
+}
+
+impl Digest128 {
+    fn new() -> Self {
+        Self {
+            a: 0xcbf2_9ce4_8422_2325,
+            b: 0x9e37_79b9_7f4a_7c15,
+        }
+    }
+    fn update(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.a ^= u64::from(byte);
+            self.a = self.a.wrapping_mul(0x0000_0100_0000_01b3);
+            self.b = self.b.rotate_left(7) ^ u64::from(byte).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            self.b = self.b.wrapping_mul(0x94d0_49bb_1331_11eb);
+        }
+    }
+    fn finish(self) -> (u64, u64) {
+        (self.a, self.b)
+    }
+}
+
+fn fingerprint_reader<R: Read>(mut reader: R) -> Result<(u64, (u64, u64))> {
+    let mut hasher = Digest128::new();
+    let mut total = 0u64;
+    let mut buf = [0u8; 16 * 1024];
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        total = total.saturating_add(n as u64);
+    }
+    Ok((total, hasher.finish()))
 }
 
 fn fingerprint_file(path: &Path) -> Result<SourceFingerprint> {
-    let meta = fs::metadata(path).map_err(|e| {
+    let file = File::open(path)
+        .map_err(|e| EpubError::io(format!("Unable to open EPUB file {}: {e}", path.display())))?;
+    let meta = file.metadata().map_err(|e| {
         EpubError::io(format!(
             "Unable to read file metadata {}: {e}",
             path.display()
         ))
     })?;
-    let mut file = File::open(path)
-        .map_err(|e| EpubError::io(format!("Unable to open EPUB file {}: {e}", path.display())))?;
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut buf = [0u8; 8192];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        for &b in &buf[..n] {
-            hash ^= u64::from(b);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
+    let (len, hash) = fingerprint_reader(file)?;
     Ok(SourceFingerprint {
-        len: meta.len(),
+        len: meta.len().max(len),
         modified: meta.modified().ok(),
         hash,
     })
 }
 
-/// Where an entry's bytes live (NO-04). Unmodified entries stay in the
-/// source archive and are read on demand; only added/replaced entries
-/// (and undo snapshots of entries a save would orphan) are held in RAM.
-/// Cloning an `Archive` entry is O(1), so undo snapshots no longer copy
-/// the whole book.
+/// Where an entry's bytes live (NO-04 / RV-02). Unmodified entries stay in
+/// the source archive and are read on demand; in-memory entries are shared
+/// via `Arc<[u8]>` so cloning an `UndoSnapshot` is truly O(1) for both
+/// `Archive` and `Memory` entries.
 #[derive(Clone, Debug)]
 enum EntryData {
     Archive { index: usize, size: u64 },
-    Memory(Vec<u8>),
+    Memory(Arc<[u8]>),
 }
 
 impl EntryData {
@@ -125,10 +158,10 @@ impl EntryData {
             Self::Memory(bytes) => bytes.len() as u64,
         }
     }
-    fn memory_bytes(&self) -> u64 {
+    fn memory_entry(&self) -> Option<(usize, u64)> {
         match self {
-            Self::Archive { .. } => 0,
-            Self::Memory(bytes) => bytes.len() as u64,
+            Self::Archive { .. } => None,
+            Self::Memory(bytes) => Some((Arc::as_ptr(bytes) as *const u8 as usize, bytes.len() as u64)),
         }
     }
 }
@@ -169,6 +202,7 @@ pub struct EpubBook {
     fingerprint: Option<SourceFingerprint>,
     warnings: Vec<BookWarning>,
     undo_stack: Vec<UndoSnapshot>,
+    edit_revision: u64,
 }
 
 impl EpubBook {
@@ -186,7 +220,13 @@ impl EpubBook {
     }
     pub(crate) fn opf_mut(&mut self) -> &mut OpfDocument {
         self.dirty = true;
+        self.edit_revision = self.edit_revision.wrapping_add(1);
         &mut self.opf
+    }
+    /// Monotonic revision counter bumped on every book mutation/undo/save so
+    /// UI caches (validation, OPF XML preview) skip per-frame work (RV-14).
+    pub(crate) fn edit_revision(&self) -> u64 {
+        self.edit_revision
     }
     /// Entry metadata index (NO-04): paths and sizes without loading bytes.
     pub fn entry_index(&self) -> Vec<EntryMeta> {
@@ -205,27 +245,45 @@ impl EpubBook {
     pub fn entry_size(&self, path: &str) -> Option<u64> {
         self.entries.get(path).map(EntryData::size)
     }
-    /// Bytes currently held in RAM for entries (NO-04 accounting): added
-    /// or replaced entries plus materialized undo state, not the archive.
+    /// Distinct bytes currently held in RAM for entries (NO-04 / RV-02):
+    /// deduplicates `Arc` allocations shared across undo snapshots.
     pub fn materialized_entry_bytes(&self) -> u64 {
-        let current: u64 = self.entries.values().map(EntryData::memory_bytes).sum();
-        let undo: u64 = self
-            .undo_stack
-            .iter()
-            .flat_map(|snap| snap.entries.values())
-            .map(EntryData::memory_bytes)
-            .sum();
-        current + undo
+        let mut seen: BTreeSet<usize> = BTreeSet::new();
+        let mut total = 0u64;
+        for data in self
+            .entries
+            .values()
+            .chain(self.undo_stack.iter().flat_map(|s| s.entries.values()))
+        {
+            if let Some((ptr, len)) = data.memory_entry() {
+                if seen.insert(ptr) {
+                    total = total.saturating_add(len);
+                }
+            }
+        }
+        total
     }
     /// Reads one entry on demand (NO-04), verifying the per-entry cap on
     /// the actual bytes, not only the archive header.
     pub fn read_entry(&self, path: &str) -> Result<Option<Vec<u8>>> {
+        let mut archive = None;
+        self.read_entry_with_archive(&mut archive, path)
+    }
+    /// Internal reader that reuses a single open `ZipArchive` across loops (RV-03).
+    fn read_entry_with_archive(
+        &self,
+        archive: &mut Option<ZipArchive<File>>,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>> {
         match self.entries.get(path) {
             None => Ok(None),
-            Some(EntryData::Memory(bytes)) => Ok(Some(bytes.clone())),
+            Some(EntryData::Memory(bytes)) => Ok(Some(bytes.to_vec())),
             Some(EntryData::Archive { index, .. }) => {
-                let mut archive = self.open_source_archive()?;
-                let entry = archive.by_index(*index)?;
+                if archive.is_none() {
+                    *archive = Some(self.open_source_archive()?);
+                }
+                let zip = archive.as_mut().expect("archive opened above");
+                let entry = zip.by_index(*index)?;
                 Ok(Some(read_entry_capped(entry, path)?))
             }
         }
@@ -258,6 +316,7 @@ impl EpubBook {
         self.push_undo_snapshot();
         edit(&mut self.opf);
         self.dirty = true;
+        self.edit_revision = self.edit_revision.wrapping_add(1);
     }
 
     /// Snapshots current state for undo without otherwise changing it.
@@ -281,6 +340,7 @@ impl EpubBook {
         self.opf = snapshot.opf;
         self.entries = snapshot.entries;
         self.dirty = true;
+        self.edit_revision = self.edit_revision.wrapping_add(1);
         true
     }
 
@@ -360,23 +420,57 @@ impl EpubBook {
     }
 
     pub fn open(path: &Path) -> Result<Self> {
-        let fingerprint = fingerprint_file(path)?;
-        let meta = fs::metadata(path).map_err(|e| {
+        // RV-04: single open, single streaming read into temp backing file,
+        // hashing inline while enforcing a raw archive copy cap. Eliminates
+        // the double full-file read and the check-then-copy TOCTOU window.
+        let mut src = File::open(path).map_err(|e| {
+            EpubError::io(format!("Unable to open EPUB file {}: {e}", path.display()))
+        })?;
+        let meta = src.metadata().map_err(|e| {
             EpubError::io(format!(
                 "Unable to read file metadata {}: {e}",
                 path.display()
             ))
         })?;
-        // Snapshot the archive to a temp backing file (streaming copy),
-        // then index it; entry bytes are read from the snapshot on demand.
-        let mut backing = NamedTempFile::new().map_err(|e| EpubError::io(e.to_string()))?;
-        {
-            let mut src = File::open(path).map_err(|e| {
-                EpubError::io(format!("Unable to open EPUB file {}: {e}", path.display()))
-            })?;
-            std::io::copy(&mut src, backing.as_file_mut())?;
-            backing.as_file_mut().flush()?;
+        if meta.len() > MAX_RAW_ARCHIVE_BYTES {
+            return Err(EpubError::TooLarge {
+                detail: format!(
+                    "EPUB file exceeds maximum allowed archive size ({MAX_RAW_ARCHIVE_BYTES} bytes)"
+                ),
+            });
         }
+        let mut backing = NamedTempFile::new().map_err(|e| EpubError::io(e.to_string()))?;
+        let (copied_bytes, hash) = {
+            let mut hasher = Digest128::new();
+            let mut buf = [0u8; 16 * 1024];
+            let mut total = 0u64;
+            let dst = backing.as_file_mut();
+            loop {
+                let n = src.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                total = total.checked_add(n as u64).ok_or_else(|| EpubError::TooLarge {
+                    detail: "EPUB file size overflowed".to_string(),
+                })?;
+                if total > MAX_RAW_ARCHIVE_BYTES {
+                    return Err(EpubError::TooLarge {
+                        detail: format!(
+                            "EPUB file exceeds maximum allowed archive size ({MAX_RAW_ARCHIVE_BYTES} bytes)"
+                        ),
+                    });
+                }
+                hasher.update(&buf[..n]);
+                dst.write_all(&buf[..n])?;
+            }
+            dst.flush()?;
+            (total, hasher.finish())
+        };
+        let fingerprint = SourceFingerprint {
+            len: copied_bytes,
+            modified: meta.modified().ok(),
+            hash,
+        };
         let backing = Arc::new(backing);
         let file = File::open(backing.path()).map_err(|e| {
             EpubError::io(format!("Unable to open EPUB file {}: {e}", path.display()))
@@ -511,7 +605,7 @@ impl EpubBook {
         }
         Ok(Self {
             source_path: path.to_path_buf(),
-            original_size_bytes: meta.len(),
+            original_size_bytes: copied_bytes,
             opf_path,
             opf,
             entries,
@@ -520,6 +614,7 @@ impl EpubBook {
             fingerprint: Some(fingerprint),
             warnings,
             undo_stack: Vec::new(),
+            edit_revision: 0,
         })
     }
 
@@ -530,9 +625,14 @@ impl EpubBook {
             .iter()
             .map(|(path, data)| (path.clone(), data.size()))
             .collect();
-        build_image_inventory_lazy(&self.opf_path, &self.opf, &sizes, &|path| {
-            self.read_entry(path).ok().flatten()
-        })
+        // RV-03: reuse one open ZipArchive across the entire inventory pass.
+        let mut archive = None;
+        let mut read = |path: &str| {
+            self.read_entry_with_archive(&mut archive, path)
+                .ok()
+                .flatten()
+        };
+        build_image_inventory_lazy_mut(&self.opf_path, &self.opf, &sizes, &mut read)
     }
 
     /// Sets the active cover image using Sigil-compatible EPUB 2 & 3 semantics.
@@ -550,6 +650,7 @@ impl EpubBook {
         self.push_undo_snapshot();
         self.opf.set_cover_id(manifest_id, write_epub2_fallback);
         self.dirty = true;
+        self.edit_revision = self.edit_revision.wrapping_add(1);
         Ok(())
     }
 
@@ -650,6 +751,7 @@ impl EpubBook {
                 )));
             }
         }
+        check_svg_extension_match(file_name, media_type, &bytes)?;
         validate_imported_image(media_type, &bytes).map_err(|e| match e {
             EpubError::ImageRejected { detail } => {
                 EpubError::image_rejected(format!("{file_name}: {detail}"))
@@ -662,7 +764,8 @@ impl EpubBook {
         let id = next_unique_manifest_id(&self.opf, file_name);
 
         self.push_undo_snapshot();
-        self.entries.insert(archive_path, EntryData::Memory(bytes));
+        self.entries
+            .insert(archive_path, EntryData::Memory(Arc::from(bytes)));
         self.opf.manifest.push(ManifestItem {
             id: id.clone(),
             href,
@@ -674,6 +777,7 @@ impl EpubBook {
             self.opf.set_cover_id(&id, write_epub2_fallback);
         }
         self.dirty = true;
+        self.edit_revision = self.edit_revision.wrapping_add(1);
         Ok(id)
     }
 
@@ -707,6 +811,7 @@ impl EpubBook {
                 path: archive_path.to_string(),
             }
         })?;
+        check_svg_extension_match(archive_path, media_type, &bytes)?;
         validate_imported_image(media_type, &bytes).map_err(|e| match e {
             EpubError::ImageRejected { detail } => {
                 EpubError::image_rejected(format!("{archive_path}: {detail}"))
@@ -727,6 +832,7 @@ impl EpubBook {
             self.opf.set_cover_id(&id, write_epub2_fallback);
         }
         self.dirty = true;
+        self.edit_revision = self.edit_revision.wrapping_add(1);
         Ok(id)
     }
 
@@ -763,37 +869,33 @@ impl EpubBook {
             self.opf.purge_manifest_extra_attrs(&removed_ids);
         }
         self.dirty = true;
+        self.edit_revision = self.edit_revision.wrapping_add(1);
         Ok(warnings)
     }
 
-    fn dangling_reference_warnings(&self, archive_path: &str) -> Vec<BookWarning> {
-        // NO-10 extraction: only real references count, not filename mentions.
-        let mut warnings = Vec::new();
-        if let Some(guide) = &self.opf.guide_raw {
-            if extract_document_references(&self.opf_path, guide)
+    pub(crate) fn has_guide_reference(&self, archive_path: &str) -> bool {
+        self.opf.guide_raw.as_deref().is_some_and(|guide| {
+            extract_document_references(&self.opf_path, guide)
                 .iter()
                 .any(|r| r == archive_path)
-            {
-                warnings.push(BookWarning::GuideReference {
-                    image: archive_path.to_string(),
-                });
-            }
+        })
+    }
+
+    fn dangling_reference_warnings(&self, archive_path: &str) -> Vec<BookWarning> {
+        // NO-10 / RV-03 / RV-17: reuse cover::is_referencing_doc and one
+        // ZipArchive handle across the whole scan.
+        let mut warnings = Vec::new();
+        if self.has_guide_reference(archive_path) {
+            warnings.push(BookWarning::GuideReference {
+                image: archive_path.to_string(),
+            });
         }
+        let mut archive = None;
         for path in self.entries.keys() {
-            if path == archive_path || path == &self.opf_path {
+            if path == archive_path || path == &self.opf_path || !is_referencing_doc(path) {
                 continue;
             }
-            let lower = path.to_ascii_lowercase();
-            if !(lower.ends_with(".xhtml")
-                || lower.ends_with(".html")
-                || lower.ends_with(".htm")
-                || lower.ends_with(".css")
-                || lower.ends_with(".ncx")
-                || lower.ends_with(".svg"))
-            {
-                continue;
-            }
-            let Ok(Some(data)) = self.read_entry(path) else {
+            let Ok(Some(data)) = self.read_entry_with_archive(&mut archive, path) else {
                 continue;
             };
             let text = String::from_utf8_lossy(&data);
@@ -888,6 +990,11 @@ impl EpubBook {
         }
 
         let saved_bytes = tmp.as_file().metadata()?.len();
+        // RV-16: compute fingerprint from the finalized temp file before persist
+        // so a post-rename read error can never silently disable external-change
+        // detection.
+        tmp.as_file_mut().seek(SeekFrom::Start(0))?;
+        let (hashed_len, hash) = fingerprint_reader(tmp.as_file_mut())?;
         let original_bytes = self.original_size_bytes;
         tmp.persist(&resolved_target)
             .map_err(|e| EpubError::SaveFailed {
@@ -895,15 +1002,25 @@ impl EpubBook {
             })?;
         sync_parent_dir(&parent_dir);
 
+        let modified = fs::metadata(&resolved_target)
+            .ok()
+            .and_then(|m| m.modified().ok());
         self.opf = staged_opf;
         // Lazy entries keep referencing the immutable backing snapshot,
         // so undo snapshots stay valid across saves (NO-04).
-        self.entries
-            .insert(self.opf_path.clone(), EntryData::Memory(opf_bytes));
+        self.entries.insert(
+            self.opf_path.clone(),
+            EntryData::Memory(Arc::from(opf_bytes)),
+        );
         self.source_path = target_path.to_path_buf();
         self.original_size_bytes = saved_bytes;
         self.dirty = false;
-        self.fingerprint = fingerprint_file(&resolved_target).ok();
+        self.edit_revision = self.edit_revision.wrapping_add(1);
+        self.fingerprint = Some(SourceFingerprint {
+            len: saved_bytes.max(hashed_len),
+            modified,
+            hash,
+        });
         self.warnings.retain(|w| *w != BookWarning::MissingMimetype);
 
         Ok(SaveReport {
@@ -992,14 +1109,17 @@ impl EpubBook {
     /// Inserts/replaces a raw archive entry, marking the book dirty.
     pub fn insert_archive_entry(&mut self, path: String, bytes: Vec<u8>) {
         self.push_undo_snapshot();
-        self.entries.insert(path, EntryData::Memory(bytes));
+        self.entries
+            .insert(path, EntryData::Memory(Arc::from(bytes)));
         self.dirty = true;
+        self.edit_revision = self.edit_revision.wrapping_add(1);
     }
 
     pub fn add_meta_entry(&mut self, entry: MetaEntry) {
         self.push_undo_snapshot();
         self.opf.metadata.push(entry);
         self.dirty = true;
+        self.edit_revision = self.edit_revision.wrapping_add(1);
     }
 }
 
@@ -1118,7 +1238,45 @@ fn entry_options(path: &str) -> SimpleFileOptions {
     }
 }
 
-/// Computes an href for `archive_path` relative to the OPF directory.
+/// Ensures `.svg` is plain XML and `.svgz` is a valid gzip stream (RV-07).
+fn check_svg_extension_match(path_str: &str, media_type: &str, bytes: &[u8]) -> Result<()> {
+    if media_type != "image/svg+xml" {
+        return Ok(());
+    }
+    let lower = path_str.to_ascii_lowercase();
+    let is_gzip = bytes.starts_with(&[0x1F, 0x8B]);
+    if lower.ends_with(".svgz") {
+        if !has_valid_gzip_header(bytes) {
+            return Err(EpubError::image_rejected(format!(
+                "{path_str}: .svgz file must be a valid gzip stream"
+            )));
+        }
+    } else if lower.ends_with(".svg") && is_gzip {
+        return Err(EpubError::image_rejected(format!(
+            "{path_str}: gzipped content must use the .svgz extension"
+        )));
+    }
+    Ok(())
+}
+
+/// Percent-encodes one URI path segment (RFC 3986 unreserved + sub-delims
+/// minus `#`, `?`, `%`, space, etc.) so promoted orphan hrefs round-trip
+/// through `resolve_archive_href` cleanly (RV-01).
+fn percent_encode_segment(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for &b in segment.as_bytes() {
+        let keep = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~');
+        if keep {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+/// Computes a percent-encoded href for `archive_path` relative to the OPF directory.
 fn relative_href(opf_path: &str, archive_path: &str) -> String {
     let opf_dir: Vec<&str> = match opf_path.rsplit_once('/') {
         Some((dir, _)) => dir.split('/').filter(|s| !s.is_empty()).collect(),
@@ -1129,8 +1287,10 @@ fn relative_href(opf_path: &str, archive_path: &str) -> String {
     while common < opf_dir.len() && common < target.len() && opf_dir[common] == target[common] {
         common += 1;
     }
-    let mut parts: Vec<&str> = vec![".."; opf_dir.len() - common];
-    parts.extend_from_slice(&target[common..]);
+    let mut parts: Vec<String> = vec!["..".to_string(); opf_dir.len() - common];
+    for seg in &target[common..] {
+        parts.push(percent_encode_segment(seg));
+    }
     parts.join("/")
 }
 

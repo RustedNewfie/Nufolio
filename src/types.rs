@@ -464,11 +464,13 @@ pub fn resolve_archive_href(base_archive_path: &str, href: &str) -> Option<Strin
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return None;
     }
-    let raw_base_dir = base_archive_path
+    // RV-05: base_archive_path is an already-decoded archive entry path
+    // (e.g. OPF path decoded on open or ZIP entry name); do not decode twice
+    // or literal '%' characters (from %25) would be rejected.
+    let base_dir = base_archive_path
         .rsplit_once('/')
         .map(|(d, _)| d)
         .unwrap_or("");
-    let base_dir = percent_decode_path(raw_base_dir)?;
     let mut parts: Vec<&str> = Vec::new();
     for seg in base_dir.split('/') {
         if !seg.is_empty() && seg != "." {
@@ -506,11 +508,24 @@ pub fn resolve_opf_href(opf_path: &str, href: &str) -> String {
     if let Some(resolved) = resolve_archive_href(opf_path, href) {
         return resolved;
     }
-    let stripped = href.split('#').next().unwrap_or(href);
+    // RV-17: strip ?query and retain opf_dir in the lenient fallback too.
+    let stripped = href
+        .split('#')
+        .next()
+        .unwrap_or(href)
+        .split('?')
+        .next()
+        .unwrap_or(href);
     let clean = percent_decode_path(stripped)
         .unwrap_or_else(|| stripped.to_string())
         .replace('\\', "/");
+    let opf_dir = opf_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
     let mut parts: Vec<&str> = Vec::new();
+    for seg in opf_dir.split('/') {
+        if !seg.is_empty() && seg != "." {
+            parts.push(seg);
+        }
+    }
     for seg in clean.split('/') {
         match seg {
             "" | "." => {}

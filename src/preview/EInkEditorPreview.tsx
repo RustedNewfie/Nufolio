@@ -32,6 +32,7 @@ import {
   resolveOpfHref,
   savePrefs,
   serializeOpfXml,
+  validateImageBytes,
 } from './epubEngine';
 import { getTranslations } from './i18n';
 import { getEInkTokens } from './themeTokens';
@@ -242,6 +243,11 @@ export function EInkEditorPreview() {
       return;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
+    const validationErr = validateImageBytes(file.name, mediaType, bytes);
+    if (validationErr) {
+      setLog({ kind: 'error', text: validationErr });
+      return;
+    }
     const { href, archivePath } = nextUniqueImageLocation(
       book.opfPath,
       book.opf,

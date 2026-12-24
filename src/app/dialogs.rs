@@ -4,6 +4,7 @@ use super::{
     App,
 };
 use crate::{
+    error::EpubError,
     i18n,
     types::{save_prefs, AppTheme, Prefs, APP_NAME, AUTHOR_EMAIL, AUTHOR_WEBSITE},
 };
@@ -74,7 +75,8 @@ impl App {
                             egui::load::SizedTexture::new(handle.id(), egui::vec2(40.0, 40.0));
                         ui.add(
                             egui::Image::from_texture(sized)
-                                .fit_to_exact_size(egui::vec2(40.0, 40.0)),
+                                .fit_to_exact_size(egui::vec2(40.0, 40.0))
+                                .alt_text(APP_NAME),
                         );
                     } else {
                         draw_icon(ui, self.icons.as_ref().map(|i| &i.book), 26.0);
@@ -235,12 +237,10 @@ impl App {
                                 );
                             }
                             Err(err) => {
+                                let localized = EpubError::io(err.to_string()).localize(tr);
                                 self.push_log(
                                     super::console::LogKind::Error,
-                                    i18n::fill(
-                                        tr.log_settings_save_failed,
-                                        &[("err", &err.to_string())],
-                                    ),
+                                    i18n::fill(tr.log_settings_save_failed, &[("err", &localized)]),
                                 );
                             }
                         }
@@ -252,12 +252,10 @@ impl App {
                         self.lang = i18n::detect_system_language();
                         ctx.set_visuals(eink_visuals(self.prefs.theme));
                         if let Err(err) = save_prefs(&self.prefs) {
+                            let localized = EpubError::io(err.to_string()).localize(tr);
                             self.push_log(
                                 super::console::LogKind::Warning,
-                                i18n::fill(
-                                    tr.log_settings_reset_failed,
-                                    &[("err", &err.to_string())],
-                                ),
+                                i18n::fill(tr.log_settings_reset_failed, &[("err", &localized)]),
                             );
                         }
                         refresh_menu = true;

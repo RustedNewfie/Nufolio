@@ -502,6 +502,12 @@ fn bundled_corpus_fixtures_roundtrip_with_metadata_edit() {
         ..Prefs::default()
     };
 
+    let export_dir = std::env::var_os("NUFOLIO_EXPORT_SAVED_DIR").map(PathBuf::from);
+    if let Some(dir) = &export_dir {
+        fs::create_dir_all(dir)
+            .unwrap_or_else(|err| panic!("failed to create {}: {err}", dir.display()));
+    }
+
     for (idx, path) in books.iter().enumerate() {
         let mut book = EpubBook::open(path)
             .unwrap_or_else(|err| panic!("{}: open failed: {err}", path.display()));
@@ -525,6 +531,12 @@ fn bundled_corpus_fixtures_roundtrip_with_metadata_edit() {
         book.save_to(&target, &prefs)
             .unwrap_or_else(|err| panic!("{}: save_to failed: {err}", path.display()));
         assert_ocf_invariants(&target);
+
+        if let Some(dir) = &export_dir {
+            let exported = dir.join(format!("bundled_{idx}.epub"));
+            fs::copy(&target, &exported)
+                .unwrap_or_else(|err| panic!("failed to export {}: {err}", exported.display()));
+        }
 
         let reopened = EpubBook::open(&target)
             .unwrap_or_else(|err| panic!("{}: reopen failed: {err}", path.display()));

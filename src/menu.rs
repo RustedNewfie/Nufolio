@@ -13,16 +13,26 @@ pub enum MenuAction {
     Open,
     Save,
     SaveAs,
+    Undo,
 }
 
 #[cfg(target_os = "macos")]
 pub struct NativeMenu {
     _menu: muda::Menu,
+    file_submenu: muda::Submenu,
+    edit_submenu: Option<muda::Submenu>,
+    about_item: muda::MenuItem,
+    settings_item: muda::MenuItem,
+    open_item: muda::MenuItem,
+    save_item: muda::MenuItem,
+    save_as_item: muda::MenuItem,
+    undo_item: muda::MenuItem,
     about_id: muda::MenuId,
     settings_id: muda::MenuId,
     open_id: muda::MenuId,
     save_id: muda::MenuId,
     save_as_id: muda::MenuId,
+    undo_id: muda::MenuId,
     rx: Receiver<muda::MenuEvent>,
 }
 
@@ -41,9 +51,30 @@ impl NativeMenu {
                 actions.push(MenuAction::Save);
             } else if event.id == self.save_as_id {
                 actions.push(MenuAction::SaveAs);
+            } else if event.id == self.undo_id {
+                actions.push(MenuAction::Undo);
             }
         }
         actions
+    }
+
+    /// Updates menu titles in place on language change without re-running
+    /// `init_for_nsapp()` or replacing the global `MenuEvent` handler (RV-20).
+    pub fn update_labels(&self, tr: &crate::i18n::Translations) {
+        self.about_item.set_text(tr.about_title);
+        self.settings_item.set_text(tr.menu_settings);
+        self.file_submenu.set_text(tr.menu_file);
+        self.open_item.set_text(format!("{}…", tr.btn_open_epub));
+        self.save_item.set_text(tr.btn_save);
+        self.save_as_item.set_text(format!("{}…", tr.btn_save_as));
+        self.undo_item.set_text(tr.btn_undo);
+        if let Some(edit) = &self.edit_submenu {
+            edit.set_text(tr.menu_edit);
+        }
+    }
+
+    pub fn set_undo_enabled(&self, enabled: bool) {
+        self.undo_item.set_enabled(enabled);
     }
 }
 
@@ -58,17 +89,24 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
     let settings_item = MenuItem::new(tr.menu_settings, true, None);
     let settings_id = settings_item.id().clone();
 
-    let _ = app_submenu.append(&about_item);
-    let _ = app_submenu.append(&PredefinedMenuItem::separator());
-    let _ = app_submenu.append(&settings_item);
-    let _ = app_submenu.append(&PredefinedMenuItem::separator());
-    let _ = app_submenu.append(&PredefinedMenuItem::services(None));
-    let _ = app_submenu.append(&PredefinedMenuItem::separator());
-    let _ = app_submenu.append(&PredefinedMenuItem::hide(Some(tr.menu_hide)));
-    let _ = app_submenu.append(&PredefinedMenuItem::hide_others(None));
-    let _ = app_submenu.append(&PredefinedMenuItem::show_all(None));
-    let _ = app_submenu.append(&PredefinedMenuItem::separator());
-    let _ = app_submenu.append(&PredefinedMenuItem::quit(Some(tr.menu_quit)));
+    let app_items: [&dyn muda::IsMenuItem; 11] = [
+        &about_item,
+        &PredefinedMenuItem::separator(),
+        &settings_item,
+        &PredefinedMenuItem::separator(),
+        &PredefinedMenuItem::services(None),
+        &PredefinedMenuItem::separator(),
+        &PredefinedMenuItem::hide(Some(tr.menu_hide)),
+        &PredefinedMenuItem::hide_others(None),
+        &PredefinedMenuItem::show_all(None),
+        &PredefinedMenuItem::separator(),
+        &PredefinedMenuItem::quit(Some(tr.menu_quit)),
+    ];
+    for item in app_items {
+        if let Err(err) = app_submenu.append(item) {
+            eprintln!("nufolio: failed to append app menu item: {err}");
+        }
+    }
 
     let file_submenu = Submenu::new(tr.menu_file, true);
     let open_label = format!("{}…", tr.btn_open_epub);
@@ -79,44 +117,73 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
     let save_id = save_item.id().clone();
     let save_as_item = MenuItem::new(&save_as_label, true, "meta+shift+KeyS".parse().ok());
     let save_as_id = save_as_item.id().clone();
-    let _ = file_submenu.append(&open_item);
-    let _ = file_submenu.append(&PredefinedMenuItem::separator());
-    let _ = file_submenu.append(&save_item);
-    let _ = file_submenu.append(&save_as_item);
+    for item in [
+        &open_item as &dyn muda::IsMenuItem,
+        &PredefinedMenuItem::separator(),
+        &save_item,
+        &save_as_item,
+    ] {
+        if let Err(err) = file_submenu.append(item) {
+            eprintln!("nufolio: failed to append file menu item: {err}");
+        }
+    }
 
+    let undo_item = MenuItem::new(tr.btn_undo, false, "meta+KeyZ".parse().ok());
+    let undo_id = undo_item.id().clone();
     let edit_submenu = Submenu::with_items(
         tr.menu_edit,
         true,
         &[
+            &undo_item,
+            &PredefinedMenuItem::separator(),
             &PredefinedMenuItem::cut(None),
             &PredefinedMenuItem::copy(None),
             &PredefinedMenuItem::paste(None),
             &PredefinedMenuItem::select_all(None),
         ],
     )
+    .map_err(|err| {
+        eprintln!("nufolio: failed to build edit submenu: {err}");
+        err
+    })
     .ok();
 
-    let _ = menu.append(&app_submenu);
-    let _ = menu.append(&file_submenu);
-    if let Some(edit) = edit_submenu {
-        let _ = menu.append(&edit);
+    if let Err(err) = menu.append(&app_submenu) {
+        eprintln!("nufolio: failed to append app submenu: {err}");
+    }
+    if let Err(err) = menu.append(&file_submenu) {
+        eprintln!("nufolio: failed to append file submenu: {err}");
+    }
+    if let Some(edit) = &edit_submenu {
+        if let Err(err) = menu.append(edit) {
+            eprintln!("nufolio: failed to append edit submenu: {err}");
+        }
     }
     menu.init_for_nsapp();
 
     let (tx, rx) = mpsc::channel();
     let repaint_ctx = Arc::new(ctx.clone());
-    let _ = MenuEvent::set_event_handler(Some(Arc::new(move |event| {
+    MenuEvent::set_event_handler(Some(Arc::new(move |event| {
         let _ = tx.send(event);
         repaint_ctx.request_repaint();
     })));
 
     Some(NativeMenu {
         _menu: menu,
+        file_submenu,
+        edit_submenu,
+        about_item,
+        settings_item,
+        open_item,
+        save_item,
+        save_as_item,
+        undo_item,
         about_id,
         settings_id,
         open_id,
         save_id,
         save_as_id,
+        undo_id,
         rx,
     })
 }

@@ -174,8 +174,8 @@ export function percentDecodePath(raw: string): string | null {
 }
 
 export function resolveOpfHref(opfPath: string, href: string): string {
-  const rawDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
-  const dir = percentDecodePath(rawDir) ?? rawDir;
+  // RV-05: opfPath is already percent-decoded from container.xml; do not decode again.
+  const dir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
   const stripped = href.split('#')[0].split('?')[0];
   const clean = (percentDecodePath(stripped) ?? stripped).replace(/\\/g, '/');
   const combined = dir ? `${dir}/${clean}` : clean;
@@ -195,9 +195,8 @@ export function checkedResolveOpfHref(opfPath: string, href: string): string | n
     return null;
   }
   if (/^[a-zA-Z]:/.test(clean)) return null;
-  const rawDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
-  const dir = percentDecodePath(rawDir);
-  if (dir === null) return null;
+  // RV-05: opfPath is already percent-decoded from container.xml.
+  const dir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '';
   const out: string[] = [];
   for (const seg of dir.split('/')) {
     if (!seg || seg === '.') continue;
@@ -238,6 +237,156 @@ export function mimeForImageName(name: string): string | null {
     default:
       return null;
   }
+}
+
+const PRECOMPRESSED_EXTS = [
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.avif',
+  '.mp3',
+  '.mp4',
+  '.m4a',
+  '.m4v',
+  '.ogg',
+  '.opus',
+  '.woff',
+  '.woff2',
+];
+
+function isPrecompressedMedia(path: string): boolean {
+  const lower = path.toLowerCase();
+  return PRECOMPRESSED_EXTS.some((ext) => lower.endsWith(ext));
+}
+
+function hasValidGzipHeader(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 18 && bytes[0] === 0x1f && bytes[1] === 0x8b && bytes[2] === 0x08;
+}
+
+function isSvgRootDocument(text: string): boolean {
+  let i = text.startsWith('\uFEFF') ? 1 : 0;
+  while (i < text.length) {
+    while (i < text.length && /\s/.test(text[i])) i++;
+    if (text.startsWith('<!--', i)) {
+      const end = text.indexOf('-->', i + 4);
+      if (end < 0) return false;
+      i = end + 3;
+    } else if (text.startsWith('<?', i)) {
+      const end = text.indexOf('?>', i + 2);
+      if (end < 0) return false;
+      i = end + 2;
+    } else if (text.slice(i, i + 9).toUpperCase() === '<!DOCTYPE') {
+      let depth = 1;
+      i += 9;
+      while (i < text.length && depth > 0) {
+        if (text[i] === '[') depth++;
+        else if (text[i] === ']') depth = Math.max(1, depth - 1);
+        else if (text[i] === '>' && depth === 1) {
+          i++;
+          depth = 0;
+          break;
+        }
+        i++;
+      }
+    } else {
+      break;
+    }
+  }
+  if (text.slice(i, i + 4).toLowerCase() !== '<svg') return false;
+  const next = text[i + 4];
+  return next === undefined || /[\s/>]/.test(next);
+}
+
+function hasExternalDoctype(text: string): boolean {
+  const upper = text.toUpperCase();
+  let pos = 0;
+  while (pos < upper.length) {
+    const start = upper.indexOf('<!DOCTYPE', pos);
+    if (start < 0) return false;
+    let i = start + 9;
+    let inQuote: string | null = null;
+    while (i < text.length) {
+      const ch = text[i];
+      if (inQuote) {
+        if (ch === inQuote) inQuote = null;
+      } else if (ch === '"' || ch === "'") {
+        inQuote = ch;
+      } else if (ch === '[' || ch === '>') {
+        break;
+      }
+      i++;
+    }
+    const header = upper.slice(start + 9, i);
+    if (/\b(SYSTEM|PUBLIC)\b/.test(header)) return true;
+    pos = i + 1;
+  }
+  return false;
+}
+
+export function sniffImageMediaType(bytes: Uint8Array): string | null {
+  if (bytes.byteLength >= 8 &&
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
+    return 'image/png';
+  }
+  if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (bytes.byteLength >= 6) {
+    const hdr = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]);
+    if (hdr === 'GIF87a' || hdr === 'GIF89a') return 'image/gif';
+  }
+  if (bytes.byteLength >= 12) {
+    const riff = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    const webp = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    if (riff === 'RIFF' && webp === 'WEBP') return 'image/webp';
+    const ftyp = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+    const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    if (ftyp === 'ftyp' && (brand === 'avif' || brand === 'avis' || brand === 'mif1' || brand === 'msf1')) {
+      return 'image/avif';
+    }
+  }
+  const sample = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, 4096));
+  if (isSvgRootDocument(sample)) return 'image/svg+xml';
+  return null;
+}
+
+export function validateImageBytes(
+  fileName: string,
+  mediaType: string,
+  bytes: Uint8Array,
+): string | null {
+  if (bytes.byteLength === 0) return `Empty image file: ${fileName}`;
+  const lower = fileName.toLowerCase();
+  if (mediaType === 'image/svg+xml') {
+    if (lower.endsWith('.svgz')) {
+      if (!hasValidGzipHeader(bytes)) {
+        return `${fileName}: invalid or truncated gzip header for .svgz`;
+      }
+      return null;
+    }
+    if (bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      return `${fileName}: gzipped SVG data must use the .svgz extension`;
+    }
+    const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    if (!isSvgRootDocument(text)) {
+      return `${fileName}: content is not a valid SVG root document`;
+    }
+    if (/<!ENTITY\b/i.test(text)) {
+      return `${fileName}: SVG contains disallowed <!ENTITY declaration`;
+    }
+    if (hasExternalDoctype(text)) {
+      return `${fileName}: SVG contains disallowed external DOCTYPE reference`;
+    }
+    return null;
+  }
+  const sniffed = sniffImageMediaType(bytes);
+  if (sniffed !== mediaType) {
+    return `${fileName}: file signature (${sniffed ?? 'unknown'}) does not match ${mediaType}`;
+  }
+  return null;
 }
 
 export function formatBytes(bytes: number): string {
@@ -568,7 +717,13 @@ export function parseOpfXml(xmlText: string): OpfDocument {
   const spineEl = Array.from(pkg.children).find((el) => el.localName === 'spine');
   const guideEl = Array.from(pkg.children).find((el) => el.localName === 'guide');
   const extraSectionsRaw = Array.from(pkg.children)
-    .filter((el) => el.localName === 'bindings' || el.localName === 'collection')
+    .filter(
+      (el) =>
+        el.localName !== 'metadata' &&
+        el.localName !== 'manifest' &&
+        el.localName !== 'spine' &&
+        el.localName !== 'guide',
+    )
     .map((el) => serializer.serializeToString(el));
 
   return {
@@ -805,41 +960,201 @@ export async function measureImageSize(
   });
 }
 
-function isXhtmlPath(path: string): boolean {
+function isReferencingDoc(path: string): boolean {
   const lower = path.toLowerCase();
-  return lower.endsWith('.xhtml') || lower.endsWith('.html') || lower.endsWith('.htm');
+  return (
+    lower.endsWith('.xhtml') ||
+    lower.endsWith('.html') ||
+    lower.endsWith('.htm') ||
+    lower.endsWith('.css') ||
+    lower.endsWith('.ncx') ||
+    lower.endsWith('.svg')
+  );
 }
 
-function docContainsBounded(doc: string, needle: string): boolean {
-  if (!needle) return false;
-  const isNameChar = (ch: string | undefined) =>
-    ch !== undefined && /[a-zA-Z0-9._-]/.test(ch);
-  let from = 0;
-  while (from < doc.length) {
-    const idx = doc.indexOf(needle, from);
-    if (idx < 0) return false;
-    const prev = idx > 0 ? doc[idx - 1] : undefined;
-    const next = idx + needle.length < doc.length ? doc[idx + needle.length] : undefined;
-    if (!isNameChar(prev) && !isNameChar(next)) return true;
-    from = idx + Math.max(needle.length, 1);
+function unescapeXmlRefValue(raw: string): string {
+  if (!raw.includes('&')) return raw;
+  return raw.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (m, ent: string) => {
+    switch (ent) {
+      case 'amp':
+        return '&';
+      case 'lt':
+        return '<';
+      case 'gt':
+        return '>';
+      case 'quot':
+        return '"';
+      case 'apos':
+        return "'";
+      default:
+        if (ent.startsWith('#x')) {
+          const cp = Number.parseInt(ent.slice(2), 16);
+          return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
+        }
+        if (ent.startsWith('#')) {
+          const cp = Number.parseInt(ent.slice(1), 10);
+          return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
+        }
+        return m;
+    }
+  });
+}
+
+function pushResolvedRef(out: Set<string>, basePath: string, rawRef: string): void {
+  const trimmed = rawRef.trim();
+  if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('data:') || trimmed.includes('://')) {
+    return;
   }
-  return false;
+  out.add(resolveOpfHref(basePath, trimmed));
 }
 
-function countXhtmlRefs(xhtmlDocs: string[], archivePath: string, href: string): number {
-  const baseName = archivePath.split('/').pop() ?? archivePath;
-  return xhtmlDocs.filter(
-    (d) => docContainsBounded(d, baseName) || docContainsBounded(d, href),
-  ).length;
+function scanCssUrls(out: Set<string>, basePath: string, css: string): void {
+  let i = 0;
+  while (i < css.length) {
+    if (css[i] === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      if (end < 0) return;
+      i = end + 2;
+      continue;
+    }
+    if (
+      css.slice(i, i + 4).toLowerCase() === 'url(' &&
+      (i === 0 || !/[a-zA-Z0-9_-]/.test(css[i - 1]))
+    ) {
+      i += 4;
+      while (i < css.length && /\s/.test(css[i])) i++;
+      let value = '';
+      if (css[i] === '"' || css[i] === "'") {
+        const quote = css[i++];
+        const start = i;
+        while (i < css.length && css[i] !== quote) i++;
+        value = css.slice(start, i);
+        if (i < css.length) i++;
+      } else {
+        const start = i;
+        while (i < css.length && css[i] !== ')') i++;
+        value = css.slice(start, i).trim();
+      }
+      pushResolvedRef(out, basePath, value);
+    }
+    i++;
+  }
+}
+
+function scanTagAttributes(out: Set<string>, basePath: string, tagBody: string): void {
+  let i = 0;
+  while (i < tagBody.length && !/[\s/>]/.test(tagBody[i])) i++;
+  while (i < tagBody.length) {
+    while (i < tagBody.length && /[\s/]/.test(tagBody[i])) i++;
+    const nameStart = i;
+    while (i < tagBody.length && !/[\s=/>]/.test(tagBody[i])) i++;
+    const name = tagBody.slice(nameStart, i).toLowerCase();
+    while (i < tagBody.length && /\s/.test(tagBody[i])) i++;
+    if (tagBody[i] !== '=') continue;
+    i++;
+    while (i < tagBody.length && /\s/.test(tagBody[i])) i++;
+    let value = '';
+    if (tagBody[i] === '"' || tagBody[i] === "'") {
+      const quote = tagBody[i++];
+      const start = i;
+      while (i < tagBody.length && tagBody[i] !== quote) i++;
+      value = tagBody.slice(start, i);
+      if (i < tagBody.length) i++;
+    } else {
+      const start = i;
+      while (i < tagBody.length && !/[\s/>]/.test(tagBody[i])) i++;
+      value = tagBody.slice(start, i);
+    }
+    if (!name) continue;
+    const unescaped = unescapeXmlRefValue(value);
+    if (name === 'href' || name === 'xlink:href' || name === 'src') {
+      pushResolvedRef(out, basePath, unescaped);
+    } else if (name === 'style') {
+      scanCssUrls(out, basePath, unescaped);
+    }
+  }
+}
+
+function extractDocumentReferences(docPath: string, text: string): Set<string> {
+  const out = new Set<string>();
+  if (docPath.toLowerCase().endsWith('.css')) {
+    scanCssUrls(out, docPath, text);
+    return out;
+  }
+  let i = 0;
+  while (i < text.length) {
+    const lt = text.indexOf('<', i);
+    if (lt < 0) break;
+    if (text.startsWith('<!--', lt)) {
+      const end = text.indexOf('-->', lt + 4);
+      if (end < 0) break;
+      i = end + 3;
+      continue;
+    }
+    if (text.startsWith('<![CDATA[', lt)) {
+      const end = text.indexOf(']]>', lt + 9);
+      if (end < 0) break;
+      i = end + 3;
+      continue;
+    }
+    if (text.startsWith('<?', lt)) {
+      const end = text.indexOf('?>', lt + 2);
+      if (end < 0) break;
+      i = end + 2;
+      continue;
+    }
+    if (text.startsWith('<!', lt)) {
+      const end = text.indexOf('>', lt + 2);
+      if (end < 0) break;
+      i = end + 1;
+      continue;
+    }
+    let j = lt + 1;
+    let inQuote: string | null = null;
+    while (j < text.length) {
+      const ch = text[j];
+      if (inQuote) {
+        if (ch === inQuote) inQuote = null;
+      } else if (ch === '"' || ch === "'") {
+        inQuote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      j++;
+    }
+    if (j >= text.length) break;
+    const tagBody = text.slice(lt + 1, j);
+    if (!tagBody.startsWith('/')) {
+      scanTagAttributes(out, docPath, tagBody);
+      if (/^style([\s/>]|$)/i.test(tagBody) && !tagBody.trimEnd().endsWith('/')) {
+        const closeMatch = text.slice(j + 1).search(/<\/style\s*>/i);
+        if (closeMatch >= 0) {
+          scanCssUrls(out, docPath, text.slice(j + 1, j + 1 + closeMatch));
+          i = j + 1 + closeMatch;
+          continue;
+        }
+      }
+    }
+    i = j + 1;
+  }
+  return out;
+}
+
+function countDocRefs(refSets: Set<string>[], archivePath: string): number {
+  let count = 0;
+  for (const refs of refSets) {
+    if (refs.has(archivePath)) count++;
+  }
+  return count;
 }
 
 export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]> {
   const coverId = getActiveCoverId(book.opf);
   const decoder = new TextDecoder();
-  const xhtmlDocs: string[] = [];
+  const refSets: Set<string>[] = [];
   for (const [p, bytes] of book.entries) {
-    if (isXhtmlPath(p)) {
-      xhtmlDocs.push(decoder.decode(bytes));
+    if (isReferencingDoc(p)) {
+      refSets.push(extractDocumentReferences(p, decoder.decode(bytes)));
     }
   }
 
@@ -852,7 +1167,7 @@ export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]>
     seen.add(archivePath);
     const bytes = book.entries.get(archivePath) ?? new Uint8Array();
     const { width, height, objectUrl } = await measureImageSize(bytes, item.mediaType);
-    const xhtmlRefs = countXhtmlRefs(xhtmlDocs, archivePath, item.href);
+    const xhtmlRefs = countDocRefs(refSets, archivePath);
 
     assets.push({
       id: item.id,
@@ -874,7 +1189,7 @@ export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]>
     const mime = mimeForImageName(path);
     if (!mime) continue;
     const { width, height, objectUrl } = await measureImageSize(bytes, mime);
-    const xhtmlRefs = countXhtmlRefs(xhtmlDocs, path, path);
+    const xhtmlRefs = countDocRefs(refSets, path);
     assets.push({
       id: '(orphan)',
       href: path,
@@ -928,10 +1243,13 @@ export async function exportMaxCompressedEpub(
       throw new Error(`Refusing to write case-colliding archive path: ${path}`);
     }
     seenLower.add(lower);
-    zip.file(path, bytes, {
-      compression: 'DEFLATE',
-      compressionOptions: { level: 9 },
-    });
+    zip.file(
+      path,
+      bytes,
+      isPrecompressedMedia(path)
+        ? { compression: 'STORE' }
+        : { compression: 'DEFLATE', compressionOptions: { level: 9 } },
+    );
     entryCount++;
   }
 

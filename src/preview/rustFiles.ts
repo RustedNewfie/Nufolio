@@ -14,8 +14,11 @@ const rootRust = import.meta.glob(
     '/src/app/*.rs',
     '/src/i18n/*.rs',
     '/tests/*.rs',
+    '/fuzz/Cargo.toml',
+    '/fuzz/fuzz_targets/*.rs',
     '/scripts/*.sh',
     '/scripts/*.ps1',
+    '/scripts/*.mjs',
     '/installer/windows/*.iss',
     '/installer/linux/*',
     '/.github/workflows/*.yml',
@@ -28,7 +31,7 @@ const rootRust = import.meta.glob(
 ) as Record<string, string>;
 
 function classify(path: string): SourceFileEntry['group'] {
-  if (path.startsWith('tests/')) return 'Tests';
+  if (path.startsWith('tests/') || path.startsWith('fuzz/')) return 'Tests';
   if (
     path.startsWith('scripts/') ||
     path.startsWith('installer/') ||
@@ -54,7 +57,7 @@ export const RUST_SOURCE_FILES: SourceFileEntry[] = Object.entries(rootRust)
 export async function downloadRustSourceArchive(): Promise<void> {
   const zip = new JSZip();
   for (const file of RUST_SOURCE_FILES) {
-    zip.file(`Nufolio-v0.0.6/${file.path}`, file.content);
+    zip.file(`Nufolio-v0.0.7/${file.path}`, file.content);
   }
   const blob = await zip.generateAsync({
     type: 'blob',
@@ -64,7 +67,7 @@ export async function downloadRustSourceArchive(): Promise<void> {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'Nufolio-v0.0.6-rust-source.zip';
+  a.download = 'Nufolio-v0.0.7-rust-source.zip';
   document.body.appendChild(a);
   a.click();
   a.remove();

@@ -24,7 +24,7 @@ pub struct OpfDocument {
     pub spine_raw: String,
     pub guide_raw: Option<String>,
     nested_meta_xml: BTreeMap<u64, NestedMetaXml>,
-    manifest_extra_attrs: BTreeMap<String, BTreeMap<String, String>>,
+    manifest_extra_attrs: BTreeMap<(String, usize), BTreeMap<String, String>>,
     extra_sections_raw: Vec<String>,
     manifest_unknown_raw: Vec<String>,
     next_uid: u64,
@@ -74,9 +74,8 @@ impl OpfDocument {
     /// Drops preserved extra manifest attributes for removed item IDs (NO-06),
     /// so a later import reusing an ID cannot resurrect stale attributes.
     pub fn purge_manifest_extra_attrs(&mut self, ids: &[String]) {
-        for id in ids {
-            self.manifest_extra_attrs.remove(id);
-        }
+        self.manifest_extra_attrs
+            .retain(|(id, _), _| !ids.contains(id));
     }
 
     pub fn clear_cover_if_matches(&mut self, id: &str) {
@@ -215,7 +214,9 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
     let mut active_entry_start: Option<usize> = None;
     let mut active_entry_has_nested = false;
     let mut nested_meta_xml: BTreeMap<u64, NestedMetaXml> = BTreeMap::new();
-    let mut manifest_extra_attrs: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut manifest_extra_attrs: BTreeMap<(String, usize), BTreeMap<String, String>> =
+        BTreeMap::new();
+    let mut manifest_id_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut spine_span: Option<(usize, usize)> = None;
     let mut guide_span: Option<(usize, usize)> = None;
     let mut extra_section_span: Option<(usize, usize)> = None;
@@ -291,12 +292,26 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         active_entry_has_nested = false;
                     } else {
                         active_entry_has_nested = true;
+                        // RV-18: separate adjacent child element text when flattened.
+                        if let Some(entry) = active_entry.as_mut() {
+                            if !entry.value.is_empty()
+                                && !entry.value.ends_with(|c: char| c.is_whitespace())
+                            {
+                                entry.value.push(' ');
+                            }
+                        }
                     }
                     metadata_depth += 1;
                 } else if in_manifest && local == "item" && parent_depth == 2 {
                     let (item, extras) = item_from_attrs(attrs);
-                    if !extras.is_empty() && !item.id.is_empty() {
-                        manifest_extra_attrs.insert(item.id.clone(), extras);
+                    if !item.id.is_empty() {
+                        let occ = *manifest_id_counts
+                            .entry(item.id.clone())
+                            .and_modify(|c| *c += 1)
+                            .or_insert(0);
+                        if !extras.is_empty() {
+                            manifest_extra_attrs.insert((item.id.clone(), occ), extras);
+                        }
                     }
                     manifest.push(item);
                 }
@@ -356,8 +371,14 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                 } else if in_manifest && local == "item" && open_elements.len() == 2 {
                     let attrs = read_attrs(&e)?;
                     let (item, extras) = item_from_attrs(attrs);
-                    if !extras.is_empty() && !item.id.is_empty() {
-                        manifest_extra_attrs.insert(item.id.clone(), extras);
+                    if !item.id.is_empty() {
+                        let occ = *manifest_id_counts
+                            .entry(item.id.clone())
+                            .and_modify(|c| *c += 1)
+                            .or_insert(0);
+                        if !extras.is_empty() {
+                            manifest_extra_attrs.insert((item.id.clone(), occ), extras);
+                        }
                     }
                     manifest.push(item);
                 }
@@ -578,6 +599,7 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
     writer.write_event(Event::End(BytesEnd::new("metadata")))?;
 
     writer.write_event(Event::Start(BytesStart::new("manifest")))?;
+    let mut manifest_id_counts: BTreeMap<&str, usize> = BTreeMap::new();
     for item in &doc.manifest {
         let mut el = BytesStart::new("item");
         el.push_attribute(("id", item.id.as_str()));
@@ -586,7 +608,11 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
         if let Some(props) = item.properties.as_deref().filter(|s| !s.is_empty()) {
             el.push_attribute(("properties", props));
         }
-        if let Some(extras) = doc.manifest_extra_attrs.get(&item.id) {
+        let occ = *manifest_id_counts
+            .entry(item.id.as_str())
+            .and_modify(|c| *c += 1)
+            .or_insert(0);
+        if let Some(extras) = doc.manifest_extra_attrs.get(&(item.id.clone(), occ)) {
             for (k, v) in extras {
                 if matches!(k.as_str(), "id" | "href" | "media-type" | "properties") {
                     continue;

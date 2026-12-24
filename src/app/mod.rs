@@ -13,10 +13,21 @@ use crate::{
     epub::EpubBook,
     error::Result as EpubResult,
     i18n,
-    types::{format_bytes, load_saved_prefs, ImageAsset, MetaEntry, MetaKind, Prefs, APP_NAME},
+    types::{
+        format_bytes, load_saved_prefs, ImageAsset, MetaEntry, MetaKind, Prefs, SaveReport,
+        ValidationIssue, APP_NAME,
+    },
 };
 use eframe::egui;
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc::{self, Receiver, TryRecvError},
+        Arc,
+    },
+    time::Duration,
+};
 use theme::{
     draw_icon, eink_card_frame, load_app_icon_texture, primary_icon_button, secondary_icon_button,
     AppIcons,
@@ -38,6 +49,17 @@ enum PendingBookAction {
     CloseWindow,
 }
 
+struct SaveProgress {
+    done: AtomicUsize,
+    total: AtomicUsize,
+    cancel: AtomicBool,
+}
+
+struct ActiveSave {
+    progress: Arc<SaveProgress>,
+    rx: Receiver<EpubResult<(EpubBook, SaveReport)>>,
+}
+
 /// Returns localized safety warnings shown before deleting an image (NO-08).
 pub fn remove_image_warnings(
     tr: &i18n::Translations,
@@ -52,6 +74,35 @@ pub fn remove_image_warnings(
         warnings.push(i18n::fill(
             tr.warn_xhtml_refs,
             &[("count", &xhtml_refs.to_string())],
+        ));
+    }
+    warnings
+}
+
+/// Returns localized safety warnings paired with their severity so the dialog
+/// never has to re-format strings to decide color (RV-19). Also checks OPF
+/// guide references to match `EpubBook::remove_image`.
+pub(super) fn remove_image_warning_items(
+    book: Option<&EpubBook>,
+    tr: &i18n::Translations,
+    archive_path: &str,
+    is_cover: bool,
+    xhtml_refs: usize,
+) -> Vec<(LogKind, String)> {
+    let mut warnings = Vec::new();
+    if is_cover {
+        warnings.push((LogKind::Warning, tr.warn_cover_remove.to_string()));
+    }
+    if book.is_some_and(|b| b.has_guide_reference(archive_path)) {
+        warnings.push((
+            LogKind::Warning,
+            i18n::fill(tr.warn_guide_ref, &[("image", archive_path)]),
+        ));
+    }
+    if xhtml_refs > 0 {
+        warnings.push((
+            LogKind::Error,
+            i18n::fill(tr.warn_xhtml_refs, &[("count", &xhtml_refs.to_string())]),
         ));
     }
     warnings
@@ -97,6 +148,10 @@ pub struct App {
     cover_texture: Option<(String, egui::TextureHandle)>,
     failed_preview_path: Option<String>,
     cached_images: Vec<ImageAsset>,
+    cached_validation: Option<(u64, Vec<ValidationIssue>, Vec<String>)>,
+    cached_opf_xml: Option<(u64, String)>,
+    header_buttons_w: f32,
+    active_save: Option<ActiveSave>,
     allow_close: bool,
     #[cfg(target_os = "macos")]
     native_menu: Option<menu::NativeMenu>,
@@ -173,6 +228,10 @@ impl App {
             cover_texture: None,
             failed_preview_path: None,
             cached_images: Vec::new(),
+            cached_validation: None,
+            cached_opf_xml: None,
+            header_buttons_w: 580.0,
+            active_save: None,
             allow_close: false,
             log_expanded: false,
             pending_validation_save: None,
@@ -184,7 +243,11 @@ impl App {
 
     #[cfg(target_os = "macos")]
     pub(super) fn refresh_native_menu(&mut self, ctx: &egui::Context) {
-        self.native_menu = menu::setup_macos_menu(ctx, self.lang.tr());
+        if let Some(m) = &self.native_menu {
+            m.update_labels(self.lang.tr());
+        } else {
+            self.native_menu = menu::setup_macos_menu(ctx, self.lang.tr());
+        }
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -235,6 +298,8 @@ impl App {
                 );
                 self.book = Some(book);
                 self.cached_images = images;
+                self.cached_validation = None;
+                self.cached_opf_xml = None;
                 self.push_log(LogKind::Info, msg);
             }
             Err(err) => {
@@ -267,6 +332,8 @@ impl App {
                 self.cover_texture = None;
                 self.failed_preview_path = None;
                 self.cached_images.clear();
+                self.cached_validation = None;
+                self.cached_opf_xml = None;
                 self.push_log(LogKind::Info, self.lang.tr().log_closed);
             }
             PendingBookAction::CloseWindow => {
@@ -285,7 +352,10 @@ impl App {
         }
     }
 
-    fn save_current(&mut self, save_as: bool) {
+    fn save_current(&mut self, save_as: bool, ctx: &egui::Context) {
+        if self.active_save.is_some() {
+            return;
+        }
         // NO-05 pre-save gate: validation problems require explicit
         // confirmation (Save anyway) instead of silently writing.
         if let Some(book) = &self.book {
@@ -294,11 +364,14 @@ impl App {
                 return;
             }
         }
-        self.save_current_forced(save_as);
+        self.save_current_forced(save_as, ctx);
     }
 
-    fn save_current_forced(&mut self, save_as: bool) {
-        let Some(mut book) = self.book.take() else {
+    fn save_current_forced(&mut self, save_as: bool, ctx: &egui::Context) {
+        if self.active_save.is_some() {
+            return;
+        }
+        let Some(book) = self.book.as_ref() else {
             return;
         };
         let target: Option<PathBuf> = if save_as {
@@ -315,40 +388,106 @@ impl App {
             Some(book.source_path().to_path_buf())
         };
 
-        if let Some(path) = target {
-            match book.save_to(&path, &self.prefs) {
-                Ok(report) => {
-                    let msg = i18n::fill(
-                        self.lang.tr().log_saved,
-                        &[
-                            (
-                                "name",
-                                report
-                                    .path
-                                    .file_name()
-                                    .and_then(|n| n.to_str())
-                                    .unwrap_or("book.epub"),
-                            ),
-                            ("from", &format_bytes(report.original_bytes)),
-                            ("to", &format_bytes(report.saved_bytes)),
-                            ("pct", &format!("{:+.1}", -report.savings_pct())),
-                            ("level", &report.compression_level.to_string()),
-                        ],
-                    );
-                    self.push_log(LogKind::Success, msg);
-                }
-                Err(err) => {
-                    self.push_log(
-                        LogKind::Error,
-                        i18n::fill(
-                            self.lang.tr().log_save_failed,
-                            &[("err", &err.localize(self.lang.tr()))],
+        let Some(path) = target else {
+            return;
+        };
+        // RV-14: clone is O(1) via Arc backing snapshot + Arc<[u8]> memory
+        // entries, so streaming DEFLATE-9 compression runs off the UI thread.
+        let mut book_clone = book.clone();
+        let prefs = self.prefs.clone();
+        let total_entries = book_clone.entry_index().len();
+        let progress = Arc::new(SaveProgress {
+            done: AtomicUsize::new(0),
+            total: AtomicUsize::new(total_entries),
+            cancel: AtomicBool::new(false),
+        });
+        let worker_progress = Arc::clone(&progress);
+        let repaint_ctx = ctx.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut on_progress = |done: usize, total: usize| {
+                worker_progress.done.store(done, Ordering::Relaxed);
+                worker_progress.total.store(total, Ordering::Relaxed);
+                repaint_ctx.request_repaint();
+                !worker_progress.cancel.load(Ordering::Relaxed)
+            };
+            let result = book_clone
+                .save_to_with_progress(&path, &prefs, &mut on_progress)
+                .map(|report| (book_clone, report));
+            let _ = tx.send(result);
+            repaint_ctx.request_repaint();
+        });
+        self.active_save = Some(ActiveSave { progress, rx });
+    }
+
+    fn poll_active_save(&mut self, ctx: &egui::Context) {
+        let Some(active) = self.active_save.as_ref() else {
+            return;
+        };
+        match active.rx.try_recv() {
+            Ok(Ok((saved_book, report))) => {
+                self.active_save = None;
+                self.book = Some(saved_book);
+                self.cached_validation = None;
+                self.cached_opf_xml = None;
+                let msg = i18n::fill(
+                    self.lang.tr().log_saved,
+                    &[
+                        (
+                            "name",
+                            report
+                                .path
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("book.epub"),
                         ),
-                    );
+                        ("from", &format_bytes(report.original_bytes)),
+                        ("to", &format_bytes(report.saved_bytes)),
+                        ("pct", &format!("{:+.1}", -report.savings_pct())),
+                        ("level", &report.compression_level.to_string()),
+                    ],
+                );
+                self.push_log(LogKind::Success, msg);
+                if let Some(action) = self.pending_action.take() {
+                    self.execute_book_action(action, ctx);
                 }
             }
+            Ok(Err(err)) => {
+                self.active_save = None;
+                self.push_log(
+                    LogKind::Error,
+                    i18n::fill(
+                        self.lang.tr().log_save_failed,
+                        &[("err", &err.localize(self.lang.tr()))],
+                    ),
+                );
+            }
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(50));
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.active_save = None;
+                self.push_log(
+                    LogKind::Error,
+                    i18n::fill(
+                        self.lang.tr().log_save_failed,
+                        &[("err", &"Save worker exited unexpectedly".to_string())],
+                    ),
+                );
+            }
         }
-        self.book = Some(book);
+    }
+
+    fn perform_undo(&mut self) {
+        if self.active_save.is_some() {
+            return;
+        }
+        if let Some(book) = self.book.as_mut() {
+            book.undo();
+        }
+        self.text_edit_snapshot_taken = false;
+        self.failed_preview_path = None;
+        self.refresh_image_cache();
     }
 
     fn pick_add_image(&mut self) {
@@ -406,16 +545,43 @@ impl App {
         if self.failed_preview_path.as_deref() == Some(path.as_str()) {
             return;
         }
-        let decode_result = {
-            let Some(bytes) = self
-                .book
-                .as_ref()
-                .and_then(|b| b.read_entry(&path).ok().flatten())
-            else {
+        // RV-09: SVG/SVGZ cannot be raster-decoded by `image`; skip silently
+        // without spamming a misleading image-rejected warning.
+        let lower = path.to_ascii_lowercase();
+        let is_svg = lower.ends_with(".svg")
+            || lower.ends_with(".svgz")
+            || self
+                .cached_images
+                .iter()
+                .find(|a| a.archive_path == path)
+                .is_some_and(|a| a.media_type.eq_ignore_ascii_case("image/svg+xml"));
+        if is_svg {
+            self.cover_texture = None;
+            self.failed_preview_path = Some(path);
+            return;
+        }
+        let read_result = self.book.as_ref().map(|b| b.read_entry(&path));
+        let bytes = match read_result {
+            Some(Ok(Some(bytes))) => bytes,
+            Some(Ok(None)) | None => {
                 self.cover_texture = None;
-                self.failed_preview_path = None;
+                self.failed_preview_path = Some(path);
                 return;
-            };
+            }
+            Some(Err(err)) => {
+                self.cover_texture = None;
+                self.failed_preview_path = Some(path.clone());
+                self.push_log(
+                    LogKind::Warning,
+                    i18n::fill(
+                        self.lang.tr().err_image_rejected,
+                        &[("detail", &format!("{path}: {}", err.localize(self.lang.tr())))],
+                    ),
+                );
+                return;
+            }
+        };
+        let decode_result = {
             image::ImageReader::new(std::io::Cursor::new(&bytes))
                 .with_guessed_format()
                 .map_err(|e| e.to_string())
@@ -480,10 +646,15 @@ impl App {
     fn render_header(&mut self, ui: &mut egui::Ui) {
         let tr = self.lang.tr();
         ui.add_space(6.0);
+        let saving = self.active_save.is_some();
         ui.horizontal(|ui| {
             if let Some(tex) = self.app_icon_texture.as_ref() {
                 let sized = egui::load::SizedTexture::new(tex.id(), egui::vec2(26.0, 26.0));
-                ui.add(egui::Image::from_texture(sized).fit_to_exact_size(egui::vec2(26.0, 26.0)));
+                ui.add(
+                    egui::Image::from_texture(sized)
+                        .fit_to_exact_size(egui::vec2(26.0, 26.0))
+                        .alt_text(APP_NAME),
+                );
             }
             ui.heading(APP_NAME);
             if let Some(book) = &self.book {
@@ -493,7 +664,7 @@ impl App {
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("book.epub");
-                // Reserve room for the header buttons so a long file
+                // Reserve room for the measured header buttons so a long file
                 // name truncates with an ellipsis instead of sliding
                 // underneath them.
                 let suffix = format!(
@@ -505,7 +676,8 @@ impl App {
                         String::new()
                     }
                 );
-                let max_chars = ((ui.available_width() - 580.0) / 7.5).max(8.0) as usize;
+                let max_chars =
+                    ((ui.available_width() - self.header_buttons_w) / 7.5).max(8.0) as usize;
                 let shown_name: String = if name.chars().count() > max_chars {
                     let keep = max_chars.saturating_sub(1);
                     format!("{}…", name.chars().take(keep).collect::<String>())
@@ -515,87 +687,86 @@ impl App {
                 ui.monospace(format!("{shown_name}{suffix}"))
                     .on_hover_text(name);
             }
+            let ctx = ui.ctx().clone();
+            let mut measured_w = 0.0_f32;
+            let spacing = ui.spacing().item_spacing.x;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let tr = self.lang.tr();
-                if ui
-                    .add(secondary_icon_button(
-                        self.icons.as_ref().map(|i| &i.about),
-                        tr.btn_about,
-                        ui,
-                        true,
-                    ))
-                    .clicked()
-                {
+                let r = ui.add(secondary_icon_button(
+                    self.icons.as_ref().map(|i| &i.about),
+                    tr.btn_about,
+                    ui,
+                    true,
+                ));
+                measured_w += r.rect.width() + spacing;
+                if r.clicked() {
                     self.show_about = true;
                 }
-                if ui
-                    .add(secondary_icon_button(
-                        self.icons.as_ref().map(|i| &i.settings),
-                        tr.btn_settings,
-                        ui,
-                        true,
-                    ))
-                    .clicked()
-                {
+                let r = ui.add(secondary_icon_button(
+                    self.icons.as_ref().map(|i| &i.settings),
+                    tr.btn_settings,
+                    ui,
+                    true,
+                ));
+                measured_w += r.rect.width() + spacing;
+                if r.clicked() {
                     self.show_settings = true;
                 }
-                let has_book = self.book.is_some();
-                let can_undo = self.book.as_ref().is_some_and(|b| b.can_undo());
-                if ui
+                let has_book = self.book.is_some() && !saving;
+                let can_undo = !saving && self.book.as_ref().is_some_and(|b| b.can_undo());
+                let r = ui
                     .add_enabled(
                         can_undo,
                         secondary_icon_button(None, tr.btn_undo, ui, can_undo),
                     )
-                    .on_hover_text("Ctrl/Cmd+Z")
-                    .clicked()
-                {
-                    if let Some(book) = self.book.as_mut() {
-                        book.undo();
-                    }
-                    self.text_edit_snapshot_taken = false;
-                    self.refresh_image_cache();
+                    .on_hover_text("Ctrl/Cmd+Z");
+                measured_w += r.rect.width() + spacing;
+                if r.clicked() {
+                    self.perform_undo();
                 }
-                if ui
-                    .add_enabled(
+                let r = ui.add_enabled(
+                    has_book,
+                    secondary_icon_button(
+                        self.icons.as_ref().map(|i| &i.folder),
+                        tr.btn_save_as,
+                        ui,
                         has_book,
-                        secondary_icon_button(
-                            self.icons.as_ref().map(|i| &i.folder),
-                            tr.btn_save_as,
-                            ui,
-                            has_book,
-                        ),
-                    )
-                    .clicked()
-                {
-                    self.save_current(true);
+                    ),
+                );
+                measured_w += r.rect.width() + spacing;
+                if r.clicked() {
+                    self.save_current(true, &ctx);
                 }
-                if ui
-                    .add_enabled(
+                let r = ui.add_enabled(
+                    has_book,
+                    primary_icon_button(
+                        self.icons.as_ref().map(|i| &i.compress),
+                        tr.btn_save,
+                        ui,
                         has_book,
-                        primary_icon_button(
-                            self.icons.as_ref().map(|i| &i.compress),
-                            tr.btn_save,
-                            ui,
-                            has_book,
-                        ),
-                    )
-                    .clicked()
-                {
-                    self.save_current(false);
+                    ),
+                );
+                measured_w += r.rect.width() + spacing;
+                if r.clicked() {
+                    self.save_current(false, &ctx);
                 }
-                if ui
-                    .add(secondary_icon_button(
+                let r = ui.add_enabled(
+                    !saving,
+                    secondary_icon_button(
                         self.icons.as_ref().map(|i| &i.add_files),
                         tr.btn_open_epub,
                         ui,
-                        true,
-                    ))
-                    .clicked()
-                {
-                    let ctx = ui.ctx().clone();
+                        !saving,
+                    ),
+                );
+                measured_w += r.rect.width() + spacing;
+                if r.clicked() {
                     self.request_action(PendingBookAction::PickOpen, &ctx);
                 }
             });
+            if measured_w > 0.0 {
+                self.header_buttons_w = measured_w + 16.0;
+            }
         });
         ui.add_space(6.0);
     }
@@ -759,6 +930,24 @@ impl App {
 
     fn render_metadata_panel(&mut self, ui: &mut egui::Ui) {
         let tr = self.lang.tr();
+        // RV-14: refresh revision-keyed caches before rendering so validation
+        // and OPF XML serialization never run on every idle repaint.
+        if let Some(book) = self.book.as_ref() {
+            let rev = book.edit_revision();
+            if self.cached_validation.as_ref().map(|(r, _, _)| *r) != Some(rev) {
+                self.cached_validation = Some((
+                    rev,
+                    book.validate(),
+                    book.opf().nested_flatten_warnings(),
+                ));
+            }
+            if self.active_tab == EditorTab::OpfXml
+                && self.cached_opf_xml.as_ref().map(|(r, _)| *r) != Some(rev)
+            {
+                let xml = book.serialized_opf_xml().unwrap_or_default();
+                self.cached_opf_xml = Some((rev, xml));
+            }
+        }
         let mut close_book_clicked = false;
         eink_card_frame(ui).show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -774,22 +963,20 @@ impl App {
             ui.separator();
 
             // NO-05 validation panel: always visible above the editor.
-            if let Some(book) = &self.book {
-                let issues = book.validate();
-                let flatten = book.opf().nested_flatten_warnings();
+            if let Some((_, issues, flatten)) = &self.cached_validation {
                 ui.horizontal_wrapped(|ui| {
                     ui.strong(tr.heading_validation);
                     if issues.is_empty() && flatten.is_empty() {
                         ui.label(tr.validation_ok);
                     }
                 });
-                for issue in &issues {
+                for issue in issues {
                     ui.colored_label(
                         log_line_color(LogKind::Error, self.prefs.theme.is_dark()),
                         issue.localize(tr),
                     );
                 }
-                for name in &flatten {
+                for name in flatten {
                     ui.colored_label(
                         log_line_color(LogKind::Warning, self.prefs.theme.is_dark()),
                         i18n::fill(tr.warn_nested_flatten, &[("name", name)]),
@@ -816,7 +1003,7 @@ impl App {
                             (tr.field_date, "dc:date"),
                             (tr.field_rights, "dc:rights"),
                             (tr.field_description, "dc:description"),
-                            (tr.btn_add_dc_entry, "dc:subject"),
+                            (tr.field_subject, "dc:subject"),
                         ];
                         egui::ScrollArea::vertical().show(ui, |ui| {
                             for (label, tag) in fields {
@@ -1018,10 +1205,9 @@ impl App {
                     }
                 }
                 EditorTab::OpfXml => {
-                    if let Some(book) = &self.book {
-                        let xml = book.serialized_opf_xml().unwrap_or_default();
+                    if let Some((_, xml)) = &self.cached_opf_xml {
                         egui::ScrollArea::both().show(ui, |ui| {
-                            ui.monospace(xml);
+                            ui.monospace(xml.as_str());
                         });
                     }
                 }
@@ -1043,7 +1229,15 @@ impl App {
             .cached_images
             .iter()
             .find(|a| a.archive_path == path_to_remove)
-            .map(|a| remove_image_warnings(tr, a.is_cover, a.xhtml_refs))
+            .map(|a| {
+                remove_image_warning_items(
+                    self.book.as_ref(),
+                    tr,
+                    &path_to_remove,
+                    a.is_cover,
+                    a.xhtml_refs,
+                )
+            })
             .unwrap_or_default();
         let mut removed_result: Option<EpubResult<Vec<crate::epub::BookWarning>>> = None;
         egui::Window::new(tr.remove_image_title)
@@ -1056,27 +1250,9 @@ impl App {
                     tr.remove_image_prompt,
                     &[("path", &path_to_remove)],
                 ));
-                for warning in &warnings {
+                for (kind, warning) in &warnings {
                     ui.add_space(4.0);
-                    let color = if warning
-                        == &i18n::fill(
-                            tr.warn_xhtml_refs,
-                            &[(
-                                "count",
-                                &self
-                                    .cached_images
-                                    .iter()
-                                    .find(|a| a.archive_path == path_to_remove)
-                                    .map(|a| a.xhtml_refs)
-                                    .unwrap_or(0)
-                                    .to_string(),
-                            )],
-                        ) {
-                        log_line_color(LogKind::Error, is_dark)
-                    } else {
-                        log_line_color(LogKind::Warning, is_dark)
-                    };
-                    ui.colored_label(color, warning);
+                    ui.colored_label(log_line_color(*kind, is_dark), warning);
                 }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
@@ -1175,11 +1351,40 @@ impl App {
             self.pending_validation_save = None;
         } else if save_anyway {
             self.pending_validation_save = None;
-            self.save_current_forced(save_as);
+            self.save_current_forced(save_as, ctx);
+        }
+    }
+
+    fn render_saving_dialog(&mut self, ctx: &egui::Context) {
+        let Some(active) = self.active_save.as_ref() else {
+            return;
+        };
+        let tr = self.lang.tr();
+        let done = active.progress.done.load(Ordering::Relaxed);
+        let total = active.progress.total.load(Ordering::Relaxed).max(1);
+        let mut cancel_clicked = false;
+        egui::Window::new(tr.btn_save)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_min_width(260.0);
+                ui.label(format!("{}… ({done} / {total})", tr.btn_save));
+                ui.add(egui::ProgressBar::new((done as f32 / total as f32).clamp(0.0, 1.0)));
+                ui.add_space(6.0);
+                if ui.button(tr.btn_cancel).clicked() {
+                    cancel_clicked = true;
+                }
+            });
+        if cancel_clicked {
+            active.progress.cancel.store(true, Ordering::Relaxed);
         }
     }
 
     fn render_unsaved_dialog(&mut self, ctx: &egui::Context) {
+        if self.active_save.is_some() {
+            return;
+        }
         let Some(action) = self.pending_action.clone() else {
             return;
         };
@@ -1223,8 +1428,11 @@ impl App {
             self.pending_action = None;
             self.execute_book_action(action, ctx);
         } else if save_and_continue {
-            self.save_current(false);
-            if !self.book.as_ref().is_some_and(|b| b.is_dirty()) {
+            self.save_current(false, ctx);
+            if self.active_save.is_none()
+                && self.pending_validation_save.is_none()
+                && !self.book.as_ref().is_some_and(|b| b.is_dirty())
+            {
                 self.pending_action = None;
                 self.execute_book_action(action, ctx);
             }
@@ -1236,45 +1444,52 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let tr = self.lang.tr();
+        self.poll_active_save(&ctx);
+        let saving = self.active_save.is_some();
         if ctx.input(|i| i.viewport().close_requested())
             && !self.allow_close
-            && self.book.as_ref().is_some_and(|b| b.is_dirty())
+            && (saving || self.book.as_ref().is_some_and(|b| b.is_dirty()))
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending_action = Some(PendingBookAction::CloseWindow);
         }
-        self.poll_dropped_files(&ctx);
+        if !saving {
+            self.poll_dropped_files(&ctx);
+        }
         // NO-09 keyboard shortcuts (macOS menu carries accelerators too).
-        let shortcut = ctx.input_mut(|i| {
-            let command = i.modifiers.command;
-            let shift = i.modifiers.shift;
-            [egui::Key::O, egui::Key::S, egui::Key::Z]
-                .into_iter()
-                .find_map(|key| {
-                    let action = shortcut_action(command, shift, key)?;
-                    // Do not steal undo from a focused text field.
-                    if action == ShortcutAction::Undo && ctx.memory(|m| m.focused().is_some()) {
-                        return None;
-                    }
-                    i.consume_key(i.modifiers, key).then_some(action)
-                })
-        });
+        let shortcut = if saving {
+            None
+        } else {
+            ctx.input_mut(|i| {
+                let command = i.modifiers.command;
+                let shift = i.modifiers.shift;
+                [egui::Key::O, egui::Key::S, egui::Key::Z]
+                    .into_iter()
+                    .find_map(|key| {
+                        let action = shortcut_action(command, shift, key)?;
+                        // Do not steal undo from a focused text field.
+                        if action == ShortcutAction::Undo
+                            && ctx.memory(|m| m.focused().is_some())
+                        {
+                            return None;
+                        }
+                        i.consume_key(i.modifiers, key).then_some(action)
+                    })
+            })
+        };
         match shortcut {
             Some(ShortcutAction::Open) => self.request_action(PendingBookAction::PickOpen, &ctx),
-            Some(ShortcutAction::Save) => self.save_current(false),
-            Some(ShortcutAction::SaveAs) => self.save_current(true),
-            Some(ShortcutAction::Undo) => {
-                if let Some(book) = self.book.as_mut() {
-                    book.undo();
-                }
-                self.text_edit_snapshot_taken = false;
-                self.refresh_image_cache();
-            }
+            Some(ShortcutAction::Save) => self.save_current(false, &ctx),
+            Some(ShortcutAction::SaveAs) => self.save_current(true, &ctx),
+            Some(ShortcutAction::Undo) => self.perform_undo(),
             None => {}
         }
 
         #[cfg(target_os = "macos")]
         {
+            if let Some(menu) = &self.native_menu {
+                menu.set_undo_enabled(!saving && self.book.as_ref().is_some_and(|b| b.can_undo()));
+            }
             let actions = self
                 .native_menu
                 .as_ref()
@@ -1284,11 +1499,17 @@ impl eframe::App for App {
                 match action {
                     menu::MenuAction::About => self.show_about = true,
                     menu::MenuAction::Settings => self.show_settings = true,
-                    menu::MenuAction::Open => {
+                    menu::MenuAction::Open if !saving => {
                         self.request_action(PendingBookAction::PickOpen, &ctx);
                     }
-                    menu::MenuAction::Save => self.save_current(false),
-                    menu::MenuAction::SaveAs => self.save_current(true),
+                    menu::MenuAction::Save if !saving => self.save_current(false, &ctx),
+                    menu::MenuAction::SaveAs if !saving => self.save_current(true, &ctx),
+                    menu::MenuAction::Undo
+                        if !saving && ctx.memory(|m| m.focused().is_none()) =>
+                    {
+                        self.perform_undo();
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1340,12 +1561,15 @@ impl eframe::App for App {
                 self.render_empty_state(ui);
                 return;
             }
-            ui.columns(2, |cols| {
-                self.render_cover_panel(&mut cols[0]);
-                self.render_metadata_panel(&mut cols[1]);
+            ui.add_enabled_ui(!saving, |ui| {
+                ui.columns(2, |cols| {
+                    self.render_cover_panel(&mut cols[0]);
+                    self.render_metadata_panel(&mut cols[1]);
+                });
             });
         });
 
+        self.render_saving_dialog(&ctx);
         self.render_validation_dialog(&ctx);
         self.render_unsaved_dialog(&ctx);
         self.render_remove_image_dialog(&ctx);

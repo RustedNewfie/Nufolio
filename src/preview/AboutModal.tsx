@@ -79,12 +79,12 @@ export function AboutModal({
             <div>
               <h3 className="text-sm font-bold">Nufolio - EPUB Metadata &amp; Cover Editor</h3>
               <p className={`text-xs font-mono tabular-nums mt-0.5 ${muted}`}>
-                {tr.label_version} 0.0.6 (MIT License)
+                {tr.label_version} 0.0.7 (MIT License)
               </p>
               <p className={`text-xs mt-1.5 leading-relaxed ${muted}`}>
-                Native macOS &amp; Windows Rust GUI (eframe/egui) with Nuflow&apos;s E-Ink
+                Native macOS, Windows &amp; Linux Rust GUI (eframe/egui) with Nuflow&apos;s E-Ink
                 Bitter Pro typography, 44 languages, Sigil-compatible EPUB 2 &amp; 3 editing,
-                and maximum DEFLATE level 9 compression.
+                and lazy streaming saves (media stored, text DEFLATE level 9).
               </p>
             </div>
           </div>

@@ -31,9 +31,21 @@ pub fn build_image_inventory_lazy(
     sizes: &BTreeMap<String, u64>,
     read: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Vec<ImageAsset> {
+    let mut reader = |path: &str| read(path);
+    build_image_inventory_lazy_mut(opf_path, opf, sizes, &mut reader)
+}
+
+/// Internal variant taking `FnMut` so callers can reuse a single open
+/// `ZipArchive` handle across the entire pass (RV-03).
+pub(crate) fn build_image_inventory_lazy_mut(
+    opf_path: &str,
+    opf: &OpfDocument,
+    sizes: &BTreeMap<String, u64>,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Vec<ImageAsset> {
     let cover_id = opf.active_cover_id();
     // NO-10: one pass over referencing documents, not one rescan per image.
-    let references = ReferenceIndex::build_lazy(sizes.keys().map(String::as_str), read);
+    let references = ReferenceIndex::build_lazy_mut(sizes.keys().map(String::as_str), read);
 
     let mut seen_paths = BTreeSet::new();
     let mut assets = Vec::new();
@@ -90,85 +102,282 @@ pub fn build_image_inventory_lazy(
     assets
 }
 
-fn is_referencing_doc(path: &str) -> bool {
+pub(crate) fn is_referencing_doc(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     [".xhtml", ".html", ".htm", ".css", ".ncx", ".svg"]
         .iter()
         .any(|ext| lower.ends_with(ext))
 }
 
-/// Extracts archive paths referenced by one document (NO-10): `href`/`src`/
-/// `xlink:href` attributes and CSS `url(...)`, percent-decoded and resolved
-/// relative to the document through the single href resolver. External,
-/// fragment-only, and root-escaping references are ignored; mere filename
-/// mentions in text do not count.
+/// Extracts archive paths referenced by one document (NO-10 / RV-10):
+/// `href`/`src`/`xlink:href` attributes inside markup tags and CSS `url(...)`
+/// (in CSS files, `<style>` blocks, and `style` attributes), skipping
+/// HTML/XML/CSS comments, unescaping XML entities, percent-decoding, and
+/// resolving relative to `doc_path` through the single href resolver.
 pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
-    let lower = text.to_ascii_lowercase();
-    let bytes = text.as_bytes();
     let mut out: Vec<String> = Vec::new();
-    let push_ref = |raw: &str, out: &mut Vec<String>| {
-        let raw = raw.trim().trim_matches(|c| c == '"' || c == '\'');
-        if raw.is_empty()
-            || raw.starts_with('#')
-            || raw.contains("://")
-            || raw.starts_with("data:")
-            || raw.starts_with("mailto:")
-        {
-            return;
-        }
-        if let Some(resolved) = resolve_archive_href(doc_path, raw) {
-            if !out.contains(&resolved) {
-                out.push(resolved);
-            }
-        }
-    };
-    for attr in ["xlink:href", "href", "src"] {
-        let mut from = 0usize;
-        while let Some(rel) = lower[from..].find(attr) {
-            let start = from + rel;
-            let after = start + attr.len();
-            // Attribute name must not be part of a longer name (data-src).
-            let prev_ok = start == 0
-                || !matches!(bytes[start - 1], b'-' | b'_' | b':')
-                    && !bytes[start - 1].is_ascii_alphanumeric();
-            let mut idx = after;
-            while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
-                idx += 1;
-            }
-            if prev_ok && idx < bytes.len() && bytes[idx] == b'=' {
-                idx += 1;
-                while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
-                    idx += 1;
-                }
-                if idx < bytes.len() && (bytes[idx] == b'"' || bytes[idx] == b'\'') {
-                    let quote = bytes[idx];
-                    let val_start = idx + 1;
-                    if let Some(end_rel) = text[val_start..].find(quote as char) {
-                        push_ref(&text[val_start..val_start + end_rel], &mut out);
-                    }
-                } else {
-                    let val_start = idx;
-                    while idx < bytes.len()
-                        && !bytes[idx].is_ascii_whitespace()
-                        && bytes[idx] != b'>'
-                    {
-                        idx += 1;
-                    }
-                    push_ref(&text[val_start..idx], &mut out);
-                }
-            }
-            from = after;
-        }
+    let is_css = doc_path.to_ascii_lowercase().ends_with(".css");
+    if is_css {
+        scan_css_urls(doc_path, text, &mut out);
+        return out;
     }
-    let mut from = 0usize;
-    while let Some(rel) = lower[from..].find("url(") {
-        let start = from + rel + 4;
-        if let Some(end_rel) = text[start..].find(')') {
-            push_ref(&text[start..start + end_rel], &mut out);
+
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        // Skip XML/HTML comments: <!-- ... -->
+        if bytes[i..].starts_with(b"<!--") {
+            match text[i + 4..].find("-->") {
+                Some(rel) => i += 4 + rel + 3,
+                None => break,
+            }
+            continue;
         }
-        from = start;
+        // Skip CDATA blocks cleanly (not attributes)
+        if bytes[i..].starts_with(b"<![CDATA[") {
+            match text[i + 9..].find("]]>") {
+                Some(rel) => i += 9 + rel + 3,
+                None => break,
+            }
+            continue;
+        }
+        if bytes[i] == b'<' {
+            // Skip closing tags, declarations (<!...>), and processing instructions (<?...?>)
+            if bytes.get(i + 1).is_some_and(|&b| b == b'/' || b == b'!') {
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'>' {
+                    if bytes[i] == b'"' || bytes[i] == b'\'' {
+                        let q = bytes[i];
+                        i += 1;
+                        while i < bytes.len() && bytes[i] != q {
+                            i += 1;
+                        }
+                    }
+                    i += 1;
+                }
+                i = (i + 1).min(bytes.len());
+                continue;
+            }
+            if bytes.get(i + 1) == Some(&b'?') {
+                match text[i + 2..].find("?>") {
+                    Some(rel) => i += 2 + rel + 2,
+                    None => break,
+                }
+                continue;
+            }
+            // Start/empty tag: find matching '>' outside quotes.
+            let tag_start = i + 1;
+            let mut j = tag_start;
+            let mut quote: Option<u8> = None;
+            while j < bytes.len() {
+                let b = bytes[j];
+                match quote {
+                    Some(q) => {
+                        if b == q {
+                            quote = None;
+                        }
+                    }
+                    None => {
+                        if b == b'"' || b == b'\'' {
+                            quote = Some(b);
+                        } else if b == b'>' {
+                            break;
+                        }
+                    }
+                }
+                j += 1;
+            }
+            let tag_end = j;
+            let tag_content = &text[tag_start..tag_end];
+            scan_tag_attributes(doc_path, tag_content, &mut out);
+
+            // Detect <style ...>...</style> blocks so CSS url(...) inside them is scanned.
+            let tag_name_end = tag_content
+                .find(|c: char| c.is_ascii_whitespace() || c == '/')
+                .unwrap_or(tag_content.len());
+            let tag_name = tag_content[..tag_name_end].to_ascii_lowercase();
+            let self_closing = tag_content.trim_end().ends_with('/');
+            i = (tag_end + 1).min(bytes.len());
+            if !self_closing && (tag_name == "style" || tag_name.ends_with(":style")) {
+                let rest = &text[i..];
+                let rest_lower = rest.to_ascii_lowercase();
+                let close_end = rest_lower
+                    .find("</style")
+                    .or_else(|| rest_lower.find(&format!("</{tag_name}")));
+                match close_end {
+                    Some(pos) => {
+                        let style_body = &rest[..pos];
+                        let unescaped = unescape_xml_ref_value(style_body);
+                        scan_css_urls(doc_path, &unescaped, &mut out);
+                        i += pos;
+                    }
+                    None => {
+                        let unescaped = unescape_xml_ref_value(rest);
+                        scan_css_urls(doc_path, &unescaped, &mut out);
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        i += 1;
     }
     out
+}
+
+fn push_resolved_ref(doc_path: &str, raw: &str, out: &mut Vec<String>) {
+    let unescaped = unescape_xml_ref_value(raw);
+    let cleaned = unescaped.trim().trim_matches(|c| c == '"' || c == '\'');
+    if cleaned.is_empty()
+        || cleaned.starts_with('#')
+        || cleaned.contains("://")
+        || cleaned.starts_with("data:")
+        || cleaned.starts_with("mailto:")
+    {
+        return;
+    }
+    if let Some(resolved) = resolve_archive_href(doc_path, cleaned) {
+        if !out.contains(&resolved) {
+            out.push(resolved);
+        }
+    }
+}
+
+fn unescape_xml_ref_value(raw: &str) -> String {
+    if !raw.contains('&') {
+        return raw.to_string();
+    }
+    quick_xml::escape::unescape(raw)
+        .map(|c| c.into_owned())
+        .unwrap_or_else(|_| raw.to_string())
+}
+
+fn scan_tag_attributes(doc_path: &str, tag_content: &str, out: &mut Vec<String>) {
+    let bytes = tag_content.as_bytes();
+    // Skip tag name.
+    let mut i = 0usize;
+    while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'/' {
+        i += 1;
+    }
+    while i < bytes.len() {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b'/') {
+            i += 1;
+        }
+        let name_start = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && bytes[i] != b'='
+            && bytes[i] != b'/'
+        {
+            i += 1;
+        }
+        if name_start == i {
+            i += 1;
+            continue;
+        }
+        let attr_name = tag_content[name_start..i].to_ascii_lowercase();
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] != b'=' {
+            continue;
+        }
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let val = if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let q = bytes[i];
+            let val_start = i + 1;
+            let mut k = val_start;
+            while k < bytes.len() && bytes[k] != q {
+                k += 1;
+            }
+            let slice = &tag_content[val_start..k];
+            i = (k + 1).min(bytes.len());
+            slice
+        } else {
+            let val_start = i;
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                i += 1;
+            }
+            &tag_content[val_start..i]
+        };
+        match attr_name.as_str() {
+            "href" | "xlink:href" | "src" => push_resolved_ref(doc_path, val, out),
+            "style" => {
+                let unescaped = unescape_xml_ref_value(val);
+                scan_css_urls(doc_path, &unescaped, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>) {
+    let bytes = css.as_bytes();
+    let lower = css.to_ascii_lowercase();
+    let lower_bytes = lower.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        // Skip CSS comments: /* ... */
+        if bytes[i..].starts_with(b"/*") {
+            match css[i + 2..].find("*/") {
+                Some(rel) => i += 2 + rel + 2,
+                None => break,
+            }
+            continue;
+        }
+        if lower_bytes[i..].starts_with(b"url(") {
+            let prev_ok = i == 0
+                || !(bytes[i - 1].is_ascii_alphanumeric()
+                    || matches!(bytes[i - 1], b'-' | b'_' | b'.'));
+            if prev_ok {
+                let mut j = i + 4;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < bytes.len() && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                    let q = bytes[j];
+                    let val_start = j + 1;
+                    let mut k = val_start;
+                    while k < bytes.len() {
+                        if bytes[k] == b'\\' && k + 1 < bytes.len() {
+                            k += 2;
+                            continue;
+                        }
+                        if bytes[k] == q {
+                            break;
+                        }
+                        k += 1;
+                    }
+                    let raw = &css[val_start..k];
+                    push_resolved_ref(doc_path, raw, out);
+                    i = (k + 1).min(bytes.len());
+                    while i < bytes.len() && bytes[i] != b')' {
+                        i += 1;
+                    }
+                    i = (i + 1).min(bytes.len());
+                    continue;
+                } else {
+                    let val_start = j;
+                    let mut k = j;
+                    while k < bytes.len() && bytes[k] != b')' {
+                        k += 1;
+                    }
+                    if k < bytes.len() {
+                        push_resolved_ref(doc_path, &css[val_start..k], out);
+                    }
+                    i = (k + 1).min(bytes.len());
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
 }
 
 /// Document-reference counts per archive path, built in a single pass over
@@ -190,6 +399,14 @@ impl ReferenceIndex {
     pub fn build_lazy<'a>(
         paths: impl Iterator<Item = &'a str>,
         read: &dyn Fn(&str) -> Option<Vec<u8>>,
+    ) -> Self {
+        let mut reader = |path: &str| read(path);
+        Self::build_lazy_mut(paths, &mut reader)
+    }
+
+    pub(crate) fn build_lazy_mut<'a>(
+        paths: impl Iterator<Item = &'a str>,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Self {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for path in paths {
@@ -398,34 +615,223 @@ pub fn sniff_image_media_type(bytes: &[u8]) -> Option<&'static str> {
         }
     }
     if bytes.starts_with(&[0x1F, 0x8B]) {
-        // Gzipped SVG (.svgz); caller checks the extension matches.
+        // Gzipped SVG (.svgz); caller verifies the extension matches.
         return Some("image/svg+xml");
     }
     let text = std::str::from_utf8(bytes).ok()?;
-    let head = text
-        .trim_start_matches('\u{feff}')
-        .trim_start()
-        .chars()
-        .take(4096)
-        .collect::<String>()
-        .to_ascii_lowercase();
-    if head.contains("<svg") {
+    if is_svg_root_document(text) {
         return Some("image/svg+xml");
     }
     None
 }
 
-fn avif_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    // ispe box: size(4) "ispe" version/flags(4) width(4) height(4)
-    let pos = bytes.windows(4).position(|w| w == b"ispe")?;
-    let w = u32::from_be_bytes(bytes.get(pos + 8..pos + 12)?.try_into().ok()?);
-    let h = u32::from_be_bytes(bytes.get(pos + 12..pos + 16)?.try_into().ok()?);
-    Some((w, h))
+/// Checks that an XML/UTF-8 document's root element is `<svg` after optional
+/// BOM, whitespace, XML declarations, comments, processing instructions, and
+/// `<!DOCTYPE ...>` declarations (RV-07).
+fn is_svg_root_document(text: &str) -> bool {
+    let mut s = text.trim_start_matches('\u{feff}').trim_start();
+    loop {
+        if let Some(rest) = s.strip_prefix("<?") {
+            let Some(end) = rest.find("?>") else {
+                return false;
+            };
+            s = rest[end + 2..].trim_start();
+        } else if let Some(rest) = s.strip_prefix("<!--") {
+            let Some(end) = rest.find("-->") else {
+                return false;
+            };
+            s = rest[end + 3..].trim_start();
+        } else if s.len() >= 9 && s[..9].eq_ignore_ascii_case("<!doctype") {
+            // Skip past matching '>' respecting nested [...] internal subset and quotes.
+            let bytes = s.as_bytes();
+            let mut idx = 9usize;
+            let mut bracket_depth = 0usize;
+            let mut quote: Option<u8> = None;
+            let mut found_end = None;
+            while idx < bytes.len() {
+                let b = bytes[idx];
+                match quote {
+                    Some(q) => {
+                        if b == q {
+                            quote = None;
+                        }
+                    }
+                    None => {
+                        if b == b'"' || b == b'\'' {
+                            quote = Some(b);
+                        } else if b == b'[' {
+                            bracket_depth += 1;
+                        } else if b == b']' && bracket_depth > 0 {
+                            bracket_depth -= 1;
+                        } else if b == b'>' && bracket_depth == 0 {
+                            found_end = Some(idx + 1);
+                            break;
+                        }
+                    }
+                }
+                idx += 1;
+            }
+            let Some(end) = found_end else {
+                return false;
+            };
+            s = s[end..].trim_start();
+        } else {
+            break;
+        }
+    }
+    let Some(after) = s.strip_prefix('<') else {
+        return false;
+    };
+    let lower_head: String = after.chars().take(16).collect::<String>().to_ascii_lowercase();
+    if let Some(rest) = lower_head.strip_prefix("svg") {
+        return rest
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_whitespace() || c == '>' || c == '/');
+    }
+    false
 }
 
-/// Validates imported image bytes against the declared media type (NO-02):
-/// sniffed format must match, raster headers must decode within the preview
-/// dimension/allocation limits, SVG must be plain UTF-8 without entities.
+/// Checks gzip header magic, DEFLATE compression method (0x08), and minimum
+/// RFC 1952 frame size (10-byte header + 8-byte trailer) without adding a
+/// new decompression dependency (RV-07).
+pub(crate) fn has_valid_gzip_header(bytes: &[u8]) -> bool {
+    bytes.len() >= 18 && bytes[0] == 0x1F && bytes[1] == 0x8B && bytes[2] == 0x08
+}
+
+/// Walks ISOBMFF boxes with strict bounds checking (`meta` -> `iprp` -> `ipco`
+/// -> `ispe`) so literal `"ispe"` bytes inside metadata or payloads cannot
+/// spoof AVIF dimensions (RV-13).
+fn avif_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    fn next_box(data: &[u8], offset: usize) -> Option<([u8; 4], &[u8], usize)> {
+        if offset + 8 > data.len() {
+            return None;
+        }
+        let size32 = u32::from_be_bytes(data.get(offset..offset + 4)?.try_into().ok()?) as u64;
+        let box_type: [u8; 4] = data.get(offset + 4..offset + 8)?.try_into().ok()?;
+        let (header_len, total_len) = match size32 {
+            0 => (8usize, (data.len() - offset) as u64),
+            1 => {
+                let size64 =
+                    u64::from_be_bytes(data.get(offset + 8..offset + 16)?.try_into().ok()?);
+                (16usize, size64)
+            }
+            n => (8usize, n),
+        };
+        if total_len < header_len as u64 {
+            return None;
+        }
+        let total_usize = usize::try_from(total_len).ok()?;
+        let end = offset.checked_add(total_usize)?;
+        if end > data.len() {
+            return None;
+        }
+        Some((box_type, &data[offset + header_len..end], end))
+    }
+
+    let mut pos = 0usize;
+    while let Some((btype, payload, end)) = next_box(bytes, pos) {
+        if &btype == b"meta" && payload.len() >= 4 {
+            // `meta` is a FullBox: skip 4-byte version/flags.
+            let mut mpos = 4usize;
+            while let Some((mt, mp, mend)) = next_box(payload, mpos) {
+                if &mt == b"iprp" {
+                    let mut ppos = 0usize;
+                    while let Some((pt, pp, pend)) = next_box(mp, ppos) {
+                        if &pt == b"ipco" {
+                            let mut cpos = 0usize;
+                            while let Some((ct, cp, cend)) = next_box(pp, cpos) {
+                                if &ct == b"ispe" && cp.len() >= 12 {
+                                    let w = u32::from_be_bytes(cp.get(4..8)?.try_into().ok()?);
+                                    let h = u32::from_be_bytes(cp.get(8..12)?.try_into().ok()?);
+                                    return Some((w, h));
+                                }
+                                cpos = cend;
+                            }
+                        }
+                        ppos = pend;
+                    }
+                }
+                mpos = mend;
+            }
+        }
+        pos = end;
+    }
+    None
+}
+
+fn has_external_doctype(text: &str) -> bool {
+    let mut s = text.trim_start_matches('\u{feff}').trim_start();
+    loop {
+        if let Some(rest) = s.strip_prefix("<?") {
+            let Some(end) = rest.find("?>") else {
+                return false;
+            };
+            s = rest[end + 2..].trim_start();
+        } else if let Some(rest) = s.strip_prefix("<!--") {
+            let Some(end) = rest.find("-->") else {
+                return false;
+            };
+            s = rest[end + 3..].trim_start();
+        } else if s.len() >= 9 && s[..9].eq_ignore_ascii_case("<!doctype") {
+            let bytes = s.as_bytes();
+            let mut idx = 9usize;
+            let mut bracket_depth = 0usize;
+            let mut quote: Option<u8> = None;
+            let mut header_end = bytes.len();
+            while idx < bytes.len() {
+                let b = bytes[idx];
+                match quote {
+                    Some(q) => {
+                        if b == q {
+                            quote = None;
+                        }
+                    }
+                    None => {
+                        if b == b'"' || b == b'\'' {
+                            quote = Some(b);
+                        } else if b == b'[' {
+                            header_end = idx;
+                            bracket_depth += 1;
+                        } else if b == b']' && bracket_depth > 0 {
+                            bracket_depth -= 1;
+                        } else if b == b'>' && bracket_depth == 0 {
+                            if header_end == bytes.len() {
+                                header_end = idx;
+                            }
+                            break;
+                        }
+                    }
+                }
+                idx += 1;
+            }
+            let header = s[9..header_end].to_ascii_lowercase();
+            let has_kw = |kw: &str| {
+                header.match_indices(kw).any(|(pos, _)| {
+                    let prev_ok = pos == 0
+                        || header.as_bytes()[pos - 1].is_ascii_whitespace();
+                    let after = pos + kw.len();
+                    let next_ok = after >= header.len()
+                        || header.as_bytes()[after].is_ascii_whitespace()
+                        || matches!(header.as_bytes()[after], b'"' | b'\'');
+                    prev_ok && next_ok
+                })
+            };
+            if has_kw("system") || has_kw("public") {
+                return true;
+            }
+            return false;
+        } else {
+            return false;
+        }
+    }
+}
+
+/// Validates imported image bytes against the declared media type (NO-02 /
+/// RV-07 / RV-13): sniffed format must match, raster headers must decode
+/// within dimension/allocation limits, AVIF must carry a valid ISOBMFF `ispe`
+/// box, and SVG must have an `<svg>` root without `<!ENTITY` or external
+/// `<!DOCTYPE ... SYSTEM/PUBLIC>` declarations.
 pub fn validate_imported_image(media_type: &str, bytes: &[u8]) -> Result<()> {
     let sniffed = sniff_image_media_type(bytes)
         .ok_or_else(|| EpubError::image_rejected("Unrecognized or corrupt image data"))?;
@@ -437,24 +843,36 @@ pub fn validate_imported_image(media_type: &str, bytes: &[u8]) -> Result<()> {
     match media_type {
         "image/svg+xml" => {
             if bytes.starts_with(&[0x1F, 0x8B]) {
-                return Ok(()); // .svgz, gzip header verified by sniff
+                if !has_valid_gzip_header(bytes) {
+                    return Err(EpubError::image_rejected(
+                        "Invalid or truncated gzip header for .svgz image",
+                    ));
+                }
+                return Ok(());
             }
             let text = std::str::from_utf8(bytes)
                 .map_err(|_| EpubError::image_rejected("SVG image is not valid UTF-8"))?;
-            if text.to_ascii_lowercase().contains("<!entity") {
+            let lower = text.to_ascii_lowercase();
+            if lower.contains("<!entity") {
                 return Err(EpubError::image_rejected(
                     "SVG image with <!ENTITY declarations is not accepted",
+                ));
+            }
+            if has_external_doctype(text) {
+                return Err(EpubError::image_rejected(
+                    "SVG image with external <!DOCTYPE> declarations is not accepted",
                 ));
             }
             Ok(())
         }
         "image/avif" => {
-            if let Some((w, h)) = avif_dimensions(bytes) {
-                if w == 0 || h == 0 || w > MAX_IMAGE_DIMENSION || h > MAX_IMAGE_DIMENSION {
-                    return Err(EpubError::image_rejected(format!(
-                        "AVIF dimensions {w}x{h} exceed limit {MAX_IMAGE_DIMENSION}"
-                    )));
-                }
+            let (w, h) = avif_dimensions(bytes).ok_or_else(|| {
+                EpubError::image_rejected("AVIF image is missing a valid ISOBMFF ispe box")
+            })?;
+            if w == 0 || h == 0 || w > MAX_IMAGE_DIMENSION || h > MAX_IMAGE_DIMENSION {
+                return Err(EpubError::image_rejected(format!(
+                    "AVIF dimensions {w}x{h} exceed limit {MAX_IMAGE_DIMENSION}"
+                )));
             }
             Ok(())
         }
