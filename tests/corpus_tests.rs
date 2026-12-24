@@ -503,14 +503,18 @@ fn bundled_corpus_fixtures_roundtrip_with_metadata_edit() {
     };
 
     for (idx, path) in books.iter().enumerate() {
-        let mut book =
-            EpubBook::open(path).unwrap_or_else(|err| panic!("{}: open failed: {err}", path.display()));
+        let mut book = EpubBook::open(path)
+            .unwrap_or_else(|err| panic!("{}: open failed: {err}", path.display()));
         let title = book
             .opf()
             .first_dc("dc:title")
             .unwrap_or_else(|| panic!("{}: missing dc:title", path.display()))
             .to_owned();
-        assert!(!title.trim().is_empty(), "{}: empty dc:title", path.display());
+        assert!(
+            !title.trim().is_empty(),
+            "{}: empty dc:title",
+            path.display()
+        );
         let language = book.opf().first_dc("dc:language").map(str::to_owned);
         let img_count = book.list_images().len();
 
