@@ -57,12 +57,18 @@ fn assert_ocf_invariants(path: &Path) {
 
     for idx in 1..archive.len() {
         let entry = archive.by_index(idx).unwrap();
-        assert_eq!(
-            entry.compression(),
-            CompressionMethod::Deflated,
-            "entry '{}' must use DEFLATE",
-            entry.name().as_deref().unwrap_or("?")
-        );
+        let name = entry.name().unwrap_or_default().into_owned();
+        // NO-04: pre-compressed media is Stored, everything else DEFLATE.
+        let lower = name.to_ascii_lowercase();
+        let expected = if [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"]
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+        {
+            CompressionMethod::Stored
+        } else {
+            CompressionMethod::Deflated
+        };
+        assert_eq!(entry.compression(), expected, "entry '{name}' compression");
     }
 }
 

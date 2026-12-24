@@ -11,21 +11,51 @@ pub type Result<T> = std::result::Result<T, EpubError>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EpubError {
-    Io { detail: String },
-    InvalidArchive { detail: String },
-    UnsafePath { path: String },
-    DuplicateEntry { path: String },
-    TooLarge { detail: String },
-    Missing { path: String },
-    InvalidOpf { detail: String },
-    InvalidContainer { detail: String },
-    UnsupportedImage { path: String },
-    ImageRejected { detail: String },
-    ExternalChange { path: String },
+    Io {
+        detail: String,
+    },
+    InvalidArchive {
+        detail: String,
+    },
+    UnsafePath {
+        path: String,
+    },
+    DuplicateEntry {
+        path: String,
+    },
+    TooLarge {
+        detail: String,
+    },
+    Missing {
+        path: String,
+    },
+    InvalidOpf {
+        detail: String,
+    },
+    InvalidContainer {
+        detail: String,
+    },
+    UnsupportedImage {
+        path: String,
+    },
+    ImageRejected {
+        detail: String,
+    },
+    ExternalChange {
+        path: String,
+    },
     InvalidMimetype,
-    EmptyImage { path: String },
-    SaveFailed { detail: String },
-    NotFound { path: String },
+    EmptyImage {
+        path: String,
+    },
+    SaveFailed {
+        detail: String,
+    },
+    NotFound {
+        path: String,
+    },
+    /// Save cancelled via the progress callback (NO-04); original intact.
+    Cancelled,
 }
 
 impl EpubError {
@@ -65,6 +95,7 @@ impl EpubError {
             Self::EmptyImage { path } => fill(tr.err_empty_image, &[("path", path)]),
             Self::SaveFailed { detail } => fill(tr.err_save_failed, &[("detail", detail)]),
             Self::NotFound { path } => fill(tr.err_not_found, &[("path", path)]),
+            Self::Cancelled => tr.btn_cancel.to_string(),
         }
     }
 }
@@ -91,6 +122,7 @@ impl fmt::Display for EpubError {
             Self::EmptyImage { path } => write!(f, "Cannot add an empty image file: {path}"),
             Self::SaveFailed { detail } => write!(f, "Save failed: {detail}"),
             Self::NotFound { path } => write!(f, "Not found: {path}"),
+            Self::Cancelled => write!(f, "Save cancelled"),
         }
     }
 }

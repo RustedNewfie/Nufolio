@@ -1,6 +1,6 @@
 use crate::{
     cover::{
-        build_image_inventory, extract_document_references, next_unique_image_location,
+        build_image_inventory_lazy, extract_document_references, next_unique_image_location_paths,
         next_unique_manifest_id, validate_imported_image,
     },
     error::{EpubError, Result},
@@ -13,6 +13,7 @@ use crate::{
     },
 };
 use quick_xml::{events::Event, Reader, XmlVersion};
+use std::sync::Arc;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -25,7 +26,6 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 pub const MIMETYPE_BYTES: &[u8] = b"application/epub+zip";
 pub const MAX_DEFLATE_LEVEL: i64 = 9;
-const MAX_PREALLOC_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES: usize = 10_000;
 const MAX_ENTRY_UNCOMPRESSED_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
@@ -107,10 +107,44 @@ fn fingerprint_file(path: &Path) -> Result<SourceFingerprint> {
     })
 }
 
+/// Where an entry's bytes live (NO-04). Unmodified entries stay in the
+/// source archive and are read on demand; only added/replaced entries
+/// (and undo snapshots of entries a save would orphan) are held in RAM.
+/// Cloning an `Archive` entry is O(1), so undo snapshots no longer copy
+/// the whole book.
+#[derive(Clone, Debug)]
+enum EntryData {
+    Archive { index: usize, size: u64 },
+    Memory(Vec<u8>),
+}
+
+impl EntryData {
+    fn size(&self) -> u64 {
+        match self {
+            Self::Archive { size, .. } => *size,
+            Self::Memory(bytes) => bytes.len() as u64,
+        }
+    }
+    fn memory_bytes(&self) -> u64 {
+        match self {
+            Self::Archive { .. } => 0,
+            Self::Memory(bytes) => bytes.len() as u64,
+        }
+    }
+}
+
+/// Metadata index entry for one archive member (NO-04).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryMeta {
+    pub path: String,
+    pub size: u64,
+    pub in_memory: bool,
+}
+
 #[derive(Clone, Debug)]
 struct UndoSnapshot {
     opf: OpfDocument,
-    entries: BTreeMap<String, Vec<u8>>,
+    entries: BTreeMap<String, EntryData>,
 }
 
 const MAX_UNDO_SNAPSHOTS: usize = 30;
@@ -122,9 +156,16 @@ pub struct EpubBook {
     original_size_bytes: u64,
     opf_path: String,
     opf: OpfDocument,
-    /// All archive entries keyed by normalized archive path (excluding `mimetype`, which is always written first).
-    entries: BTreeMap<String, Vec<u8>>,
+    /// Entry index keyed by normalized archive path (excluding
+    /// `mimetype`, which is always written first). Unmodified entries
+    /// are lazy references into the source archive (NO-04).
+    entries: BTreeMap<String, EntryData>,
     dirty: bool,
+    /// Immutable snapshot of the source archive on disk (NO-04): lazy
+    /// entries read from here, so external edits to the source cannot
+    /// change bytes under the book and Save-As still works (NO-01).
+    /// Tradeoff: one archive-sized temp file instead of RAM copies.
+    backing: Option<Arc<NamedTempFile>>,
     fingerprint: Option<SourceFingerprint>,
     warnings: Vec<BookWarning>,
     undo_stack: Vec<UndoSnapshot>,
@@ -147,8 +188,59 @@ impl EpubBook {
         self.dirty = true;
         &mut self.opf
     }
-    pub fn entries(&self) -> &BTreeMap<String, Vec<u8>> {
-        &self.entries
+    /// Entry metadata index (NO-04): paths and sizes without loading bytes.
+    pub fn entry_index(&self) -> Vec<EntryMeta> {
+        self.entries
+            .iter()
+            .map(|(path, data)| EntryMeta {
+                path: path.clone(),
+                size: data.size(),
+                in_memory: matches!(data, EntryData::Memory(_)),
+            })
+            .collect()
+    }
+    pub fn contains_entry(&self, path: &str) -> bool {
+        self.entries.contains_key(path)
+    }
+    pub fn entry_size(&self, path: &str) -> Option<u64> {
+        self.entries.get(path).map(EntryData::size)
+    }
+    /// Bytes currently held in RAM for entries (NO-04 accounting): added
+    /// or replaced entries plus materialized undo state, not the archive.
+    pub fn materialized_entry_bytes(&self) -> u64 {
+        let current: u64 = self.entries.values().map(EntryData::memory_bytes).sum();
+        let undo: u64 = self
+            .undo_stack
+            .iter()
+            .flat_map(|snap| snap.entries.values())
+            .map(EntryData::memory_bytes)
+            .sum();
+        current + undo
+    }
+    /// Reads one entry on demand (NO-04), verifying the per-entry cap on
+    /// the actual bytes, not only the archive header.
+    pub fn read_entry(&self, path: &str) -> Result<Option<Vec<u8>>> {
+        match self.entries.get(path) {
+            None => Ok(None),
+            Some(EntryData::Memory(bytes)) => Ok(Some(bytes.clone())),
+            Some(EntryData::Archive { index, .. }) => {
+                let mut archive = self.open_source_archive()?;
+                let entry = archive.by_index(*index)?;
+                Ok(Some(read_entry_capped(entry, path)?))
+            }
+        }
+    }
+    fn open_source_archive(&self) -> Result<ZipArchive<File>> {
+        let path = match &self.backing {
+            Some(backing) => backing.path().to_path_buf(),
+            None => self.source_path.clone(),
+        };
+        let file = File::open(&path).map_err(|e| {
+            EpubError::io(format!("Unable to open EPUB file {}: {e}", path.display()))
+        })?;
+        ZipArchive::new(file).map_err(|e| EpubError::InvalidArchive {
+            detail: format!("{}: {e}", path.display()),
+        })
     }
     pub fn is_dirty(&self) -> bool {
         self.dirty
@@ -275,7 +367,18 @@ impl EpubBook {
                 path.display()
             ))
         })?;
-        let file = File::open(path).map_err(|e| {
+        // Snapshot the archive to a temp backing file (streaming copy),
+        // then index it; entry bytes are read from the snapshot on demand.
+        let mut backing = NamedTempFile::new().map_err(|e| EpubError::io(e.to_string()))?;
+        {
+            let mut src = File::open(path).map_err(|e| {
+                EpubError::io(format!("Unable to open EPUB file {}: {e}", path.display()))
+            })?;
+            std::io::copy(&mut src, backing.as_file_mut())?;
+            backing.as_file_mut().flush()?;
+        }
+        let backing = Arc::new(backing);
+        let file = File::open(backing.path()).map_err(|e| {
             EpubError::io(format!("Unable to open EPUB file {}: {e}", path.display()))
         })?;
         let mut archive = ZipArchive::new(file).map_err(|e| EpubError::InvalidArchive {
@@ -292,10 +395,15 @@ impl EpubBook {
             });
         }
 
-        let mut entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        // NO-04: build the entry index from archive headers; only
+        // mimetype/container/OPF bytes are read at open. Header sizes are
+        // pre-checked here and re-verified against actual bytes on every
+        // read/save, so a lying header cannot bypass the caps.
+        let mut entries: BTreeMap<String, EntryData> = BTreeMap::new();
         let mut seen_lower: BTreeSet<String> = BTreeSet::new();
         let mut saw_mimetype = false;
         let mut total_bytes = 0u64;
+        let mut container_idx: Option<usize> = None;
         for idx in 0..archive.len() {
             let entry = archive.by_index(idx)?;
             if entry.is_dir() {
@@ -327,15 +435,7 @@ impl EpubBook {
             if !seen_lower.insert(name.to_ascii_lowercase()) {
                 return Err(EpubError::DuplicateEntry { path: name });
             }
-            let prealloc = usize::try_from(entry.size())
-                .unwrap_or(MAX_PREALLOC_BYTES)
-                .min(MAX_PREALLOC_BYTES)
-                .min(MAX_ENTRY_UNCOMPRESSED_BYTES as usize);
-            let mut buf = Vec::with_capacity(prealloc);
-            entry
-                .take(MAX_ENTRY_UNCOMPRESSED_BYTES + 1)
-                .read_to_end(&mut buf)?;
-            let entry_len = buf.len() as u64;
+            let entry_len = entry.size();
             if entry_len > MAX_ENTRY_UNCOMPRESSED_BYTES {
                 return Err(EpubError::TooLarge {
                     detail: format!(
@@ -356,16 +456,24 @@ impl EpubBook {
                     ),
                 });
             }
-            entries.insert(name, buf);
+            if name == "META-INF/container.xml" {
+                container_idx = Some(idx);
+            }
+            entries.insert(
+                name,
+                EntryData::Archive {
+                    index: idx,
+                    size: entry_len,
+                },
+            );
         }
 
+        let container_idx = container_idx.ok_or_else(|| EpubError::Missing {
+            path: "META-INF/container.xml".to_string(),
+        })?;
         let container_xml =
-            entries
-                .get("META-INF/container.xml")
-                .ok_or_else(|| EpubError::Missing {
-                    path: "META-INF/container.xml".to_string(),
-                })?;
-        let raw_opf_path = parse_container_rootfile(container_xml)?;
+            read_entry_capped(archive.by_index(container_idx)?, "META-INF/container.xml")?;
+        let raw_opf_path = parse_container_rootfile(&container_xml)?;
         let opf_path =
             percent_decode_path(&raw_opf_path).ok_or_else(|| EpubError::InvalidContainer {
                 detail: format!("Invalid percent-encoding in OPF rootfile path: {raw_opf_path}"),
@@ -373,10 +481,16 @@ impl EpubBook {
         if !is_safe_zip_path(&opf_path) {
             return Err(EpubError::UnsafePath { path: raw_opf_path });
         }
-        let opf_bytes = entries.get(&opf_path).ok_or_else(|| EpubError::Missing {
-            path: opf_path.clone(),
-        })?;
-        let opf = parse_opf_document(opf_bytes)?;
+        let opf_idx = match entries.get(&opf_path) {
+            Some(EntryData::Archive { index, .. }) => *index,
+            _ => {
+                return Err(EpubError::Missing {
+                    path: opf_path.clone(),
+                })
+            }
+        };
+        let opf_bytes = read_entry_capped(archive.by_index(opf_idx)?, &opf_path)?;
+        let opf = parse_opf_document(&opf_bytes)?;
         for item in &opf.manifest {
             let href = item.href.trim();
             if href.contains("://") || href.starts_with("data:") || href.starts_with('#') {
@@ -402,6 +516,7 @@ impl EpubBook {
             opf,
             entries,
             dirty: false,
+            backing: Some(backing),
             fingerprint: Some(fingerprint),
             warnings,
             undo_stack: Vec::new(),
@@ -410,7 +525,14 @@ impl EpubBook {
 
     /// Returns all image files inside the EPUB (manifest images plus any orphan image files).
     pub fn list_images(&self) -> Vec<ImageAsset> {
-        build_image_inventory(&self.opf_path, &self.opf, &self.entries)
+        let sizes: BTreeMap<String, u64> = self
+            .entries
+            .iter()
+            .map(|(path, data)| (path.clone(), data.size()))
+            .collect();
+        build_image_inventory_lazy(&self.opf_path, &self.opf, &sizes, &|path| {
+            self.read_entry(path).ok().flatten()
+        })
     }
 
     /// Sets the active cover image using Sigil-compatible EPUB 2 & 3 semantics.
@@ -513,7 +635,7 @@ impl EpubBook {
                 ),
             });
         }
-        let current_total: u64 = self.entries.values().map(|v| v.len() as u64).sum();
+        let current_total: u64 = self.entries.values().map(EntryData::size).sum();
         if current_total.saturating_add(bytes.len() as u64) > MAX_TOTAL_UNCOMPRESSED_BYTES {
             return Err(EpubError::TooLarge {
                 detail: format!(
@@ -534,12 +656,13 @@ impl EpubBook {
             }
             other => other,
         })?;
+        let existing_paths: BTreeSet<String> = self.entries.keys().cloned().collect();
         let (href, archive_path) =
-            next_unique_image_location(&self.opf_path, &self.opf, &self.entries, file_name);
+            next_unique_image_location_paths(&self.opf_path, &self.opf, &existing_paths, file_name);
         let id = next_unique_manifest_id(&self.opf, file_name);
 
         self.push_undo_snapshot();
-        self.entries.insert(archive_path, bytes);
+        self.entries.insert(archive_path, EntryData::Memory(bytes));
         self.opf.manifest.push(ManifestItem {
             id: id.clone(),
             href,
@@ -575,8 +698,7 @@ impl EpubBook {
             return Ok(id);
         }
         let bytes = self
-            .entries
-            .get(archive_path)
+            .read_entry(archive_path)?
             .ok_or_else(|| EpubError::NotFound {
                 path: archive_path.to_string(),
             })?;
@@ -585,7 +707,7 @@ impl EpubBook {
                 path: archive_path.to_string(),
             }
         })?;
-        validate_imported_image(media_type, bytes).map_err(|e| match e {
+        validate_imported_image(media_type, &bytes).map_err(|e| match e {
             EpubError::ImageRejected { detail } => {
                 EpubError::image_rejected(format!("{archive_path}: {detail}"))
             }
@@ -657,7 +779,7 @@ impl EpubBook {
                 });
             }
         }
-        for (path, data) in &self.entries {
+        for path in self.entries.keys() {
             if path == archive_path || path == &self.opf_path {
                 continue;
             }
@@ -671,7 +793,10 @@ impl EpubBook {
             {
                 continue;
             }
-            let text = String::from_utf8_lossy(data);
+            let Ok(Some(data)) = self.read_entry(path) else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(&data);
             if extract_document_references(path, &text)
                 .iter()
                 .any(|r| r == archive_path)
@@ -703,6 +828,20 @@ impl EpubBook {
     /// resolved so the link survives; original permissions are preserved;
     /// the parent directory is fsynced on Unix after the rename.
     pub fn save_to(&mut self, target_path: &Path, prefs: &Prefs) -> Result<SaveReport> {
+        self.save_to_with_progress(target_path, prefs, &mut |_, _| true)
+    }
+
+    /// Streaming save (NO-04): entries are copied archive→archive (or
+    /// memory→archive) one at a time, never materializing the whole
+    /// book. `progress(done, total)` runs after each entry; returning
+    /// `false` cancels before the atomic rename, leaving the original
+    /// file intact.
+    pub fn save_to_with_progress(
+        &mut self,
+        target_path: &Path,
+        prefs: &Prefs,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<SaveReport> {
         let resolved_target = resolve_save_target(target_path);
         let saving_over_source = same_file_path(&resolved_target, &self.source_path);
         if saving_over_source {
@@ -739,11 +878,7 @@ impl EpubBook {
                 parent_dir.display()
             ),
         })?;
-        let entry_count = write_max_compressed_epub_with_override(
-            tmp.as_file_mut(),
-            &self.entries,
-            Some((&self.opf_path, &opf_bytes)),
-        )?;
+        let entry_count = self.write_streaming(tmp.as_file_mut(), &opf_bytes, progress)?;
         tmp.as_file_mut().flush()?;
         tmp.as_file().sync_all()?;
         if let Some(permissions) = original_permissions {
@@ -761,7 +896,10 @@ impl EpubBook {
         sync_parent_dir(&parent_dir);
 
         self.opf = staged_opf;
-        self.entries.insert(self.opf_path.clone(), opf_bytes);
+        // Lazy entries keep referencing the immutable backing snapshot,
+        // so undo snapshots stay valid across saves (NO-04).
+        self.entries
+            .insert(self.opf_path.clone(), EntryData::Memory(opf_bytes));
         self.source_path = target_path.to_path_buf();
         self.original_size_bytes = saved_bytes;
         self.dirty = false;
@@ -777,10 +915,84 @@ impl EpubBook {
         })
     }
 
+    /// Streams entries into `writer` (NO-04): mimetype stored first,
+    /// pre-compressed media stored, everything else DEFLATE-9. Actual
+    /// uncompressed sizes are counted while copying and caps enforced.
+    fn write_streaming<W: Write + std::io::Seek>(
+        &self,
+        writer: W,
+        opf_bytes: &[u8],
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<usize> {
+        let mut zip = ZipWriter::new(writer);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        zip.start_file("mimetype", stored)?;
+        zip.write_all(MIMETYPE_BYTES)?;
+
+        let total = self.entries.len();
+        let mut seen_lower: BTreeSet<String> = BTreeSet::new();
+        let mut total_bytes = 0u64;
+        let mut count = 1usize;
+        let mut archive = self.open_source_archive()?;
+        for (done, (path, data)) in self.entries.iter().enumerate() {
+            if path == "mimetype" {
+                continue;
+            }
+            if path.eq_ignore_ascii_case("mimetype") || !is_safe_zip_path(path) {
+                return Err(EpubError::UnsafePath { path: path.clone() });
+            }
+            if !seen_lower.insert(path.to_ascii_lowercase()) {
+                return Err(EpubError::DuplicateEntry { path: path.clone() });
+            }
+            zip.start_file(path, entry_options(path))?;
+            let written = if path == &self.opf_path {
+                zip.write_all(opf_bytes)?;
+                opf_bytes.len() as u64
+            } else {
+                match data {
+                    EntryData::Memory(bytes) => {
+                        zip.write_all(bytes)?;
+                        bytes.len() as u64
+                    }
+                    EntryData::Archive { index, .. } => {
+                        let entry = archive.by_index(*index)?;
+                        let mut limited = entry.take(MAX_ENTRY_UNCOMPRESSED_BYTES + 1);
+                        std::io::copy(&mut limited, &mut zip)?
+                    }
+                }
+            };
+            if written > MAX_ENTRY_UNCOMPRESSED_BYTES {
+                return Err(EpubError::TooLarge {
+                    detail: format!(
+                        "ZIP entry '{path}' exceeds maximum allowed uncompressed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
+                    ),
+                });
+            }
+            total_bytes = total_bytes
+                .checked_add(written)
+                .ok_or_else(|| EpubError::TooLarge {
+                    detail: "EPUB total uncompressed size overflowed".to_string(),
+                })?;
+            if total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
+                return Err(EpubError::TooLarge {
+                    detail: format!(
+                        "EPUB archive exceeds maximum allowed total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
+                    ),
+                });
+            }
+            count += 1;
+            if !progress(done + 1, total) {
+                return Err(EpubError::Cancelled);
+            }
+        }
+        zip.finish()?;
+        Ok(count)
+    }
+
     /// Inserts/replaces a raw archive entry, marking the book dirty.
     pub fn insert_archive_entry(&mut self, path: String, bytes: Vec<u8>) {
         self.push_undo_snapshot();
-        self.entries.insert(path, bytes);
+        self.entries.insert(path, EntryData::Memory(bytes));
         self.dirty = true;
     }
 
@@ -793,7 +1005,7 @@ impl EpubBook {
 
 /// Writes an OCF-compliant EPUB ZIP archive:
 /// 1. `mimetype` MUST be first, uncompressed (`Stored`), with no extra fields.
-/// 2. Every remaining file is compressed with DEFLATE level 9 (maximum compression).
+/// 2. Pre-compressed media is `Stored`; everything else DEFLATE level 9 (NO-04).
 pub fn write_max_compressed_epub<W: Write + std::io::Seek>(
     writer: W,
     entries: &BTreeMap<String, Vec<u8>>,
@@ -811,10 +1023,6 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     zip.start_file("mimetype", stored)?;
     zip.write_all(MIMETYPE_BYTES)?;
-
-    let deflated = SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Deflated)
-        .compression_level(Some(MAX_DEFLATE_LEVEL));
 
     let mut seen_lower: BTreeSet<String> = BTreeSet::new();
     let mut wrote_override = false;
@@ -843,7 +1051,7 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
                 path: path.to_string(),
             });
         }
-        zip.start_file(path, deflated)?;
+        zip.start_file(path, entry_options(path))?;
         zip.write_all(data)?;
         Ok(true)
     };
@@ -869,6 +1077,45 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
 
     zip.finish()?;
     Ok(count)
+}
+
+/// Reads one archive entry with the per-entry cap enforced on actual
+/// bytes (NO-04): headers were pre-checked at open, this catches lies.
+fn read_entry_capped<R: Read>(entry: R, name: &str) -> Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    entry
+        .take(MAX_ENTRY_UNCOMPRESSED_BYTES + 1)
+        .read_to_end(&mut buf)?;
+    if buf.len() as u64 > MAX_ENTRY_UNCOMPRESSED_BYTES {
+        return Err(EpubError::TooLarge {
+            detail: format!(
+                "ZIP entry '{name}' exceeds maximum allowed uncompressed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
+            ),
+        });
+    }
+    Ok(buf)
+}
+
+/// Already-compressed media is stored, not DEFLATE-9'd (NO-04): recompressing
+/// JPEG/PNG/WebP/audio/video/fonts costs CPU for ~no size gain.
+fn is_precompressed_media(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".mp3", ".mp4", ".m4a", ".m4v", ".ogg",
+        ".opus", ".woff", ".woff2",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
+}
+
+fn entry_options(path: &str) -> SimpleFileOptions {
+    if is_precompressed_media(path) {
+        SimpleFileOptions::default().compression_method(CompressionMethod::Stored)
+    } else {
+        SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .compression_level(Some(MAX_DEFLATE_LEVEL))
+    }
 }
 
 /// Computes an href for `archive_path` relative to the OPF directory.

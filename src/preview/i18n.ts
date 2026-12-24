@@ -1,4 +1,6 @@
-/** Exact 44-language support mirrored from RustedNewfie/Nuflow. */
+/** Exact 44-language support. TRANSLATIONS below is generated from the
+ * Rust source of truth (src/i18n/mod.rs) by scripts/generate-preview-i18n.mjs
+ * (NO-14); do not edit values by hand — CI checks drift. */
 export type LangCode =
   | 'en'
   | 'es'
@@ -171,6 +173,7 @@ export function detectSystemLanguage(): LangCode {
   return 'en';
 }
 
+// BEGIN GENERATED TRANSLATIONS (scripts/generate-preview-i18n.mjs)
 export const TRANSLATIONS: Record<LangCode, Translations> = {
   'en': {
     menu_settings: "Settings…",
@@ -2241,6 +2244,7 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     heading_save_behavior: "EPUB შენახვის ქცევა",
   },
 };
+// END GENERATED TRANSLATIONS
 
 export function getTranslations(code: LangCode): Translations {
   return TRANSLATIONS[code] ?? TRANSLATIONS.en;
