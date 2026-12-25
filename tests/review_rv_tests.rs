@@ -53,7 +53,10 @@ fn minimal_opf(extra_manifest: &str) -> Vec<u8> {
 
 fn write_epub(path: &Path, opf_path: &str, opf_bytes: Vec<u8>, extras: Vec<(&str, Vec<u8>)>) {
     let mut entries = BTreeMap::new();
-    entries.insert("META-INF/container.xml".to_string(), container_xml(opf_path));
+    entries.insert(
+        "META-INF/container.xml".to_string(),
+        container_xml(opf_path),
+    );
     entries.insert(opf_path.to_string(), opf_bytes);
     entries.insert(
         "OEBPS/text/ch1.xhtml".to_string(),
@@ -191,7 +194,10 @@ fn rv04_and_rv16_fingerprint_tracks_save_and_detects_external_change() {
     write_epub(&src, "OEBPS/content.opf", minimal_opf(""), vec![]);
 
     let mut book = EpubBook::open(&src).unwrap();
-    assert_eq!(book.original_size_bytes(), fs::metadata(&src).unwrap().len());
+    assert_eq!(
+        book.original_size_bytes(),
+        fs::metadata(&src).unwrap().len()
+    );
 
     book.edit_opf(|opf| opf.set_first_dc("dc:title", "Saved Once"));
     book.save_in_place(&Prefs::default()).unwrap();
@@ -207,7 +213,10 @@ fn rv04_and_rv16_fingerprint_tracks_save_and_detects_external_change() {
 
     book.edit_opf(|opf| opf.set_first_dc("dc:title", "Conflict"));
     let err = book.save_in_place(&Prefs::default()).unwrap_err();
-    assert!(matches!(err, EpubError::ExternalChange { .. }), "got {err:?}");
+    assert!(
+        matches!(err, EpubError::ExternalChange { .. }),
+        "got {err:?}"
+    );
 }
 
 #[test]
@@ -265,7 +274,9 @@ fn rv06_duplicate_manifest_ids_preserve_distinct_extra_attrs() {
     let doc = parse_opf_document(opf_xml).unwrap();
     let serialized = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
     assert!(serialized.contains(r#"href="a.png""#) && serialized.contains(r#"fallback="fb-a""#));
-    assert!(serialized.contains(r#"href="b.png""#) && serialized.contains(r#"media-overlay="mo-b""#));
+    assert!(
+        serialized.contains(r#"href="b.png""#) && serialized.contains(r#"media-overlay="mo-b""#)
+    );
     assert!(!serialized.contains(r#"href="a.png" media-type="image/png" media-overlay="mo-b""#));
 }
 
@@ -327,9 +338,18 @@ fn rv10_reference_extractor_ignores_comments_prose_and_handles_css_and_entities(
     <img src="../images/fish&amp;chips.png" style="background-image: url('../images/inline.png')"/>
     "#;
     let refs = extract_document_references("OEBPS/text/ch1.xhtml", xhtml);
-    assert!(refs.contains(&"OEBPS/images/a)b.png".to_string()), "refs={refs:?}");
-    assert!(refs.contains(&"OEBPS/images/fish&chips.png".to_string()), "refs={refs:?}");
-    assert!(refs.contains(&"OEBPS/images/inline.png".to_string()), "refs={refs:?}");
+    assert!(
+        refs.contains(&"OEBPS/images/a)b.png".to_string()),
+        "refs={refs:?}"
+    );
+    assert!(
+        refs.contains(&"OEBPS/images/fish&chips.png".to_string()),
+        "refs={refs:?}"
+    );
+    assert!(
+        refs.contains(&"OEBPS/images/inline.png".to_string()),
+        "refs={refs:?}"
+    );
     assert!(!refs.contains(&"OEBPS/images/commented.png".to_string()));
     assert!(!refs.contains(&"OEBPS/images/css-comment.png".to_string()));
     assert!(!refs.contains(&"OEBPS/images/prose.png".to_string()));

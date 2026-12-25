@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.0.7] - Unreleased
 
+### Fixed
+- **CI repair (2026-12-25):** synced `Cargo.lock` root version to `0.0.7`, applied `cargo fmt`, and fixed clippy `unnecessary-to-owned` in save-worker log line.
+
 ### Changed
 - Bumped application, installer, web preview, and documentation version from `0.0.6` to `0.0.7`.
 - Regenerated the DMG installer background for v0.0.7 (660×440).

@@ -161,7 +161,9 @@ impl EntryData {
     fn memory_entry(&self) -> Option<(usize, u64)> {
         match self {
             Self::Archive { .. } => None,
-            Self::Memory(bytes) => Some((Arc::as_ptr(bytes) as *const u8 as usize, bytes.len() as u64)),
+            Self::Memory(bytes) => {
+                Some((Arc::as_ptr(bytes) as *const u8 as usize, bytes.len() as u64))
+            }
         }
     }
 }
@@ -450,9 +452,11 @@ impl EpubBook {
                 if n == 0 {
                     break;
                 }
-                total = total.checked_add(n as u64).ok_or_else(|| EpubError::TooLarge {
-                    detail: "EPUB file size overflowed".to_string(),
-                })?;
+                total = total
+                    .checked_add(n as u64)
+                    .ok_or_else(|| EpubError::TooLarge {
+                        detail: "EPUB file size overflowed".to_string(),
+                    })?;
                 if total > MAX_RAW_ARCHIVE_BYTES {
                     return Err(EpubError::TooLarge {
                         detail: format!(
@@ -1189,9 +1193,11 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
                 ),
             });
         }
-        *total_bytes = total_bytes.checked_add(len).ok_or_else(|| EpubError::TooLarge {
-            detail: "EPUB total uncompressed size overflowed".to_string(),
-        })?;
+        *total_bytes = total_bytes
+            .checked_add(len)
+            .ok_or_else(|| EpubError::TooLarge {
+                detail: "EPUB total uncompressed size overflowed".to_string(),
+            })?;
         if *total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
             return Err(EpubError::TooLarge {
                 detail: format!(
@@ -1213,7 +1219,14 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
             }
             _ => data.as_slice(),
         };
-        write_one(&mut zip, &mut seen_lower, &mut total_bytes, &mut count, path, payload)?;
+        write_one(
+            &mut zip,
+            &mut seen_lower,
+            &mut total_bytes,
+            &mut count,
+            path,
+            payload,
+        )?;
     }
 
     if let Some((ov_path, ov_data)) = override_entry {

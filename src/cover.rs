@@ -724,7 +724,11 @@ fn is_svg_root_document(text: &str) -> bool {
     let Some(after) = s.strip_prefix('<') else {
         return false;
     };
-    let lower_head: String = after.chars().take(16).collect::<String>().to_ascii_lowercase();
+    let lower_head: String = after
+        .chars()
+        .take(16)
+        .collect::<String>()
+        .to_ascii_lowercase();
     if let Some(rest) = lower_head.strip_prefix("svg") {
         return rest
             .chars()
@@ -850,8 +854,7 @@ fn has_external_doctype(text: &str) -> bool {
             let header = s[9..header_end].to_ascii_lowercase();
             let has_kw = |kw: &str| {
                 header.match_indices(kw).any(|(pos, _)| {
-                    let prev_ok = pos == 0
-                        || header.as_bytes()[pos - 1].is_ascii_whitespace();
+                    let prev_ok = pos == 0 || header.as_bytes()[pos - 1].is_ascii_whitespace();
                     let after = pos + kw.len();
                     let next_ok = after >= header.len()
                         || header.as_bytes()[after].is_ascii_whitespace()

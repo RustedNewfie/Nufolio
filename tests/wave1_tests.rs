@@ -109,13 +109,21 @@ fn no02_accepts_valid_png_svg_and_avif_rejects_svg_entities() {
     assert!(book
         .add_image_bytes("evil.svg", "image/svg+xml", evil_svg.to_vec(), false, true)
         .is_err());
-    // Minimal AVIF: ftyp brand + ispe dimensions.
+    // Minimal AVIF: ftyp brand + meta/iprp/ipco/ispe dimensions.
     let mut avif = Vec::new();
     avif.extend_from_slice(&[0, 0, 0, 24]);
     avif.extend_from_slice(b"ftypavif");
     avif.extend_from_slice(&[0, 0, 0, 0]);
     avif.extend_from_slice(b"avifmif1");
-    avif.extend_from_slice(&[0, 0, 0, 20]);
+    // meta (FullBox: 4-byte version/flags) wrapping iprp > ipco > ispe.
+    avif.extend_from_slice(&48u32.to_be_bytes());
+    avif.extend_from_slice(b"meta");
+    avif.extend_from_slice(&[0, 0, 0, 0]);
+    avif.extend_from_slice(&36u32.to_be_bytes());
+    avif.extend_from_slice(b"iprp");
+    avif.extend_from_slice(&28u32.to_be_bytes());
+    avif.extend_from_slice(b"ipco");
+    avif.extend_from_slice(&20u32.to_be_bytes());
     avif.extend_from_slice(b"ispe");
     avif.extend_from_slice(&[0, 0, 0, 0]);
     avif.extend_from_slice(&100u32.to_be_bytes());

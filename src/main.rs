@@ -8,14 +8,11 @@ use nufolio_epub_editor::{
 use std::path::PathBuf;
 
 fn main() -> eframe::Result<()> {
-    let initial_epub = std::env::args_os()
-        .skip(1)
-        .map(PathBuf::from)
-        .find(|path| {
-            path.extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
-        });
+    let initial_epub = std::env::args_os().skip(1).map(PathBuf::from).find(|path| {
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
+    });
 
     let icon = load_app_icon_data();
     let options = eframe::NativeOptions {
