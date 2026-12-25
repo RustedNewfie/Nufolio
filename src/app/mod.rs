@@ -479,7 +479,7 @@ impl App {
                     LogKind::Error,
                     i18n::fill(
                         self.lang.tr().log_save_failed,
-                        &[("err", &"Save worker exited unexpectedly".to_string())],
+                        &[("err", "Save worker exited unexpectedly")],
                     ),
                 );
             }
@@ -600,7 +600,10 @@ impl App {
                     LogKind::Warning,
                     i18n::fill(
                         self.lang.tr().err_image_rejected,
-                        &[("detail", &format!("{path}: {}", err.localize(self.lang.tr())))],
+                        &[(
+                            "detail",
+                            &format!("{path}: {}", err.localize(self.lang.tr())),
+                        )],
                     ),
                 );
                 return;
@@ -960,11 +963,8 @@ impl App {
         if let Some(book) = self.book.as_ref() {
             let rev = book.edit_revision();
             if self.cached_validation.as_ref().map(|(r, _, _)| *r) != Some(rev) {
-                self.cached_validation = Some((
-                    rev,
-                    book.validate(),
-                    book.opf().nested_flatten_warnings(),
-                ));
+                self.cached_validation =
+                    Some((rev, book.validate(), book.opf().nested_flatten_warnings()));
             }
             if self.active_tab == EditorTab::OpfXml
                 && self.cached_opf_xml.as_ref().map(|(r, _)| *r) != Some(rev)
@@ -1405,7 +1405,9 @@ impl App {
             .show(ctx, |ui| {
                 ui.set_min_width(260.0);
                 ui.label(format!("{}… ({done} / {total})", tr.btn_save));
-                ui.add(egui::ProgressBar::new((done as f32 / total as f32).clamp(0.0, 1.0)));
+                ui.add(egui::ProgressBar::new(
+                    (done as f32 / total as f32).clamp(0.0, 1.0),
+                ));
                 ui.add_space(6.0);
                 if ui.button(tr.btn_cancel).clicked() {
                     cancel_clicked = true;
