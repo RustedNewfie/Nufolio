@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "test": "tsx --test \"src/preview/__tests__/*.test.ts\"",
     "generate:i18n": "node scripts/generate-preview-i18n.mjs",
     "check:i18n": "node scripts/generate-preview-i18n.mjs --check"
   },

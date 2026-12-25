@@ -1,7 +1,7 @@
 //! Wave 3 audit regression tests: NO-04 (lazy/streaming), NO-12
 //! (property tests). NO-14 is gated by `npm run check:i18n` in CI.
 use nufolio_epub_editor::{
-    cover::sniff_image_media_type,
+    cover::{extract_document_references, sniff_image_media_type},
     epub::{write_max_compressed_epub, EpubBook},
     error::EpubError,
     metadata::{parse_opf_document, serialize_opf_document},
@@ -202,4 +202,28 @@ fn no12_saved_zip_mimetype_first_stored() {
     let mut mime = Vec::new();
     first.read_to_end(&mut mime).unwrap();
     assert_eq!(mime, b"application/epub+zip");
+}
+
+#[test]
+fn rev09_css_url_scanner_skips_quoted_strings_and_handles_escaped_paren() {
+    let css = r#"
+      .a::before { content: "url(fake.png)"; }
+      .b { background: url(images/a\)b.png); }
+      .c { background: url('images/real.jpg'); }
+    "#;
+    let refs = extract_document_references("OEBPS/styles/main.css", css);
+    assert!(!refs.iter().any(|r| r == "OEBPS/styles/fake.png"));
+    assert!(refs.iter().any(|r| r == "OEBPS/styles/images/a)b.png"));
+    assert!(refs.iter().any(|r| r == "OEBPS/styles/images/real.jpg"));
+}
+
+#[test]
+fn rev13_write_max_compressed_epub_rejects_too_many_entries() {
+    let mut entries = BTreeMap::new();
+    for i in 0..10_000 {
+        entries.insert(format!("OEBPS/f_{i}.txt"), Vec::new());
+    }
+    let mut buf = std::io::Cursor::new(Vec::new());
+    let err = write_max_compressed_epub(&mut buf, &entries).unwrap_err();
+    assert!(matches!(err, EpubError::TooLarge { .. }), "{err}");
 }

@@ -3,7 +3,7 @@ import { type LangCode, detectSystemLanguage, languageFromLocale } from './i18n'
 
 export type AppTheme = 'light' | 'dark';
 export type EpubVersion = '2.0' | '3.0';
-export type MetaKind = 'dc' | 'meta';
+export type MetaKind = 'dc' | 'meta' | 'link' | 'other';
 
 export interface MetaEntry {
   uid: number;
@@ -30,6 +30,7 @@ export interface OpfDocument {
   spineRaw: string;
   guideRaw: string | null;
   extraSectionsRaw?: string[];
+  nestedFlattenWarnings?: string[];
   nextUid: number;
 }
 
@@ -265,31 +266,51 @@ function hasValidGzipHeader(bytes: Uint8Array): boolean {
   return bytes.byteLength >= 18 && bytes[0] === 0x1f && bytes[1] === 0x8b && bytes[2] === 0x08;
 }
 
-function isSvgRootDocument(text: string): boolean {
+function skipXmlComment(text: string, start: number): number | null {
+  const end = text.indexOf('-->', start + 4);
+  return end < 0 ? null : end + 3;
+}
+
+function skipXmlPi(text: string, start: number): number | null {
+  const end = text.indexOf('?>', start + 2);
+  return end < 0 ? null : end + 2;
+}
+
+export function isSvgRootDocument(text: string): boolean {
   let i = text.startsWith('\uFEFF') ? 1 : 0;
   while (i < text.length) {
     while (i < text.length && /\s/.test(text[i])) i++;
     if (text.startsWith('<!--', i)) {
-      const end = text.indexOf('-->', i + 4);
-      if (end < 0) return false;
-      i = end + 3;
+      const next = skipXmlComment(text, i);
+      if (next === null) return false;
+      i = next;
     } else if (text.startsWith('<?', i)) {
-      const end = text.indexOf('?>', i + 2);
-      if (end < 0) return false;
-      i = end + 2;
+      const next = skipXmlPi(text, i);
+      if (next === null) return false;
+      i = next;
     } else if (text.slice(i, i + 9).toUpperCase() === '<!DOCTYPE') {
-      let depth = 1;
+      let bracketDepth = 0;
+      let quote: string | null = null;
+      let closed = false;
       i += 9;
-      while (i < text.length && depth > 0) {
-        if (text[i] === '[') depth++;
-        else if (text[i] === ']') depth = Math.max(1, depth - 1);
-        else if (text[i] === '>' && depth === 1) {
+      while (i < text.length) {
+        const ch = text[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '[') {
+          bracketDepth++;
+        } else if (ch === ']' && bracketDepth > 0) {
+          bracketDepth--;
+        } else if (ch === '>' && bracketDepth === 0) {
           i++;
-          depth = 0;
+          closed = true;
           break;
         }
         i++;
       }
+      if (!closed) return false;
     } else {
       break;
     }
@@ -299,30 +320,80 @@ function isSvgRootDocument(text: string): boolean {
   return next === undefined || /[\s/>]/.test(next);
 }
 
-function hasExternalDoctype(text: string): boolean {
-  const upper = text.toUpperCase();
-  let pos = 0;
-  while (pos < upper.length) {
-    const start = upper.indexOf('<!DOCTYPE', pos);
-    if (start < 0) return false;
-    let i = start + 9;
-    let inQuote: string | null = null;
-    while (i < text.length) {
-      const ch = text[i];
-      if (inQuote) {
-        if (ch === inQuote) inQuote = null;
-      } else if (ch === '"' || ch === "'") {
-        inQuote = ch;
-      } else if (ch === '[' || ch === '>') {
-        break;
-      }
-      i++;
+export function hasExternalDoctype(text: string): boolean {
+  let i = 0;
+  while (i < text.length) {
+    if (text.startsWith('<!--', i)) {
+      const next = skipXmlComment(text, i);
+      if (next === null) return false;
+      i = next;
+      continue;
     }
-    const header = upper.slice(start + 9, i);
-    if (/\b(SYSTEM|PUBLIC)\b/.test(header)) return true;
-    pos = i + 1;
+    if (text.startsWith('<?', i)) {
+      const next = skipXmlPi(text, i);
+      if (next === null) return false;
+      i = next;
+      continue;
+    }
+    if (text.slice(i, i + 9).toUpperCase() === '<!DOCTYPE') {
+      const headerStart = i + 9;
+      let j = headerStart;
+      let inQuote: string | null = null;
+      while (j < text.length) {
+        const ch = text[j];
+        if (inQuote) {
+          if (ch === inQuote) inQuote = null;
+        } else if (ch === '"' || ch === "'") {
+          inQuote = ch;
+        } else if (ch === '[' || ch === '>') {
+          break;
+        }
+        j++;
+      }
+      const header = text.slice(headerStart, j).toUpperCase();
+      if (/\b(SYSTEM|PUBLIC)\b/.test(header)) return true;
+      i = j + 1;
+      continue;
+    }
+    i++;
   }
   return false;
+}
+
+export function decodeXmlText(bytes: Uint8Array): string {
+  let littleEndian: boolean | null = null;
+  if (bytes.byteLength >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    littleEndian = true;
+  } else if (bytes.byteLength >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    littleEndian = false;
+  } else if (
+    bytes.byteLength >= 4 &&
+    bytes[0] === 0x3c &&
+    bytes[1] === 0x00 &&
+    bytes[2] === 0x3f &&
+    bytes[3] === 0x00
+  ) {
+    littleEndian = true;
+  } else if (
+    bytes.byteLength >= 4 &&
+    bytes[0] === 0x00 &&
+    bytes[1] === 0x3c &&
+    bytes[2] === 0x00 &&
+    bytes[3] === 0x3f
+  ) {
+    littleEndian = false;
+  }
+
+  if (littleEndian !== null) {
+    if (bytes.byteLength % 2 !== 0) {
+      throw new Error('Truncated UTF-16 XML data');
+    }
+    const encoding = littleEndian ? 'utf-16le' : 'utf-16be';
+    const text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+    return text.replace(/^\uFEFF/, '');
+  }
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  return text.replace(/^\uFEFF/, '');
 }
 
 export function sniffImageMediaType(bytes: Uint8Array): string | null {
@@ -344,12 +415,16 @@ export function sniffImageMediaType(bytes: Uint8Array): string | null {
     if (riff === 'RIFF' && webp === 'WEBP') return 'image/webp';
     const ftyp = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
     const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
-    if (ftyp === 'ftyp' && (brand === 'avif' || brand === 'avis' || brand === 'mif1' || brand === 'msf1')) {
+    if (ftyp === 'ftyp' && (brand === 'avif' || brand === 'avis')) {
       return 'image/avif';
     }
   }
-  const sample = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, 4096));
-  if (isSvgRootDocument(sample)) return 'image/svg+xml';
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (isSvgRootDocument(text)) return 'image/svg+xml';
+  } catch {
+    return null;
+  }
   return null;
 }
 
@@ -663,6 +738,7 @@ export function parseOpfXml(xmlText: string): OpfDocument {
   const metaEl = Array.from(pkg.children).find((el) => el.localName === 'metadata');
   const metadataAttrs: Record<string, string> = {};
   const metadata: MetaEntry[] = [];
+  const nestedFlattenWarnings: string[] = [];
   let nextUid = 1;
   if (metaEl) {
     for (const attr of Array.from(metaEl.attributes)) {
@@ -673,9 +749,20 @@ export function parseOpfXml(xmlText: string): OpfDocument {
       for (const attr of Array.from(child.attributes)) {
         attrs[attr.name] = attr.value;
       }
+      const kind: MetaKind =
+        child.localName === 'meta'
+          ? 'meta'
+          : child.localName === 'link'
+            ? 'link'
+            : child.tagName.startsWith('dc:')
+              ? 'dc'
+              : 'other';
+      if (child.children.length > 0 && !nestedFlattenWarnings.includes(child.tagName)) {
+        nestedFlattenWarnings.push(child.tagName);
+      }
       metadata.push({
         uid: nextUid++,
-        kind: child.localName === 'meta' ? 'meta' : 'dc',
+        kind,
         name: child.tagName,
         value: (child.textContent ?? '').trim(),
         attrs,
@@ -735,6 +822,7 @@ export function parseOpfXml(xmlText: string): OpfDocument {
     spineRaw: spineEl ? serializer.serializeToString(spineEl) : '<spine/>',
     guideRaw: guideEl ? serializer.serializeToString(guideEl) : null,
     extraSectionsRaw: extraSectionsRaw.length > 0 ? extraSectionsRaw : undefined,
+    nestedFlattenWarnings: nestedFlattenWarnings.length > 0 ? nestedFlattenWarnings : undefined,
     nextUid,
   };
 }
@@ -752,7 +840,7 @@ export function serializeOpfXml(opf: OpfDocument): string {
       .filter(([, v]) => v !== undefined)
       .map(([k, v]) => ` ${k}="${escapeXml(v)}"`)
       .join('');
-    if (entry.kind === 'meta' && !entry.value) {
+    if ((entry.kind === 'meta' || entry.kind === 'link') && !entry.value) {
       return `    <${entry.name}${attrStr}/>`;
     }
     return `    <${entry.name}${attrStr}>${escapeXml(entry.value)}</${entry.name}>`;
@@ -790,9 +878,11 @@ export function serializeOpfXml(opf: OpfDocument): string {
   return parts.join('\n');
 }
 
-const MAX_ARCHIVE_ENTRIES = 10_000;
-const MAX_ENTRY_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
-const MAX_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+export const MAX_ARCHIVE_ENTRIES = 10_000;
+export const MAX_ENTRY_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
+export const MAX_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+const MIMETYPE_TEXT = 'application/epub+zip';
+const MAX_MIMETYPE_BYTES = 1024;
 
 export async function openEpubFile(file: File): Promise<EpubBook> {
   if (file.size > MAX_TOTAL_UNCOMPRESSED_BYTES) {
@@ -828,12 +918,22 @@ export async function openEpubFile(file: File): Promise<EpubBook> {
         throw new Error('Rejected duplicate mimetype entry in EPUB archive');
       }
       sawMimetype = true;
+      const mimeBytes = await entry.async('uint8array');
+      if (mimeBytes.byteLength > MAX_MIMETYPE_BYTES) {
+        throw new Error('Invalid EPUB mimetype entry (oversized)');
+      }
+      const mimeText = new TextDecoder('ascii', { fatal: false }).decode(mimeBytes).trim();
+      if (mimeText !== MIMETYPE_TEXT) {
+        throw new Error(`Invalid EPUB mimetype entry: expected "${MIMETYPE_TEXT}"`);
+      }
       continue;
     }
     if (seenLower.has(lower)) {
       throw new Error(`Rejected case-colliding ZIP entry path: ${name}`);
     }
     seenLower.add(lower);
+    // Best-effort pre-check from JSZip header metadata; authoritative check runs
+    // on actual decoded bytes below (JSZip has no streaming entry reader).
     const declaredSize = (entry as unknown as { _data?: { uncompressedSize?: number } })
       ._data?.uncompressedSize;
     if (
@@ -863,7 +963,7 @@ export async function openEpubFile(file: File): Promise<EpubBook> {
   if (!containerBytes) {
     throw new Error('EPUB archive is missing META-INF/container.xml');
   }
-  const containerXml = new TextDecoder().decode(containerBytes);
+  const containerXml = decodeXmlText(containerBytes);
   const containerDoc = new DOMParser().parseFromString(containerXml, 'application/xml');
   const containerErr = containerDoc.querySelector('parsererror');
   if (containerErr) {
@@ -871,7 +971,13 @@ export async function openEpubFile(file: File): Promise<EpubBook> {
       `Malformed META-INF/container.xml: ${containerErr.textContent?.slice(0, 120) ?? 'Invalid XML'}`,
     );
   }
-  const rootfile = containerDoc.querySelector('rootfile');
+  const rootfiles = Array.from(containerDoc.getElementsByTagNameNS('*', 'rootfile')).filter((el) =>
+    Boolean(el.getAttribute('full-path')?.trim()),
+  );
+  const rootfile =
+    rootfiles.find(
+      (el) => el.getAttribute('media-type')?.trim().toLowerCase() === 'application/oebps-package+xml',
+    ) ?? rootfiles[0];
   const rawOpfPath = rootfile?.getAttribute('full-path')?.trim();
   const opfPath = rawOpfPath ? percentDecodePath(rawOpfPath) : null;
   if (!opfPath || !isSafeZipPath(opfPath)) {
@@ -881,7 +987,7 @@ export async function openEpubFile(file: File): Promise<EpubBook> {
   if (!opfBytes) {
     throw new Error(`OPF rootfile "${opfPath}" not found in archive`);
   }
-  const opf = parseOpfXml(new TextDecoder().decode(opfBytes));
+  const opf = parseOpfXml(decodeXmlText(opfBytes));
   for (const item of opf.manifest) {
     const href = item.href.trim();
     if (href.includes('://') || href.startsWith('data:') || href.startsWith('#')) {
@@ -1017,6 +1123,21 @@ function scanCssUrls(out: Set<string>, basePath: string, css: string): void {
       i = end + 2;
       continue;
     }
+    if (css[i] === '"' || css[i] === "'") {
+      const quote = css[i++];
+      while (i < css.length) {
+        if (css[i] === '\\' && i + 1 < css.length) {
+          i += 2;
+          continue;
+        }
+        if (css[i] === quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
     if (
       css.slice(i, i + 4).toLowerCase() === 'url(' &&
       (i === 0 || !/[a-zA-Z0-9_-]/.test(css[i - 1]))
@@ -1026,16 +1147,40 @@ function scanCssUrls(out: Set<string>, basePath: string, css: string): void {
       let value = '';
       if (css[i] === '"' || css[i] === "'") {
         const quote = css[i++];
-        const start = i;
-        while (i < css.length && css[i] !== quote) i++;
-        value = css.slice(start, i);
+        let buf = '';
+        while (i < css.length) {
+          if (css[i] === '\\' && i + 1 < css.length) {
+            buf += css[i + 1];
+            i += 2;
+            continue;
+          }
+          if (css[i] === quote) {
+            i++;
+            break;
+          }
+          buf += css[i++];
+        }
+        value = buf;
+        while (i < css.length && css[i] !== ')') i++;
         if (i < css.length) i++;
       } else {
-        const start = i;
-        while (i < css.length && css[i] !== ')') i++;
-        value = css.slice(start, i).trim();
+        let buf = '';
+        while (i < css.length) {
+          if (css[i] === '\\' && i + 1 < css.length) {
+            buf += css[i + 1];
+            i += 2;
+            continue;
+          }
+          if (css[i] === ')') {
+            i++;
+            break;
+          }
+          buf += css[i++];
+        }
+        value = buf.trim();
       }
       pushResolvedRef(out, basePath, value);
+      continue;
     }
     i++;
   }
@@ -1075,7 +1220,7 @@ function scanTagAttributes(out: Set<string>, basePath: string, tagBody: string):
   }
 }
 
-function extractDocumentReferences(docPath: string, text: string): Set<string> {
+export function extractDocumentReferences(docPath: string, text: string): Set<string> {
   const out = new Set<string>();
   if (docPath.toLowerCase().endsWith('.css')) {
     scanCssUrls(out, docPath, text);
@@ -1159,28 +1304,28 @@ export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]>
   }
 
   const seen = new Set<string>();
-  const assets: ImageAsset[] = [];
+  const pending: Array<{
+    id: string;
+    href: string;
+    archivePath: string;
+    mediaType: string;
+    bytes: Uint8Array;
+    isCover: boolean;
+    isOrphan: boolean;
+  }> = [];
 
   for (const item of book.opf.manifest) {
     if (!item.mediaType.toLowerCase().startsWith('image/')) continue;
     const archivePath = resolveOpfHref(book.opfPath, item.href);
     seen.add(archivePath);
-    const bytes = book.entries.get(archivePath) ?? new Uint8Array();
-    const { width, height, objectUrl } = await measureImageSize(bytes, item.mediaType);
-    const xhtmlRefs = countDocRefs(refSets, archivePath);
-
-    assets.push({
+    pending.push({
       id: item.id,
       href: item.href,
       archivePath,
       mediaType: item.mediaType,
-      sizeBytes: bytes.length,
-      width,
-      height,
+      bytes: book.entries.get(archivePath) ?? new Uint8Array(),
       isCover: coverId === item.id,
       isOrphan: false,
-      xhtmlRefs,
-      objectUrl,
     });
   }
 
@@ -1188,22 +1333,35 @@ export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]>
     if (seen.has(path)) continue;
     const mime = mimeForImageName(path);
     if (!mime) continue;
-    const { width, height, objectUrl } = await measureImageSize(bytes, mime);
-    const xhtmlRefs = countDocRefs(refSets, path);
-    assets.push({
+    pending.push({
       id: '(orphan)',
       href: path,
       archivePath: path,
       mediaType: mime,
-      sizeBytes: bytes.length,
-      width,
-      height,
+      bytes,
       isCover: false,
       isOrphan: true,
-      xhtmlRefs,
-      objectUrl,
     });
   }
+
+  const assets = await Promise.all(
+    pending.map(async (entry): Promise<ImageAsset> => {
+      const { width, height, objectUrl } = await measureImageSize(entry.bytes, entry.mediaType);
+      return {
+        id: entry.id,
+        href: entry.href,
+        archivePath: entry.archivePath,
+        mediaType: entry.mediaType,
+        sizeBytes: entry.bytes.length,
+        width,
+        height,
+        isCover: entry.isCover,
+        isOrphan: entry.isOrphan,
+        xhtmlRefs: countDocRefs(refSets, entry.archivePath),
+        objectUrl,
+      };
+    }),
+  );
 
   assets.sort((a, b) => Number(b.isCover) - Number(a.isCover) || a.archivePath.localeCompare(b.archivePath));
   return assets;
@@ -1229,6 +1387,17 @@ export function validateOpf(book: EpubBook): ValidationMessage[] {
       message: `unique-identifier="${uniqueId}" does not match any metadata id`,
     });
   }
+  for (const entry of book.opf.metadata) {
+    if (
+      entry.kind === 'dc' &&
+      !entry.value.trim() &&
+      entry.name !== 'dc:identifier' &&
+      entry.name !== 'dc:title' &&
+      entry.name !== 'dc:language'
+    ) {
+      issues.push({ field: entry.name, message: `Empty metadata field ${entry.name}` });
+    }
+  }
   const seenIds = new Set<string>();
   for (const item of book.opf.manifest) {
     if (!item.id || !item.href.trim()) {
@@ -1253,7 +1422,24 @@ export function validateOpf(book: EpubBook): ValidationMessage[] {
   return issues;
 }
 
-function relativeHrefFromOpf(opfPath: string, archivePath: string): string {
+function percentEncodeSegment(segment: string): string {
+  const bytes = new TextEncoder().encode(segment);
+  let out = '';
+  for (const b of bytes) {
+    const keep =
+      (b >= 0x41 && b <= 0x5a) ||
+      (b >= 0x61 && b <= 0x7a) ||
+      (b >= 0x30 && b <= 0x39) ||
+      b === 0x2d ||
+      b === 0x5f ||
+      b === 0x2e ||
+      b === 0x7e;
+    out += keep ? String.fromCharCode(b) : `%${b.toString(16).toUpperCase().padStart(2, '0')}`;
+  }
+  return out;
+}
+
+export function relativeHrefFromOpf(opfPath: string, archivePath: string): string {
   const opfDir = opfPath.includes('/')
     ? opfPath.slice(0, opfPath.lastIndexOf('/')).split('/').filter(Boolean)
     : [];
@@ -1263,7 +1449,7 @@ function relativeHrefFromOpf(opfPath: string, archivePath: string): string {
     common++;
   }
   const up = Array.from({ length: opfDir.length - common }, () => '..');
-  const tail = target.slice(common).map((seg) => encodeURIComponent(seg));
+  const tail = target.slice(common).map((seg) => percentEncodeSegment(seg));
   return [...up, ...tail].join('/');
 }
 

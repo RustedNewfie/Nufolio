@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useRef } from 'react';
 import { ExternalLink, Mail, X } from 'lucide-react';
 import { type LangCode, getTranslations } from './i18n';
+import { useModalFocusTrap } from './modalA11y';
 import { getEInkTokens } from './themeTokens';
 
 interface AboutModalProps {
@@ -16,17 +17,8 @@ export function AboutModal({
   isDark = false,
   lang = 'en',
 }: AboutModalProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(open, dialogRef, onClose);
 
   if (!open) return null;
 
@@ -56,6 +48,8 @@ export function AboutModal({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={`border-[1.5px] max-w-md w-full rounded-none font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -84,13 +78,9 @@ export function AboutModal({
             <div>
               <h3 className="text-base font-bold leading-snug">Nufolio</h3>
               <p className={`text-xs font-mono tabular-nums mt-0.5 ${mutedClass}`}>
-                {tr.label_version} 0.0.7 (MIT License)
+                {tr.label_version} {__APP_VERSION__} (MIT License)
               </p>
-              <p className={`text-xs mt-2 leading-relaxed ${mutedClass}`}>
-                Native macOS, Windows &amp; Linux Rust GUI (eframe/egui) with E-Ink Bitter Pro
-                typography, 44 languages, Sigil-compatible EPUB 2 &amp; 3 editing, and streaming
-                DEFLATE-9 saves.
-              </p>
+              <p className={`text-xs mt-2 leading-relaxed ${mutedClass}`}>{tr.about_desc}</p>
             </div>
           </div>
 
@@ -130,7 +120,7 @@ export function AboutModal({
               </a>
             </div>
             <div className="flex items-center justify-between gap-4">
-              <span className="font-bold">Metadata Spec</span>
+              <span className="font-bold">{tr.about_spec_reference}</span>
               <a
                 href="https://github.com/Sigil-Ebook/Sigil"
                 target="_blank"

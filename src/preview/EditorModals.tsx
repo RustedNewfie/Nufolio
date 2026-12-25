@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useRef } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import {
   type EpubBook,
@@ -6,21 +6,8 @@ import {
   type ValidationMessage,
 } from './epubEngine';
 import { type Translations } from './i18n';
+import { useModalFocusTrap } from './modalA11y';
 import { type EInkTokens } from './themeTokens';
-
-function useEscapeKey(active: boolean, onClose: () => void) {
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [active, onClose]);
-}
 
 interface SaveAsModalProps {
   open: boolean;
@@ -43,7 +30,8 @@ export function SaveAsModal({
   onCancel,
   onConfirm,
 }: SaveAsModalProps) {
-  useEscapeKey(open && Boolean(book), onCancel);
+  const dialogRef = useRef<HTMLFormElement | null>(null);
+  useModalFocusTrap(open && Boolean(book), dialogRef, onCancel);
   if (!open || !book) return null;
   const { frameClass, dividerClass, inputClass, secondaryBtn, primaryBtn } = tokens;
 
@@ -56,6 +44,8 @@ export function SaveAsModal({
       onClick={onCancel}
     >
       <form
+        ref={dialogRef}
+        tabIndex={-1}
         className={`border-[1.5px] max-w-md w-full p-5 font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
@@ -80,7 +70,7 @@ export function SaveAsModal({
           <span className="text-sm font-bold block">Target EPUB Filename</span>
           <input
             type="text"
-            autoFocus
+            data-autofocus
             value={fileName}
             onChange={(e) => onFileNameChange(e.target.value)}
             className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono border rounded-none ${inputClass}`}
@@ -121,7 +111,8 @@ export function RemoveImageModal({
   onCancel,
   onConfirm,
 }: RemoveImageModalProps) {
-  useEscapeKey(Boolean(asset), onCancel);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(Boolean(asset), dialogRef, onCancel);
   if (!asset) return null;
   const { frameClass, dividerClass, secondaryBtn, primaryBtn } = tokens;
 
@@ -134,6 +125,8 @@ export function RemoveImageModal({
       onClick={onCancel}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={`border-[1.5px] max-w-md w-full p-5 font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -192,7 +185,8 @@ export function UnsavedChangesModal({
   onDiscard,
   onCancel,
 }: UnsavedChangesModalProps) {
-  useEscapeKey(open, onCancel);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(open, dialogRef, onCancel);
   if (!open) return null;
   const { frameClass, dividerClass, secondaryBtn, primaryBtn } = tokens;
 
@@ -205,6 +199,8 @@ export function UnsavedChangesModal({
       onClick={onCancel}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={`border-[1.5px] max-w-md w-full p-5 font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -257,7 +253,8 @@ export function ValidationSaveModal({
   onCancel,
   onSaveAnyway,
 }: ValidationSaveModalProps) {
-  useEscapeKey(open, onCancel);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(open, dialogRef, onCancel);
   if (!open) return null;
   const { frameClass, dividerClass, secondaryBtn, primaryBtn } = tokens;
 
@@ -270,6 +267,8 @@ export function ValidationSaveModal({
       onClick={onCancel}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={`border-[1.5px] max-w-md w-full p-5 font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >

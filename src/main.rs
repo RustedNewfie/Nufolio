@@ -5,8 +5,18 @@ use nufolio_epub_editor::{
     app::{load_app_icon_data, App},
     types::APP_NAME,
 };
+use std::path::PathBuf;
 
 fn main() -> eframe::Result<()> {
+    let initial_epub = std::env::args_os()
+        .skip(1)
+        .map(PathBuf::from)
+        .find(|path| {
+            path.extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
+        });
+
     let icon = load_app_icon_data();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -18,5 +28,15 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
-    eframe::run_native(APP_NAME, options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    eframe::run_native(
+        APP_NAME,
+        options,
+        Box::new(move |cc| {
+            let mut app = App::new(cc);
+            if let Some(path) = initial_epub.as_deref() {
+                app.open_epub_path(path);
+            }
+            Ok(Box::new(app))
+        }),
+    )
 }

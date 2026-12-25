@@ -10,12 +10,13 @@ import { downloadRustSourceArchive } from './preview/rustFiles';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'preview' | 'source'>('preview');
+  const [sourceVisited, setSourceVisited] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
   const [showSettings, setShowSettings] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
-  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{ id: number; text: string } | null>(null);
 
   const isDark = prefs.theme === 'dark';
   const tr = getTranslations(prefs.language);
@@ -80,7 +81,10 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('source')}
+              onClick={() => {
+                setSourceVisited(true);
+                setActiveTab('source');
+              }}
               aria-current={activeTab === 'source' ? 'page' : undefined}
               className={`inline-flex items-center gap-1.5 min-h-[40px] border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ui-focus ${
                 activeTab === 'source'
@@ -126,23 +130,22 @@ export default function App() {
       </header>
 
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-6 py-6">
-        {activeTab === 'preview' ? (
-          <div className="ui-panel-in">
-            <EInkEditorPreview
-              prefs={prefs}
-              onPrefsChange={updatePrefs}
-              externalNotice={statusNotice}
-            />
-          </div>
-        ) : (
-          <div className="ui-panel-in">
+        <div className={activeTab === 'preview' ? 'ui-panel-in' : 'hidden'}>
+          <EInkEditorPreview
+            prefs={prefs}
+            onPrefsChange={updatePrefs}
+            externalNotice={statusNotice}
+          />
+        </div>
+        {sourceVisited && (
+          <div className={activeTab === 'source' ? 'ui-panel-in' : 'hidden'}>
             <SourceExplorerView isDark={isDark} />
           </div>
         )}
       </main>
 
       <footer className="max-w-[1440px] w-full mx-auto px-6 pb-6 pt-2 flex flex-wrap items-center justify-between gap-4 text-xs text-neutral-600 dark:text-neutral-400 font-eink">
-        <span>Nufolio v0.0.7 · MIT License</span>
+        <span>Nufolio v{__APP_VERSION__} · MIT License</span>
         <span>
           Made with <span style={{ color: '#DC2626' }} aria-label="love">&#x2764;&#xFE0E;</span> by{' '}
           RustedNewfie
@@ -155,7 +158,10 @@ export default function App() {
         onChange={updatePrefs}
         onSaveDefault={() => {
           savePrefs(prefs);
-          setStatusNotice(tr.msg_saved_defaults);
+          setStatusNotice((prev) => ({
+            id: (prev?.id ?? 0) + 1,
+            text: tr.msg_saved_defaults,
+          }));
         }}
         onClose={() => setShowSettings(false)}
       />

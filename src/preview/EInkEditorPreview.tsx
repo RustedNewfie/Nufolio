@@ -17,9 +17,13 @@ import {
   ValidationSaveModal,
 } from './EditorModals';
 import { type EditorTab, MetadataPanel } from './MetadataPanel';
+import { triggerBlobDownload } from './download';
 import {
   type EpubBook,
   type ImageAsset,
+  MAX_ARCHIVE_ENTRIES,
+  MAX_ENTRY_UNCOMPRESSED_BYTES,
+  MAX_TOTAL_UNCOMPRESSED_BYTES,
   type Prefs,
   applyCoverId,
   buildImageInventory,
@@ -57,21 +61,10 @@ type PendingBookAction =
 interface EInkEditorPreviewProps {
   prefs: Prefs;
   onPrefsChange: (next: Prefs) => void;
-  externalNotice?: string | null;
+  externalNotice?: { id: number; text: string } | null;
 }
 
 const MAX_UNDO_STEPS = 30;
-
-function triggerDownload(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
 
 export function EInkEditorPreview({
   prefs,
@@ -105,6 +98,7 @@ export function EInkEditorPreview({
   const epubInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const prevUrlsRef = useRef<string[]>([]);
+  const dragDepthRef = useRef(0);
   const logSeqRef = useRef(1);
 
   const pushLog = useCallback((kind: LogKind, text: string) => {
@@ -117,7 +111,7 @@ export function EInkEditorPreview({
 
   useEffect(() => {
     if (externalNotice) {
-      pushLog('success', externalNotice);
+      pushLog('success', externalNotice.text);
     }
   }, [externalNotice, pushLog]);
 
@@ -177,6 +171,14 @@ export function EInkEditorPreview({
       cancelled = true;
     };
   }, [book]);
+
+  // Revoke remaining object URLs on unmount (REV-01)
+  useEffect(() => {
+    return () => {
+      prevUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      prevUrlsRef.current = [];
+    };
+  }, []);
 
   const selectedImage = useMemo(
     () => images.find((i) => i.archivePath === selectedImgPath) ?? images[0] ?? null,
@@ -278,7 +280,7 @@ export function EInkEditorPreview({
           ? targetFileName
           : `${targetFileName}.epub`;
         const result = await exportMaxCompressedEpub(book, normalizedName, prefs);
-        triggerDownload(result.blob, result.fileName);
+        triggerBlobDownload(result.blob, result.fileName);
         setDocState((prev) =>
           prev.book
             ? {
@@ -359,6 +361,7 @@ export function EInkEditorPreview({
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
+    dragDepthRef.current = 0;
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
     if (file) requestBookAction({ kind: 'open-file', file });
@@ -376,6 +379,31 @@ export function EInkEditorPreview({
     }
     if (file.size === 0) {
       pushLog('error', `Cannot add empty image file "${file.name}".`);
+      return;
+    }
+    if (file.size > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+      pushLog(
+        'error',
+        `Image "${file.name}" exceeds maximum allowed size (${formatBytes(MAX_ENTRY_UNCOMPRESSED_BYTES)}).`,
+      );
+      return;
+    }
+    if (book.entries.size >= MAX_ARCHIVE_ENTRIES) {
+      pushLog(
+        'error',
+        `EPUB already contains the maximum of ${MAX_ARCHIVE_ENTRIES} entries.`,
+      );
+      return;
+    }
+    let currentTotal = 0;
+    for (const entryBytes of book.entries.values()) {
+      currentTotal += entryBytes.byteLength;
+    }
+    if (currentTotal + file.size > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      pushLog(
+        'error',
+        `Adding "${file.name}" would exceed maximum total archive size (${formatBytes(MAX_TOTAL_UNCOMPRESSED_BYTES)}).`,
+      );
       return;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -503,11 +531,19 @@ export function EInkEditorPreview({
       />
 
       <section
-        onDragOver={(e) => {
+        onDragEnter={(e) => {
           e.preventDefault();
+          dragDepthRef.current += 1;
           setIsDragging(true);
         }}
-        onDragLeave={() => setIsDragging(false)}
+        onDragOver={(e) => {
+          e.preventDefault();
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setIsDragging(false);
+        }}
         onDrop={handleDrop}
         className={`relative border-[1.5px] rounded-none font-eink transition-colors ${frameClass} ${
           isDragging ? 'outline-2 outline-offset-4 outline-current' : ''
@@ -713,11 +749,23 @@ export function EInkEditorPreview({
         issues={validationIssues}
         tokens={tokens}
         tr={tr}
-        onCancel={() => setPendingValidationSave(null)}
+        onCancel={() => {
+          setPendingValidationSave(null);
+          setPendingAction(null);
+        }}
         onSaveAnyway={() => {
           const target = pendingValidationSave;
+          const queuedAction = pendingAction;
           setPendingValidationSave(null);
-          if (target) void executeSaveForced(target);
+          if (!target) return;
+          void executeSaveForced(target).then((ok) => {
+            if (ok && queuedAction) {
+              setPendingAction(null);
+              void executePendingAction(queuedAction);
+            } else if (!ok && queuedAction) {
+              setPendingAction(null);
+            }
+          });
         }}
       />
 
@@ -730,7 +778,7 @@ export function EInkEditorPreview({
       />
 
       <UnsavedChangesModal
-        open={pendingAction !== null}
+        open={pendingAction !== null && pendingValidationSave === null}
         tokens={tokens}
         tr={tr}
         onCancel={() => setPendingAction(null)}

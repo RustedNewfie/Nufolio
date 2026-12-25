@@ -1146,15 +1146,18 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
 
     let mut seen_lower: BTreeSet<String> = BTreeSet::new();
     let mut wrote_override = false;
+    let mut total_bytes = 0u64;
     let mut count = 1usize;
 
     let write_one = |zip: &mut ZipWriter<W>,
                      seen_lower: &mut BTreeSet<String>,
+                     total_bytes: &mut u64,
+                     count: &mut usize,
                      path: &str,
                      data: &[u8]|
-     -> Result<bool> {
+     -> Result<()> {
         if path == "mimetype" {
-            return Ok(false);
+            return Ok(());
         }
         if path.eq_ignore_ascii_case("mimetype") {
             return Err(EpubError::UnsafePath {
@@ -1171,9 +1174,35 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
                 path: path.to_string(),
             });
         }
+        if *count >= MAX_ARCHIVE_ENTRIES {
+            return Err(EpubError::TooLarge {
+                detail: format!(
+                    "EPUB archive contains too many entries (max {MAX_ARCHIVE_ENTRIES})"
+                ),
+            });
+        }
+        let len = data.len() as u64;
+        if len > MAX_ENTRY_UNCOMPRESSED_BYTES {
+            return Err(EpubError::TooLarge {
+                detail: format!(
+                    "ZIP entry '{path}' exceeds maximum allowed uncompressed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
+                ),
+            });
+        }
+        *total_bytes = total_bytes.checked_add(len).ok_or_else(|| EpubError::TooLarge {
+            detail: "EPUB total uncompressed size overflowed".to_string(),
+        })?;
+        if *total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
+            return Err(EpubError::TooLarge {
+                detail: format!(
+                    "EPUB archive exceeds maximum allowed total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
+                ),
+            });
+        }
         zip.start_file(path, entry_options(path))?;
         zip.write_all(data)?;
-        Ok(true)
+        *count += 1;
+        Ok(())
     };
 
     for (path, data) in entries {
@@ -1184,14 +1213,19 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
             }
             _ => data.as_slice(),
         };
-        if write_one(&mut zip, &mut seen_lower, path, payload)? {
-            count += 1;
-        }
+        write_one(&mut zip, &mut seen_lower, &mut total_bytes, &mut count, path, payload)?;
     }
 
     if let Some((ov_path, ov_data)) = override_entry {
-        if !wrote_override && write_one(&mut zip, &mut seen_lower, ov_path, ov_data)? {
-            count += 1;
+        if !wrote_override {
+            write_one(
+                &mut zip,
+                &mut seen_lower,
+                &mut total_bytes,
+                &mut count,
+                ov_path,
+                ov_data,
+            )?;
         }
     }
 

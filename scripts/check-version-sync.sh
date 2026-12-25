@@ -25,6 +25,7 @@ check_contains() {
   fi
 }
 
+check_contains "package.json" "\"version\": \"$cargo_ver\"" "package.json version"
 check_contains "README.md" "v$cargo_ver" "README.md version reference"
 check_contains "USER_GUIDE.md" "v$cargo_ver" "USER_GUIDE.md version reference"
 check_contains "SKILL.md" "$cargo_ver" "SKILL.md version reference"

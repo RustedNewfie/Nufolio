@@ -96,6 +96,7 @@ export function MetadataPanel({
     ghostBtn,
   } = tokens;
   const [copiedXml, setCopiedXml] = useState(false);
+  const [copyError, setCopyError] = useState(false);
 
   const titleMainEntry = book.opf.metadata.find(
     (m) => m.kind === 'dc' && m.name === 'dc:title',
@@ -147,10 +148,30 @@ export function MetadataPanel({
   const handleCopyXml = async () => {
     try {
       await navigator.clipboard.writeText(opfXml);
+      setCopyError(false);
       setCopiedXml(true);
       window.setTimeout(() => setCopiedXml(false), 1500);
     } catch {
-      // Ignore clipboard failures in restricted iframes
+      setCopiedXml(false);
+      setCopyError(true);
+      window.setTimeout(() => setCopyError(false), 2000);
+    }
+  };
+
+  const tabIds: ReadonlyArray<EditorTab> = ['metadata', 'tags', 'xml'];
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const idx = tabIds.indexOf(activeTab);
+    if (idx < 0) return;
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabIds.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabIds.length) % tabIds.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabIds.length - 1;
+    if (nextIdx >= 0) {
+      e.preventDefault();
+      const next = tabIds[nextIdx];
+      onTabChange(next);
+      document.getElementById(`nufolio-editor-tab-${next}`)?.focus();
     }
   };
 
@@ -161,6 +182,7 @@ export function MetadataPanel({
         <div
           role="tablist"
           aria-label="OPF Editor Views"
+          onKeyDown={handleTabKeyDown}
           className={`inline-flex items-center p-1 border ${isDark ? 'border-white/30 bg-neutral-950' : 'border-black/25 bg-neutral-100'}`}
         >
           {(
@@ -174,9 +196,12 @@ export function MetadataPanel({
             return (
               <button
                 key={id}
+                id={`nufolio-editor-tab-${id}`}
                 type="button"
                 role="tab"
+                tabIndex={active ? 0 : -1}
                 aria-selected={active}
+                aria-controls={`nufolio-editor-panel-${id}`}
                 onClick={() => onTabChange(id)}
                 className={`px-3 py-1.5 min-h-[32px] text-xs font-bold rounded-none transition-colors cursor-pointer whitespace-nowrap ui-press ui-focus ${
                   active
@@ -205,30 +230,49 @@ export function MetadataPanel({
 
       {/* Live Pre-Save EPUB Validation Bar */}
       <div className={`py-2.5 border-b text-xs ${dividerClass}`}>
-        {validationIssues.length === 0 ? (
+        {validationIssues.length === 0 && !(book.opf.nestedFlattenWarnings?.length) ? (
           <div className="flex items-center gap-2 text-green-800 dark:text-green-300 font-bold">
             <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{tr.validation_ok}</span>
           </div>
         ) : (
-          <div className="space-y-1 text-red-700 dark:text-red-400">
-            <div className="flex items-center gap-2 font-bold">
-              <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                {tr.heading_validation} ({validationIssues.length})
-              </span>
-            </div>
-            <ul className="pl-6 list-disc space-y-0.5">
-              {validationIssues.map((issue, idx) => (
-                <li key={`${issue.field}-${idx}`}>{issue.message}</li>
-              ))}
-            </ul>
+          <div className="space-y-1.5">
+            {validationIssues.length > 0 && (
+              <div className="space-y-1 text-red-700 dark:text-red-400">
+                <div className="flex items-center gap-2 font-bold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {tr.heading_validation} ({validationIssues.length})
+                  </span>
+                </div>
+                <ul className="pl-6 list-disc space-y-0.5">
+                  {validationIssues.map((issue, idx) => (
+                    <li key={`${issue.field}-${idx}`}>{issue.message}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {book.opf.nestedFlattenWarnings && book.opf.nestedFlattenWarnings.length > 0 && (
+              <div className="space-y-1 text-amber-800 dark:text-amber-300">
+                {book.opf.nestedFlattenWarnings.map((name) => (
+                  <p key={name} className="font-bold">
+                    Editing {name} discards its nested XML markup on save.
+                  </p>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {activeTab === 'metadata' && (
-        <div key="tab-metadata" className="pt-4 space-y-5 overflow-y-auto max-h-[600px] pr-1 ui-panel-in">
+        <div
+          key="tab-metadata"
+          id="nufolio-editor-panel-metadata"
+          role="tabpanel"
+          aria-labelledby="nufolio-editor-tab-metadata"
+          className="pt-4 space-y-5 overflow-y-auto max-h-[600px] pr-1 ui-panel-in"
+        >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block space-y-1.5">
               <span className="text-sm font-bold block">{tr.field_title}</span>
@@ -540,7 +584,13 @@ export function MetadataPanel({
       )}
 
       {activeTab === 'tags' && (
-        <div key="tab-tags" className="pt-4 flex flex-col min-h-0 flex-1 ui-panel-in">
+        <div
+          key="tab-tags"
+          id="nufolio-editor-panel-tags"
+          role="tabpanel"
+          aria-labelledby="nufolio-editor-tab-tags"
+          className="pt-4 flex flex-col min-h-0 flex-1 ui-panel-in"
+        >
           <div className="flex items-center gap-2 mb-3">
             <button
               type="button"
@@ -693,7 +743,13 @@ export function MetadataPanel({
       )}
 
       {activeTab === 'xml' && (
-        <div key="tab-xml" className="pt-4 flex flex-col flex-1 min-h-0 ui-panel-in">
+        <div
+          key="tab-xml"
+          id="nufolio-editor-panel-xml"
+          role="tabpanel"
+          aria-labelledby="nufolio-editor-tab-xml"
+          className="pt-4 flex flex-col flex-1 min-h-0 ui-panel-in"
+        >
           <div className="flex items-center justify-between text-xs font-mono mb-2.5">
             <span className={`inline-flex items-center gap-1.5 ${mutedClass}`}>
               <Code2 className="w-4 h-4" />
@@ -709,6 +765,8 @@ export function MetadataPanel({
                   <Check className="w-3.5 h-3.5 ui-pop" />
                   <span>Copied</span>
                 </>
+              ) : copyError ? (
+                <span className="text-red-700 dark:text-red-400">Copy failed</span>
               ) : (
                 <>
                   <Copy className="w-3.5 h-3.5" />

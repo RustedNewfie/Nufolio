@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Languages, Moon, SlidersHorizontal, Sun, X } from 'lucide-react';
 import { FlagIcon } from './FlagIcon';
 import { DEFAULT_PREFS, type Prefs } from './epubEngine';
 import { LANGUAGES, detectSystemLanguage, getTranslations } from './i18n';
+import { useModalFocusTrap } from './modalA11y';
 import { getEInkTokens } from './themeTokens';
 
 interface SettingsModalProps {
@@ -23,21 +24,15 @@ export function SettingsModal({
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (!open) {
-      setLangMenuOpen(false);
-      return;
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        if (langMenuOpen) setLangMenuOpen(false);
-        else onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, langMenuOpen, onClose]);
+    if (!open) setLangMenuOpen(false);
+  }, [open]);
+  const handleEscape = useCallback(() => {
+    if (langMenuOpen) setLangMenuOpen(false);
+    else onClose();
+  }, [langMenuOpen, onClose]);
+  useModalFocusTrap(open, dialogRef, handleEscape);
 
   if (!open) return null;
 
@@ -65,6 +60,8 @@ export function SettingsModal({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={`border-[1.5px] max-w-lg w-full rounded-none font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -206,16 +203,13 @@ export function SettingsModal({
 
             <div className="flex items-start justify-between gap-4">
               <div className="text-xs leading-relaxed">
-                <span className="font-bold block">Auto-update dcterms:modified on save</span>
-                <span className={mutedClass}>
-                  Refreshes the mandatory EPUB 3 UTC timestamp each time you save.
-                </span>
+                <span className="font-bold block">{tr.settings_auto_modified}</span>
               </div>
               <button
                 type="button"
                 role="switch"
                 aria-checked={prefs.autoUpdateModified}
-                aria-label="Auto-update dcterms:modified on save"
+                aria-label={tr.settings_auto_modified}
                 onClick={() =>
                   onChange({ ...prefs, autoUpdateModified: !prefs.autoUpdateModified })
                 }
@@ -245,18 +239,13 @@ export function SettingsModal({
 
             <div className="flex items-start justify-between gap-4">
               <div className="text-xs leading-relaxed">
-                <span className="font-bold block">
-                  Write EPUB 2 &lt;meta name=&quot;cover&quot;&gt; fallback
-                </span>
-                <span className={mutedClass}>
-                  Emits legacy cover metadata alongside EPUB 3 properties=&quot;cover-image&quot;.
-                </span>
+                <span className="font-bold block">{tr.settings_cover_fallback}</span>
               </div>
               <button
                 type="button"
                 role="switch"
                 aria-checked={prefs.writeEpub2CoverMeta}
-                aria-label="Write EPUB 2 cover fallback"
+                aria-label={tr.settings_cover_fallback}
                 onClick={() =>
                   onChange({ ...prefs, writeEpub2CoverMeta: !prefs.writeEpub2CoverMeta })
                 }

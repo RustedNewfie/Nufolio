@@ -11,7 +11,7 @@ pub use theme::{eink_visuals, load_app_icon_data, DEFAULT_APP_ICON_BYTES};
 use crate::menu;
 use crate::{
     epub::EpubBook,
-    error::Result as EpubResult,
+    error::{EpubError, Result as EpubResult},
     i18n,
     types::{
         format_bytes, load_saved_prefs, ImageAsset, MetaEntry, MetaKind, Prefs, SaveReport,
@@ -158,6 +158,7 @@ pub struct App {
     pub(crate) log_expanded: bool,
     pub(crate) pending_validation_save: Option<bool>,
     text_edit_snapshot_taken: bool,
+    text_edit_has_focus: bool,
 }
 
 impl App {
@@ -236,6 +237,7 @@ impl App {
             log_expanded: false,
             pending_validation_save: None,
             text_edit_snapshot_taken: false,
+            text_edit_has_focus: false,
             #[cfg(target_os = "macos")]
             native_menu,
         }
@@ -454,19 +456,25 @@ impl App {
             }
             Ok(Err(err)) => {
                 self.active_save = None;
-                self.push_log(
-                    LogKind::Error,
-                    i18n::fill(
-                        self.lang.tr().log_save_failed,
-                        &[("err", &err.localize(self.lang.tr()))],
-                    ),
-                );
+                self.pending_action = None;
+                if matches!(err, EpubError::Cancelled) {
+                    self.push_log(LogKind::Info, err.to_string());
+                } else {
+                    self.push_log(
+                        LogKind::Error,
+                        i18n::fill(
+                            self.lang.tr().log_save_failed,
+                            &[("err", &err.localize(self.lang.tr()))],
+                        ),
+                    );
+                }
             }
             Err(TryRecvError::Empty) => {
                 ctx.request_repaint_after(Duration::from_millis(50));
             }
             Err(TryRecvError::Disconnected) => {
                 self.active_save = None;
+                self.pending_action = None;
                 self.push_log(
                     LogKind::Error,
                     i18n::fill(
@@ -482,12 +490,29 @@ impl App {
         if self.active_save.is_some() {
             return;
         }
-        if let Some(book) = self.book.as_mut() {
-            book.undo();
+        let reverted = self.book.as_mut().is_some_and(EpubBook::undo);
+        if !reverted {
+            return;
         }
         self.text_edit_snapshot_taken = false;
+        self.cover_texture = None;
         self.failed_preview_path = None;
+        self.cached_validation = None;
+        self.cached_opf_xml = None;
         self.refresh_image_cache();
+        let selected_valid = self.selected_image_path.as_deref().is_some_and(|sel| {
+            self.cached_images
+                .iter()
+                .any(|asset| asset.archive_path == sel)
+        });
+        if !selected_valid {
+            self.selected_image_path = self
+                .cached_images
+                .iter()
+                .find(|i| i.is_cover)
+                .or_else(|| self.cached_images.first())
+                .map(|i| i.archive_path.clone());
+        }
     }
 
     fn pick_add_image(&mut self) {
@@ -1020,47 +1045,55 @@ impl App {
                                     .collect();
                                 if indices.is_empty() {
                                     let mut val = String::new();
-                                    let resp = ui
-                                        .text_edit_singleline(&mut val)
-                                        .labelled_by(label_resp.id);
-                                    if resp.changed() {
-                                        add_tag = Some(tag);
-                                        text_change = Some((usize::MAX, val));
-                                    }
-                                    lost_focus |= resp.lost_focus();
-                                }
-                                for idx in indices {
-                                    let mut val = book.opf().metadata[idx].value.clone();
-                                    ui.horizontal(|ui| {
-                                        let edit_w = (ui.available_width() - 40.0).max(120.0);
-                                        let resp = if tag == "dc:description" {
-                                            ui.add_sized(
-                                                [edit_w, 60.0],
-                                                egui::TextEdit::multiline(&mut val),
-                                            )
-                                        } else {
-                                            ui.add_sized(
-                                                [edit_w, 20.0],
-                                                egui::TextEdit::singleline(&mut val),
-                                            )
-                                        }
-                                        .labelled_by(label_resp.id);
+                                    ui.push_id((tag, 0usize), |ui| {
+                                        let resp = ui
+                                            .text_edit_singleline(&mut val)
+                                            .labelled_by(label_resp.id);
                                         if resp.changed() {
-                                            text_change = Some((idx, val.clone()));
+                                            add_tag = Some(tag);
+                                            text_change = Some((usize::MAX, val));
                                         }
+                                        self.text_edit_has_focus |= resp.has_focus();
                                         lost_focus |= resp.lost_focus();
-                                        let remove_resp = ui.small_button("×");
-                                        remove_resp.widget_info(|| {
-                                            egui::WidgetInfo::labeled(
-                                                egui::accesskit::Role::Button,
-                                                true,
-                                                tr.btn_remove_entry,
-                                            )
+                                    });
+                                }
+                                for (pos, idx) in indices.into_iter().enumerate() {
+                                    let mut val = book.opf().metadata[idx].value.clone();
+                                    ui.push_id((tag, pos), |ui| {
+                                        ui.horizontal(|ui| {
+                                            let edit_w = (ui.available_width() - 40.0).max(120.0);
+                                            let resp = if tag == "dc:description" {
+                                                ui.add_sized(
+                                                    [edit_w, 60.0],
+                                                    egui::TextEdit::multiline(&mut val),
+                                                )
+                                            } else {
+                                                ui.add_sized(
+                                                    [edit_w, 20.0],
+                                                    egui::TextEdit::singleline(&mut val),
+                                                )
+                                            }
+                                            .labelled_by(label_resp.id);
+                                            if resp.changed() {
+                                                text_change = Some((idx, val.clone()));
+                                            }
+                                            self.text_edit_has_focus |= resp.has_focus();
+                                            lost_focus |= resp.lost_focus();
+                                            let remove_resp = ui.small_button("×");
+                                            remove_resp.widget_info(|| {
+                                                egui::WidgetInfo::labeled(
+                                                    egui::accesskit::Role::Button,
+                                                    true,
+                                                    tr.btn_remove_entry,
+                                                )
+                                            });
+                                            if remove_resp
+                                                .on_hover_text(tr.btn_remove_entry)
+                                                .clicked()
+                                            {
+                                                remove_idx = Some(idx);
+                                            }
                                         });
-                                        if remove_resp.on_hover_text(tr.btn_remove_entry).clicked()
-                                        {
-                                            remove_idx = Some(idx);
-                                        }
                                     });
                                 }
                                 if ui.small_button(tr.btn_add_value).clicked() {
@@ -1158,6 +1191,7 @@ impl App {
                                     if resp.changed() {
                                         text_change = Some((idx, val, *is_content));
                                     }
+                                    self.text_edit_has_focus |= resp.has_focus();
                                     lost_focus |= resp.lost_focus();
                                     let remove_resp = ui.small_button("×");
                                     remove_resp.widget_info(|| {
@@ -1349,6 +1383,7 @@ impl App {
             });
         if cancel {
             self.pending_validation_save = None;
+            self.pending_action = None;
         } else if save_anyway {
             self.pending_validation_save = None;
             self.save_current_forced(save_as, ctx);
@@ -1382,7 +1417,7 @@ impl App {
     }
 
     fn render_unsaved_dialog(&mut self, ctx: &egui::Context) {
-        if self.active_save.is_some() {
+        if self.active_save.is_some() || self.pending_validation_save.is_some() {
             return;
         }
         let Some(action) = self.pending_action.clone() else {
@@ -1457,6 +1492,7 @@ impl eframe::App for App {
             self.poll_dropped_files(&ctx);
         }
         // NO-09 keyboard shortcuts (macOS menu carries accelerators too).
+        let undo_blocked = self.text_edit_has_focus;
         let shortcut = if saving {
             None
         } else {
@@ -1468,9 +1504,7 @@ impl eframe::App for App {
                     .find_map(|key| {
                         let action = shortcut_action(command, shift, key)?;
                         // Do not steal undo from a focused text field.
-                        if action == ShortcutAction::Undo
-                            && ctx.memory(|m| m.focused().is_some())
-                        {
+                        if action == ShortcutAction::Undo && undo_blocked {
                             return None;
                         }
                         i.consume_key(i.modifiers, key).then_some(action)
@@ -1504,15 +1538,14 @@ impl eframe::App for App {
                     }
                     menu::MenuAction::Save if !saving => self.save_current(false, &ctx),
                     menu::MenuAction::SaveAs if !saving => self.save_current(true, &ctx),
-                    menu::MenuAction::Undo
-                        if !saving && ctx.memory(|m| m.focused().is_none()) =>
-                    {
+                    menu::MenuAction::Undo if !saving && !undo_blocked => {
                         self.perform_undo();
                     }
                     _ => {}
                 }
             }
         }
+        self.text_edit_has_focus = false;
 
         self.ensure_preview_texture(&ctx);
 

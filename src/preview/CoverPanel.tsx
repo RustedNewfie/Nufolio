@@ -98,7 +98,7 @@ export function CoverPanel({
             }`}
           >
             <BookOpen className="w-7 h-7 mb-2.5" aria-hidden="true" />
-            <span>No images in this EPUB. Click {tr.btn_add_image} to import artwork.</span>
+            <span>{tr.label_no_image}</span>
           </div>
         )}
       </div>
@@ -139,6 +139,8 @@ export function CoverPanel({
                     <img
                       src={asset.objectUrl}
                       alt=""
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       onError={() => markBroken(asset.objectUrl)}
                       className="w-9 h-11 object-cover border border-current shrink-0 bg-white"

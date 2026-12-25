@@ -1,12 +1,16 @@
 import JSZip from 'jszip';
+import { triggerBlobDownload } from './download';
 
-export interface SourceFileEntry {
+export interface SourceFileManifestEntry {
   path: string;
-  content: string;
   group: 'Rust App' | 'Tests' | 'Packaging & CI' | 'Docs';
 }
 
-const rootRust = import.meta.glob(
+export interface SourceFileEntry extends SourceFileManifestEntry {
+  content: string;
+}
+
+const rawLoaders = import.meta.glob<string>(
   [
     '/Cargo.toml',
     '/build.rs',
@@ -27,10 +31,10 @@ const rootRust = import.meta.glob(
     '/SKILL.md',
     '/USER_GUIDE.md',
   ],
-  { query: '?raw', import: 'default', eager: true },
-) as Record<string, string>;
+  { query: '?raw', import: 'default', eager: false },
+);
 
-function classify(path: string): SourceFileEntry['group'] {
+function classify(path: string): SourceFileManifestEntry['group'] {
   if (path.startsWith('tests/') || path.startsWith('fuzz/')) return 'Tests';
   if (
     path.startsWith('scripts/') ||
@@ -43,33 +47,49 @@ function classify(path: string): SourceFileEntry['group'] {
   return 'Rust App';
 }
 
-export const RUST_SOURCE_FILES: SourceFileEntry[] = Object.entries(rootRust)
-  .map(([fullPath, content]) => {
+const loaderByPath = new Map<string, () => Promise<string>>();
+const contentCache = new Map<string, string>();
+
+export const RUST_SOURCE_MANIFEST: SourceFileManifestEntry[] = Object.entries(rawLoaders)
+  .map(([fullPath, loader]) => {
     const clean = fullPath.replace(/^\/+/, '');
-    return {
-      path: clean,
-      content,
-      group: classify(clean),
-    };
+    loaderByPath.set(clean, loader);
+    return { path: clean, group: classify(clean) };
   })
   .sort((a, b) => a.path.localeCompare(b.path));
 
+export async function loadRustSourceFile(path: string): Promise<string> {
+  const cached = contentCache.get(path);
+  if (cached !== undefined) return cached;
+  const loader = loaderByPath.get(path);
+  if (!loader) {
+    throw new Error(`Unknown source file: ${path}`);
+  }
+  const content = await loader();
+  contentCache.set(path, content);
+  return content;
+}
+
+export async function loadAllRustSourceFiles(): Promise<SourceFileEntry[]> {
+  return Promise.all(
+    RUST_SOURCE_MANIFEST.map(async (entry) => ({
+      ...entry,
+      content: await loadRustSourceFile(entry.path),
+    })),
+  );
+}
+
 export async function downloadRustSourceArchive(): Promise<void> {
+  const files = await loadAllRustSourceFiles();
+  const version = __APP_VERSION__;
   const zip = new JSZip();
-  for (const file of RUST_SOURCE_FILES) {
-    zip.file(`Nufolio-v0.0.7/${file.path}`, file.content);
+  for (const file of files) {
+    zip.file(`Nufolio-v${version}/${file.path}`, file.content);
   }
   const blob = await zip.generateAsync({
     type: 'blob',
     compression: 'DEFLATE',
     compressionOptions: { level: 9 },
   });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'Nufolio-v0.0.7-rust-source.zip';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  triggerBlobDownload(blob, `Nufolio-v${version}-rust-source.zip`, 1000);
 }

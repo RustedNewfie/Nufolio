@@ -331,6 +331,23 @@ fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>) {
             }
             continue;
         }
+        // Skip CSS quoted strings outside url(...) so literal "url(...)" is ignored.
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let q = bytes[i];
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == q {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
         if lower_bytes[i..].starts_with(b"url(") {
             let prev_ok = i == 0
                 || !(bytes[i - 1].is_ascii_alphanumeric()
@@ -365,11 +382,36 @@ fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>) {
                 } else {
                     let val_start = j;
                     let mut k = j;
-                    while k < bytes.len() && bytes[k] != b')' {
+                    let mut has_escape = false;
+                    while k < bytes.len() {
+                        if bytes[k] == b'\\' && k + 1 < bytes.len() {
+                            has_escape = true;
+                            k += 2;
+                            continue;
+                        }
+                        if bytes[k] == b')' {
+                            break;
+                        }
                         k += 1;
                     }
                     if k < bytes.len() {
-                        push_resolved_ref(doc_path, &css[val_start..k], out);
+                        if has_escape {
+                            let mut unescaped = String::with_capacity(k - val_start);
+                            let mut seg_start = val_start;
+                            let mut p = val_start;
+                            while p < k {
+                                if bytes[p] == b'\\' && p + 1 < k {
+                                    unescaped.push_str(&css[seg_start..p]);
+                                    p += 1;
+                                    seg_start = p;
+                                }
+                                p += 1;
+                            }
+                            unescaped.push_str(&css[seg_start..k]);
+                            push_resolved_ref(doc_path, &unescaped, out);
+                        } else {
+                            push_resolved_ref(doc_path, &css[val_start..k], out);
+                        }
                     }
                     i = (k + 1).min(bytes.len());
                     continue;
