@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Code2, Download, Palette } from 'lucide-react';
 import { AboutModal } from './preview/AboutModal';
 import { EInkEditorPreview } from './preview/EInkEditorPreview';
@@ -16,7 +16,12 @@ export default function App() {
   const [showAbout, setShowAbout] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
-  const [statusNotice, setStatusNotice] = useState<{ id: number; text: string } | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{
+    id: number;
+    kind?: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const downloadedTimerRef = useRef<number | null>(null);
 
   const isDark = prefs.theme === 'dark';
   const tr = getTranslations(prefs.language);
@@ -24,6 +29,14 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
+
+  useEffect(() => {
+    return () => {
+      if (downloadedTimerRef.current !== null) {
+        window.clearTimeout(downloadedTimerRef.current);
+      }
+    };
+  }, []);
 
   const updatePrefs = (next: Prefs) => {
     setPrefs(next);
@@ -35,7 +48,20 @@ export default function App() {
     try {
       await downloadRustSourceArchive();
       setDownloaded(true);
-      window.setTimeout(() => setDownloaded(false), 1800);
+      if (downloadedTimerRef.current !== null) {
+        window.clearTimeout(downloadedTimerRef.current);
+      }
+      downloadedTimerRef.current = window.setTimeout(() => {
+        setDownloaded(false);
+        downloadedTimerRef.current = null;
+      }, 1800);
+    } catch (err) {
+      setDownloaded(false);
+      setStatusNotice((prev) => ({
+        id: (prev?.id ?? 0) + 1,
+        kind: 'error',
+        text: `Source archive download failed: ${err instanceof Error ? err.message : String(err)}`,
+      }));
     } finally {
       setDownloading(false);
     }
@@ -160,6 +186,7 @@ export default function App() {
           savePrefs(prefs);
           setStatusNotice((prev) => ({
             id: (prev?.id ?? 0) + 1,
+            kind: 'success',
             text: tr.msg_saved_defaults,
           }));
         }}

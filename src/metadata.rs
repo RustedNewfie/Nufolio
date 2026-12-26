@@ -6,7 +6,7 @@ use quick_xml::{
     Reader, Writer, XmlVersion,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{Cursor, Write},
 };
 
@@ -76,6 +76,31 @@ impl OpfDocument {
     pub fn purge_manifest_extra_attrs(&mut self, ids: &[String]) {
         self.manifest_extra_attrs
             .retain(|(id, _), _| !ids.contains(id));
+    }
+
+    /// Drops preserved extra manifest attributes for specific `(id, occurrence)`
+    /// pairs and shifts surviving higher-occurrence keys down so duplicate-ID
+    /// items at unrelated paths keep their own attributes (AUD-17).
+    pub fn purge_and_reindex_manifest_extra_attrs(&mut self, removed: &[(String, usize)]) {
+        if removed.is_empty() {
+            return;
+        }
+        let mut removed_by_id: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+        for (id, occ) in removed {
+            removed_by_id.entry(id.as_str()).or_default().insert(*occ);
+        }
+        let old = std::mem::take(&mut self.manifest_extra_attrs);
+        for ((id, occ), attrs) in old {
+            if let Some(dropped) = removed_by_id.get(id.as_str()) {
+                if dropped.contains(&occ) {
+                    continue;
+                }
+                let shift = dropped.iter().filter(|&&d| d < occ).count();
+                self.manifest_extra_attrs.insert((id, occ - shift), attrs);
+            } else {
+                self.manifest_extra_attrs.insert((id, occ), attrs);
+            }
+        }
     }
 
     pub fn clear_cover_if_matches(&mut self, id: &str) {

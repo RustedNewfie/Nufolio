@@ -1,4 +1,4 @@
-import { type RefObject, useEffect } from 'react';
+import { type RefObject, useEffect, useRef } from 'react';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -18,6 +18,11 @@ export function useModalFocusTrap(
   containerRef: RefObject<HTMLElement | null>,
   onEscape: () => void,
 ): void {
+  const onEscapeRef = useRef(onEscape);
+  useEffect(() => {
+    onEscapeRef.current = onEscape;
+  }, [onEscape]);
+
   useEffect(() => {
     if (!active) return;
 
@@ -34,7 +39,7 @@ export function useModalFocusTrap(
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onEscape();
+        onEscapeRef.current();
         return;
       }
       if (e.key !== 'Tab' || !containerRef.current) return;
@@ -67,5 +72,5 @@ export function useModalFocusTrap(
         previouslyFocused.focus();
       }
     };
-  }, [active, containerRef, onEscape]);
+  }, [active, containerRef]);
 }

@@ -683,7 +683,11 @@ fn is_svg_root_document(text: &str) -> bool {
                 return false;
             };
             s = rest[end + 3..].trim_start();
-        } else if s.len() >= 9 && s[..9].eq_ignore_ascii_case("<!doctype") {
+        } else if s
+            .as_bytes()
+            .get(..9)
+            .is_some_and(|head| head.eq_ignore_ascii_case(b"<!doctype"))
+        {
             // Skip past matching '>' respecting nested [...] internal subset and quotes.
             let bytes = s.as_bytes();
             let mut idx = 9usize;
@@ -819,7 +823,11 @@ fn has_external_doctype(text: &str) -> bool {
                 return false;
             };
             s = rest[end + 3..].trim_start();
-        } else if s.len() >= 9 && s[..9].eq_ignore_ascii_case("<!doctype") {
+        } else if s
+            .as_bytes()
+            .get(..9)
+            .is_some_and(|head| head.eq_ignore_ascii_case(b"<!doctype"))
+        {
             let bytes = s.as_bytes();
             let mut idx = 9usize;
             let mut bracket_depth = 0usize;

@@ -60,6 +60,11 @@ struct ActiveSave {
     rx: Receiver<EpubResult<(EpubBook, SaveReport)>>,
 }
 
+struct PendingPreviewDecode {
+    path: String,
+    rx: Receiver<Result<egui::ColorImage, String>>,
+}
+
 /// Returns localized safety warnings shown before deleting an image (NO-08).
 pub fn remove_image_warnings(
     tr: &i18n::Translations,
@@ -150,6 +155,8 @@ pub struct App {
     cached_images: Vec<ImageAsset>,
     cached_validation: Option<(u64, Vec<ValidationIssue>, Vec<String>)>,
     cached_opf_xml: Option<(u64, String)>,
+    cached_remove_warnings: Option<(u64, String, i18n::Language, Vec<(LogKind, String)>)>,
+    pending_preview_decode: Option<PendingPreviewDecode>,
     header_buttons_w: f32,
     active_save: Option<ActiveSave>,
     allow_close: bool,
@@ -231,6 +238,8 @@ impl App {
             cached_images: Vec::new(),
             cached_validation: None,
             cached_opf_xml: None,
+            cached_remove_warnings: None,
+            pending_preview_decode: None,
             header_buttons_w: 580.0,
             active_save: None,
             allow_close: false,
@@ -274,6 +283,15 @@ impl App {
             .unwrap_or_default();
     }
 
+    fn reset_transient_book_state(&mut self) {
+        self.pending_remove_image = None;
+        self.pending_validation_save = None;
+        self.text_edit_snapshot_taken = false;
+        self.cached_remove_warnings = None;
+        self.pending_preview_decode = None;
+        self.active_tab = EditorTab::Metadata;
+    }
+
     pub fn open_epub_path(&mut self, path: &Path) {
         match EpubBook::open(path) {
             Ok(book) => {
@@ -285,6 +303,7 @@ impl App {
                     .map(|i| i.archive_path.clone());
                 self.cover_texture = None;
                 self.failed_preview_path = None;
+                self.reset_transient_book_state();
                 let msg = i18n::fill(
                     self.lang.tr().log_opened,
                     &[
@@ -336,6 +355,7 @@ impl App {
                 self.cached_images.clear();
                 self.cached_validation = None;
                 self.cached_opf_xml = None;
+                self.reset_transient_book_state();
                 self.push_log(LogKind::Info, self.lang.tr().log_closed);
             }
             PendingBookAction::CloseWindow => {
@@ -495,10 +515,12 @@ impl App {
             return;
         }
         self.text_edit_snapshot_taken = false;
+        self.pending_preview_decode = None;
         self.cover_texture = None;
         self.failed_preview_path = None;
         self.cached_validation = None;
         self.cached_opf_xml = None;
+        self.cached_remove_warnings = None;
         self.refresh_image_cache();
         let selected_valid = self.selected_image_path.as_deref().is_some_and(|sel| {
             self.cached_images
@@ -556,18 +578,69 @@ impl App {
         }
     }
 
+    fn poll_preview_decode(&mut self, ctx: &egui::Context) {
+        let Some(pending) = self.pending_preview_decode.as_ref() else {
+            return;
+        };
+        let path = pending.path.clone();
+        if self.selected_image_path.as_deref() != Some(path.as_str()) {
+            self.pending_preview_decode = None;
+            return;
+        }
+        match pending.rx.try_recv() {
+            Ok(Ok(color_image)) => {
+                let tex = ctx.load_texture(
+                    format!("preview_{path}"),
+                    color_image,
+                    egui::TextureOptions::LINEAR,
+                );
+                self.cover_texture = Some((path, tex));
+                self.failed_preview_path = None;
+                self.pending_preview_decode = None;
+            }
+            Ok(Err(err)) => {
+                self.cover_texture = None;
+                self.failed_preview_path = Some(path.clone());
+                self.pending_preview_decode = None;
+                self.push_log(
+                    LogKind::Warning,
+                    i18n::fill(
+                        self.lang.tr().err_image_rejected,
+                        &[("detail", &format!("{path}: {err}"))],
+                    ),
+                );
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => {
+                self.cover_texture = None;
+                self.failed_preview_path = Some(path);
+                self.pending_preview_decode = None;
+            }
+        }
+    }
+
     fn ensure_preview_texture(&mut self, ctx: &egui::Context) {
         const MAX_PREVIEW_TEXTURE_DIM: u32 = 2048;
+
+        self.poll_preview_decode(ctx);
 
         let Some(path) = self.selected_image_path.clone() else {
             self.cover_texture = None;
             self.failed_preview_path = None;
+            self.pending_preview_decode = None;
             return;
         };
         if self.cover_texture.as_ref().map(|(k, _)| k.as_str()) == Some(path.as_str()) {
             return;
         }
         if self.failed_preview_path.as_deref() == Some(path.as_str()) {
+            return;
+        }
+        if self
+            .pending_preview_decode
+            .as_ref()
+            .is_some_and(|p| p.path == path)
+        {
             return;
         }
         // RV-09: SVG/SVGZ cannot be raster-decoded by `image`; skip silently
@@ -609,8 +682,12 @@ impl App {
                 return;
             }
         };
-        let decode_result = {
-            image::ImageReader::new(std::io::Cursor::new(&bytes))
+        // AUD-14: offload raster decoding to a background thread so selecting
+        // large images never stalls the UI frame loop.
+        let (tx, rx) = mpsc::channel();
+        let repaint_ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let decode_result = image::ImageReader::new(std::io::Cursor::new(&bytes))
                 .with_guessed_format()
                 .map_err(|e| e.to_string())
                 .and_then(|mut reader| {
@@ -625,32 +702,14 @@ impl App {
                     } else {
                         decoded
                     };
-                    preview.to_rgba8()
-                })
-        };
-        match decode_result {
-            Ok(rgba) => {
-                let size = [rgba.width() as usize, rgba.height() as usize];
-                let tex = ctx.load_texture(
-                    format!("preview_{path}"),
-                    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
-                    egui::TextureOptions::LINEAR,
-                );
-                self.cover_texture = Some((path, tex));
-                self.failed_preview_path = None;
-            }
-            Err(err) => {
-                self.cover_texture = None;
-                self.failed_preview_path = Some(path.clone());
-                self.push_log(
-                    LogKind::Warning,
-                    i18n::fill(
-                        self.lang.tr().err_image_rejected,
-                        &[("detail", &format!("{path}: {err}"))],
-                    ),
-                );
-            }
-        }
+                    let rgba = preview.to_rgba8();
+                    let size = [rgba.width() as usize, rgba.height() as usize];
+                    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw())
+                });
+            let _ = tx.send(decode_result);
+            repaint_ctx.request_repaint();
+        });
+        self.pending_preview_decode = Some(PendingPreviewDecode { path, rx });
     }
 
     fn poll_dropped_files(&mut self, ctx: &egui::Context) {
@@ -975,6 +1034,7 @@ impl App {
         }
         let mut close_book_clicked = false;
         eink_card_frame(ui).show(ui, |ui| {
+            let prev_tab = self.active_tab;
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.active_tab, EditorTab::Metadata, tr.tab_metadata);
                 ui.selectable_value(&mut self.active_tab, EditorTab::AllTags, tr.tab_all_tags);
@@ -985,6 +1045,9 @@ impl App {
                     }
                 });
             });
+            if self.active_tab != prev_tab {
+                self.text_edit_snapshot_taken = false;
+            }
             ui.separator();
 
             // NO-05 validation panel: always visible above the editor.
@@ -1046,15 +1109,27 @@ impl App {
                                 if indices.is_empty() {
                                     let mut val = String::new();
                                     ui.push_id((tag, 0usize), |ui| {
-                                        let resp = ui
-                                            .text_edit_singleline(&mut val)
+                                        ui.horizontal(|ui| {
+                                            let edit_w = (ui.available_width() - 40.0).max(120.0);
+                                            let resp = if tag == "dc:description" {
+                                                ui.add_sized(
+                                                    [edit_w, 60.0],
+                                                    egui::TextEdit::multiline(&mut val),
+                                                )
+                                            } else {
+                                                ui.add_sized(
+                                                    [edit_w, 20.0],
+                                                    egui::TextEdit::singleline(&mut val),
+                                                )
+                                            }
                                             .labelled_by(label_resp.id);
-                                        if resp.changed() {
-                                            add_tag = Some(tag);
-                                            text_change = Some((usize::MAX, val));
-                                        }
-                                        self.text_edit_has_focus |= resp.has_focus();
-                                        lost_focus |= resp.lost_focus();
+                                            if resp.changed() {
+                                                add_tag = Some(tag);
+                                                text_change = Some((usize::MAX, val));
+                                            }
+                                            self.text_edit_has_focus |= resp.has_focus();
+                                            lost_focus |= resp.lost_focus();
+                                        });
                                     });
                                 }
                                 for (pos, idx) in indices.into_iter().enumerate() {
@@ -1124,12 +1199,14 @@ impl App {
                             }
                         }
                         if let Some(tag) = add_tag {
+                            self.text_edit_snapshot_taken = false;
                             book.edit_opf(|opf| {
                                 let uid = opf.alloc_uid();
                                 opf.metadata.push(MetaEntry::new_dc(uid, tag, ""));
                             });
                         }
                         if let Some(idx) = remove_idx {
+                            self.text_edit_snapshot_taken = false;
                             book.edit_opf(|opf| {
                                 if idx < opf.metadata.len() {
                                     opf.metadata.remove(idx);
@@ -1147,7 +1224,7 @@ impl App {
                         add_entry = true;
                     }
                     if let Some(book) = self.book.as_ref() {
-                        let rows: Vec<(String, String, bool)> = book
+                        let rows: Vec<(u64, String, String, bool)> = book
                             .opf()
                             .metadata
                             .iter()
@@ -1167,43 +1244,45 @@ impl App {
                                 } else {
                                     entry.value.clone()
                                 };
-                                (label, value, is_content)
+                                (entry.uid, label, value, is_content)
                             })
                             .collect();
                         egui::ScrollArea::vertical().show(ui, |ui| {
-                            for (idx, (label, value, is_content)) in rows.iter().enumerate() {
-                                ui.horizontal(|ui| {
-                                    let label_resp = ui.add_sized(
-                                        [170.0, 20.0],
-                                        egui::Label::new(
-                                            egui::RichText::new(label.clone()).monospace(),
-                                        )
-                                        .truncate(),
-                                    );
-                                    let edit_w = (ui.available_width() - 40.0).max(120.0);
-                                    let mut val = value.clone();
-                                    let resp = ui
-                                        .add_sized(
-                                            [edit_w, 20.0],
-                                            egui::TextEdit::singleline(&mut val),
-                                        )
-                                        .labelled_by(label_resp.id);
-                                    if resp.changed() {
-                                        text_change = Some((idx, val, *is_content));
-                                    }
-                                    self.text_edit_has_focus |= resp.has_focus();
-                                    lost_focus |= resp.lost_focus();
-                                    let remove_resp = ui.small_button("×");
-                                    remove_resp.widget_info(|| {
-                                        egui::WidgetInfo::labeled(
-                                            egui::accesskit::Role::Button,
-                                            true,
-                                            tr.btn_remove_entry,
-                                        )
+                            for (idx, (uid, label, value, is_content)) in rows.iter().enumerate() {
+                                ui.push_id(*uid, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let label_resp = ui.add_sized(
+                                            [170.0, 20.0],
+                                            egui::Label::new(
+                                                egui::RichText::new(label.clone()).monospace(),
+                                            )
+                                            .truncate(),
+                                        );
+                                        let edit_w = (ui.available_width() - 40.0).max(120.0);
+                                        let mut val = value.clone();
+                                        let resp = ui
+                                            .add_sized(
+                                                [edit_w, 20.0],
+                                                egui::TextEdit::singleline(&mut val),
+                                            )
+                                            .labelled_by(label_resp.id);
+                                        if resp.changed() {
+                                            text_change = Some((idx, val, *is_content));
+                                        }
+                                        self.text_edit_has_focus |= resp.has_focus();
+                                        lost_focus |= resp.lost_focus();
+                                        let remove_resp = ui.small_button("×");
+                                        remove_resp.widget_info(|| {
+                                            egui::WidgetInfo::labeled(
+                                                egui::accesskit::Role::Button,
+                                                true,
+                                                tr.btn_remove_entry,
+                                            )
+                                        });
+                                        if remove_resp.on_hover_text(tr.btn_remove_entry).clicked() {
+                                            remove_idx = Some(idx);
+                                        }
                                     });
-                                    if remove_resp.on_hover_text(tr.btn_remove_entry).clicked() {
-                                        remove_idx = Some(idx);
-                                    }
                                 });
                             }
                         });
@@ -1226,10 +1305,14 @@ impl App {
                             }
                         }
                         if add_entry {
-                            let uid = book.opf_mut().alloc_uid();
-                            book.add_meta_entry(MetaEntry::new_dc(uid, "dc:subject", ""));
+                            self.text_edit_snapshot_taken = false;
+                            book.edit_opf(|opf| {
+                                let uid = opf.alloc_uid();
+                                opf.metadata.push(MetaEntry::new_dc(uid, "dc:subject", ""));
+                            });
                         }
                         if let Some(idx) = remove_idx {
+                            self.text_edit_snapshot_taken = false;
                             book.edit_opf(|opf| {
                                 if idx < opf.metadata.len() {
                                     opf.metadata.remove(idx);
@@ -1259,20 +1342,33 @@ impl App {
         };
         let tr = self.lang.tr();
         let is_dark = self.prefs.theme.is_dark();
+        let rev = self.book.as_ref().map(EpubBook::edit_revision).unwrap_or(0);
+        let cache_hit = self
+            .cached_remove_warnings
+            .as_ref()
+            .is_some_and(|(r, p, l, _)| *r == rev && p == &path_to_remove && *l == self.lang);
+        if !cache_hit {
+            let computed = self
+                .cached_images
+                .iter()
+                .find(|a| a.archive_path == path_to_remove)
+                .map(|a| {
+                    remove_image_warning_items(
+                        self.book.as_ref(),
+                        tr,
+                        &path_to_remove,
+                        a.is_cover,
+                        a.xhtml_refs,
+                    )
+                })
+                .unwrap_or_default();
+            self.cached_remove_warnings = Some((rev, path_to_remove.clone(), self.lang, computed));
+        }
         let warnings = self
-            .cached_images
-            .iter()
-            .find(|a| a.archive_path == path_to_remove)
-            .map(|a| {
-                remove_image_warning_items(
-                    self.book.as_ref(),
-                    tr,
-                    &path_to_remove,
-                    a.is_cover,
-                    a.xhtml_refs,
-                )
-            })
-            .unwrap_or_default();
+            .cached_remove_warnings
+            .as_ref()
+            .map(|(_, _, _, w)| w.as_slice())
+            .unwrap_or(&[]);
         let mut removed_result: Option<EpubResult<Vec<crate::epub::BookWarning>>> = None;
         egui::Window::new(tr.remove_image_title)
             .collapsible(false)
@@ -1284,7 +1380,7 @@ impl App {
                     tr.remove_image_prompt,
                     &[("path", &path_to_remove)],
                 ));
-                for (kind, warning) in &warnings {
+                for (kind, warning) in warnings {
                     ui.add_space(4.0);
                     ui.colored_label(log_line_color(*kind, is_dark), warning);
                 }
@@ -1317,6 +1413,9 @@ impl App {
                     }
                 });
             });
+        if self.pending_remove_image.is_none() {
+            self.cached_remove_warnings = None;
+        }
 
         match removed_result {
             Some(Ok(dangling)) => {
@@ -1351,10 +1450,17 @@ impl App {
             return;
         };
         let tr = self.lang.tr();
+        if let Some(book) = self.book.as_ref() {
+            let rev = book.edit_revision();
+            if self.cached_validation.as_ref().map(|(r, _, _)| *r) != Some(rev) {
+                self.cached_validation =
+                    Some((rev, book.validate(), book.opf().nested_flatten_warnings()));
+            }
+        }
         let issues: Vec<String> = self
-            .book
+            .cached_validation
             .as_ref()
-            .map(|b| b.validate().iter().map(|i| i.localize(tr)).collect())
+            .map(|(_, list, _)| list.iter().map(|i| i.localize(tr)).collect())
             .unwrap_or_default();
         let mut save_anyway = false;
         let mut cancel = false;

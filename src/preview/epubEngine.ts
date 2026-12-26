@@ -21,6 +21,12 @@ export interface ManifestItem {
   extraAttrs?: Record<string, string>;
 }
 
+export interface NestedMetaXmlEntry {
+  value: string;
+  attrsJson: string;
+  rawXml: string;
+}
+
 export interface OpfDocument {
   version: EpubVersion;
   packageAttrs: Record<string, string>;
@@ -30,6 +36,7 @@ export interface OpfDocument {
   spineRaw: string;
   guideRaw: string | null;
   extraSectionsRaw?: string[];
+  nestedMetaXml?: Record<number, NestedMetaXmlEntry>;
   nestedFlattenWarnings?: string[];
   nextUid: number;
 }
@@ -428,6 +435,83 @@ export function sniffImageMediaType(bytes: Uint8Array): string | null {
   return null;
 }
 
+export const MAX_IMAGE_DIMENSION = 16_384;
+
+/**
+ * Walks ISOBMFF boxes strictly (`meta` -> `iprp` -> `ipco` -> `ispe`) so
+ * literal "ispe" bytes elsewhere cannot spoof AVIF dimensions (AUD-13).
+ */
+export function avifDimensions(bytes: Uint8Array): { width: number; height: number } | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const readBox = (
+    start: number,
+    endLimit: number,
+  ): { type: string; payloadStart: number; payloadEnd: number; next: number } | null => {
+    if (start + 8 > endLimit) return null;
+    const size32 = view.getUint32(start, false);
+    const type = String.fromCharCode(
+      bytes[start + 4],
+      bytes[start + 5],
+      bytes[start + 6],
+      bytes[start + 7],
+    );
+    let headerLen = 8;
+    let totalLen = size32;
+    if (size32 === 0) {
+      totalLen = endLimit - start;
+    } else if (size32 === 1) {
+      if (start + 16 > endLimit) return null;
+      const hi = view.getUint32(start + 8, false);
+      const lo = view.getUint32(start + 12, false);
+      if (hi > 0) return null; // Beyond 4 GiB exceeds safe in-memory bounds.
+      headerLen = 16;
+      totalLen = lo;
+    }
+    if (totalLen < headerLen) return null;
+    const next = start + totalLen;
+    if (next > endLimit) return null;
+    return { type, payloadStart: start + headerLen, payloadEnd: next, next };
+  };
+
+  let pos = 0;
+  while (pos < bytes.byteLength) {
+    const top = readBox(pos, bytes.byteLength);
+    if (!top) break;
+    if (top.type === 'meta' && top.payloadEnd - top.payloadStart >= 4) {
+      // `meta` is a FullBox: skip 4-byte version/flags.
+      let mpos = top.payloadStart + 4;
+      while (mpos < top.payloadEnd) {
+        const metaChild = readBox(mpos, top.payloadEnd);
+        if (!metaChild) break;
+        if (metaChild.type === 'iprp') {
+          let ppos = metaChild.payloadStart;
+          while (ppos < metaChild.payloadEnd) {
+            const iprpChild = readBox(ppos, metaChild.payloadEnd);
+            if (!iprpChild) break;
+            if (iprpChild.type === 'ipco') {
+              let cpos = iprpChild.payloadStart;
+              while (cpos < iprpChild.payloadEnd) {
+                const ipcoChild = readBox(cpos, iprpChild.payloadEnd);
+                if (!ipcoChild) break;
+                if (ipcoChild.type === 'ispe' && ipcoChild.payloadEnd - ipcoChild.payloadStart >= 12) {
+                  const width = view.getUint32(ipcoChild.payloadStart + 4, false);
+                  const height = view.getUint32(ipcoChild.payloadStart + 8, false);
+                  return { width, height };
+                }
+                cpos = ipcoChild.next;
+              }
+            }
+            ppos = iprpChild.next;
+          }
+        }
+        mpos = metaChild.next;
+      }
+    }
+    pos = top.next;
+  }
+  return null;
+}
+
 export function validateImageBytes(
   fileName: string,
   mediaType: string,
@@ -460,6 +544,20 @@ export function validateImageBytes(
   const sniffed = sniffImageMediaType(bytes);
   if (sniffed !== mediaType) {
     return `${fileName}: file signature (${sniffed ?? 'unknown'}) does not match ${mediaType}`;
+  }
+  if (mediaType === 'image/avif') {
+    const dims = avifDimensions(bytes);
+    if (!dims) {
+      return `${fileName}: invalid or missing AVIF ispe dimensions box`;
+    }
+    if (
+      dims.width < 1 ||
+      dims.height < 1 ||
+      dims.width > MAX_IMAGE_DIMENSION ||
+      dims.height > MAX_IMAGE_DIMENSION
+    ) {
+      return `${fileName}: AVIF dimensions ${dims.width}×${dims.height} exceed allowed bounds (1–${MAX_IMAGE_DIMENSION})`;
+    }
   }
   return null;
 }
@@ -715,6 +813,48 @@ export function touchModifiedNow(opf: OpfDocument): OpfDocument {
   return setMetaProperty(opf, 'dcterms:modified', iso);
 }
 
+function stableAttrsJson(attrs: Record<string, string>): string {
+  const sorted: Record<string, string> = {};
+  for (const key of Object.keys(attrs).sort()) {
+    sorted[key] = attrs[key];
+  }
+  return JSON.stringify(sorted);
+}
+
+function flattenElementText(el: Element): string {
+  const chunks: string[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === 3 /* TEXT_NODE */ || node.nodeType === 4 /* CDATA_SECTION_NODE */) {
+      const txt = node.nodeValue ?? '';
+      if (txt) chunks.push(txt);
+    } else if (node.nodeType === 1 /* ELEMENT_NODE */) {
+      if (chunks.length > 0 && !/\s$/.test(chunks[chunks.length - 1])) {
+        chunks.push(' ');
+      }
+      for (const child of Array.from(node.childNodes)) {
+        walk(child);
+      }
+    }
+  };
+  for (const child of Array.from(el.childNodes)) {
+    walk(child);
+  }
+  return chunks.join('').replace(/\s+/g, ' ').trim();
+}
+
+export function getNestedFlattenWarnings(opf: OpfDocument): string[] {
+  if (!opf.nestedMetaXml) return opf.nestedFlattenWarnings ?? [];
+  const out: string[] = [];
+  for (const entry of opf.metadata) {
+    const saved = opf.nestedMetaXml[entry.uid];
+    if (!saved) continue;
+    if (entry.value !== saved.value || stableAttrsJson(entry.attrs) !== saved.attrsJson) {
+      if (!out.includes(entry.name)) out.push(entry.name);
+    }
+  }
+  return out;
+}
+
 export function parseOpfXml(xmlText: string): OpfDocument {
   const parser = new DOMParser();
   const doc = parser.parseFromString(xmlText, 'application/xml');
@@ -731,14 +871,45 @@ export function parseOpfXml(xmlText: string): OpfDocument {
     packageAttrs[attr.name] = attr.value;
   }
   if (!packageAttrs.xmlns) packageAttrs.xmlns = 'http://www.idpf.org/2007/opf';
-  const version: EpubVersion = (packageAttrs.version ?? '3.0').trim().startsWith('2')
-    ? '2.0'
-    : '3.0';
+  const rawVersion = (packageAttrs.version ?? '3.0').trim();
+  let version: EpubVersion;
+  if (/^2(\.\d+)?$/.test(rawVersion)) {
+    version = '2.0';
+  } else if (/^3(\.\d+)?$/.test(rawVersion)) {
+    version = '3.0';
+  } else {
+    throw new Error(`Unsupported OPF version: "${rawVersion}" (expected 2.x or 3.x)`);
+  }
 
-  const metaEl = Array.from(pkg.children).find((el) => el.localName === 'metadata');
+  const serializer = new XMLSerializer();
+  let metaEl: Element | undefined;
+  let manifestEl: Element | undefined;
+  let spineEl: Element | undefined;
+  let guideEl: Element | undefined;
+  const extraSectionsRaw: string[] = [];
+
+  for (const el of Array.from(pkg.children)) {
+    if (el.localName === 'metadata' && !metaEl) {
+      metaEl = el;
+    } else if (el.localName === 'manifest' && !manifestEl) {
+      manifestEl = el;
+    } else if (el.localName === 'spine' && !spineEl) {
+      spineEl = el;
+    } else if (el.localName === 'guide' && !guideEl) {
+      guideEl = el;
+    } else {
+      // Preserve unknown and duplicate package-level sections verbatim (AUD-12).
+      extraSectionsRaw.push(serializer.serializeToString(el));
+    }
+  }
+
+  if (!spineEl) {
+    throw new Error('OPF is missing required <spine> element');
+  }
+
   const metadataAttrs: Record<string, string> = {};
   const metadata: MetaEntry[] = [];
-  const nestedFlattenWarnings: string[] = [];
+  const nestedMetaXml: Record<number, NestedMetaXmlEntry> = {};
   let nextUid = 1;
   if (metaEl) {
     for (const attr of Array.from(metaEl.attributes)) {
@@ -757,14 +928,21 @@ export function parseOpfXml(xmlText: string): OpfDocument {
             : child.tagName.startsWith('dc:')
               ? 'dc'
               : 'other';
-      if (child.children.length > 0 && !nestedFlattenWarnings.includes(child.tagName)) {
-        nestedFlattenWarnings.push(child.tagName);
+      const uid = nextUid++;
+      const hasNested = child.children.length > 0;
+      const value = hasNested ? flattenElementText(child) : (child.textContent ?? '').trim();
+      if (hasNested) {
+        nestedMetaXml[uid] = {
+          value,
+          attrsJson: stableAttrsJson(attrs),
+          rawXml: serializer.serializeToString(child),
+        };
       }
       metadata.push({
-        uid: nextUid++,
+        uid,
         kind,
         name: child.tagName,
-        value: (child.textContent ?? '').trim(),
+        value,
         attrs,
       });
     }
@@ -773,7 +951,6 @@ export function parseOpfXml(xmlText: string): OpfDocument {
     metadataAttrs['xmlns:dc'] = 'http://purl.org/dc/elements/1.1/';
   }
 
-  const manifestEl = Array.from(pkg.children).find((el) => el.localName === 'manifest');
   const manifest: ManifestItem[] = [];
   if (manifestEl) {
     for (const item of Array.from(manifestEl.children)) {
@@ -800,29 +977,16 @@ export function parseOpfXml(xmlText: string): OpfDocument {
     }
   }
 
-  const serializer = new XMLSerializer();
-  const spineEl = Array.from(pkg.children).find((el) => el.localName === 'spine');
-  const guideEl = Array.from(pkg.children).find((el) => el.localName === 'guide');
-  const extraSectionsRaw = Array.from(pkg.children)
-    .filter(
-      (el) =>
-        el.localName !== 'metadata' &&
-        el.localName !== 'manifest' &&
-        el.localName !== 'spine' &&
-        el.localName !== 'guide',
-    )
-    .map((el) => serializer.serializeToString(el));
-
   return {
     version,
     packageAttrs,
     metadataAttrs,
     metadata,
     manifest,
-    spineRaw: spineEl ? serializer.serializeToString(spineEl) : '<spine/>',
+    spineRaw: serializer.serializeToString(spineEl),
     guideRaw: guideEl ? serializer.serializeToString(guideEl) : null,
     extraSectionsRaw: extraSectionsRaw.length > 0 ? extraSectionsRaw : undefined,
-    nestedFlattenWarnings: nestedFlattenWarnings.length > 0 ? nestedFlattenWarnings : undefined,
+    nestedMetaXml: Object.keys(nestedMetaXml).length > 0 ? nestedMetaXml : undefined,
     nextUid,
   };
 }
@@ -836,6 +1000,14 @@ export function serializeOpfXml(opf: OpfDocument): string {
     .join(' ');
 
   const metaLines = opf.metadata.map((entry) => {
+    const savedNested = opf.nestedMetaXml?.[entry.uid];
+    if (
+      savedNested &&
+      entry.value === savedNested.value &&
+      stableAttrsJson(entry.attrs) === savedNested.attrsJson
+    ) {
+      return `    ${savedNested.rawXml}`;
+    }
     const attrStr = Object.entries(entry.attrs)
       .filter(([, v]) => v !== undefined)
       .map(([k, v]) => ` ${k}="${escapeXml(v)}"`)
@@ -1059,6 +1231,10 @@ export async function measureImageSize(
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
+      if (img.naturalWidth > MAX_IMAGE_DIMENSION || img.naturalHeight > MAX_IMAGE_DIMENSION) {
+        resolve({ objectUrl });
+        return;
+      }
       resolve({ width: img.naturalWidth, height: img.naturalHeight, objectUrl });
     };
     img.onerror = () => resolve({ objectUrl });
@@ -1066,7 +1242,7 @@ export async function measureImageSize(
   });
 }
 
-function isReferencingDoc(path: string): boolean {
+export function isReferencingDoc(path: string): boolean {
   const lower = path.toLowerCase();
   return (
     lower.endsWith('.xhtml') ||
@@ -1078,7 +1254,11 @@ function isReferencingDoc(path: string): boolean {
   );
 }
 
-function unescapeXmlRefValue(raw: string): string {
+function isValidXmlCodePoint(cp: number): boolean {
+  return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff);
+}
+
+export function unescapeXmlRefValue(raw: string): string {
   if (!raw.includes('&')) return raw;
   return raw.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (m, ent: string) => {
     switch (ent) {
@@ -1095,11 +1275,11 @@ function unescapeXmlRefValue(raw: string): string {
       default:
         if (ent.startsWith('#x')) {
           const cp = Number.parseInt(ent.slice(2), 16);
-          return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
+          return isValidXmlCodePoint(cp) ? String.fromCodePoint(cp) : m;
         }
         if (ent.startsWith('#')) {
           const cp = Number.parseInt(ent.slice(1), 10);
-          return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
+          return isValidXmlCodePoint(cp) ? String.fromCodePoint(cp) : m;
         }
         return m;
     }
@@ -1249,9 +1429,27 @@ export function extractDocumentReferences(docPath: string, text: string): Set<st
       continue;
     }
     if (text.startsWith('<!', lt)) {
-      const end = text.indexOf('>', lt + 2);
-      if (end < 0) break;
-      i = end + 1;
+      // Skip declarations respecting quotes and nested [...] internal subsets (AUD-16b).
+      let d = lt + 2;
+      let bracketDepth = 0;
+      let declQuote: string | null = null;
+      while (d < text.length) {
+        const ch = text[d];
+        if (declQuote) {
+          if (ch === declQuote) declQuote = null;
+        } else if (ch === '"' || ch === "'") {
+          declQuote = ch;
+        } else if (ch === '[') {
+          bracketDepth++;
+        } else if (ch === ']' && bracketDepth > 0) {
+          bracketDepth--;
+        } else if (ch === '>' && bracketDepth === 0) {
+          break;
+        }
+        d++;
+      }
+      if (d >= text.length) break;
+      i = d + 1;
       continue;
     }
     let j = lt + 1;
@@ -1274,7 +1472,7 @@ export function extractDocumentReferences(docPath: string, text: string): Set<st
       if (/^style([\s/>]|$)/i.test(tagBody) && !tagBody.trimEnd().endsWith('/')) {
         const closeMatch = text.slice(j + 1).search(/<\/style\s*>/i);
         if (closeMatch >= 0) {
-          scanCssUrls(out, docPath, text.slice(j + 1, j + 1 + closeMatch));
+          scanCssUrls(out, docPath, unescapeXmlRefValue(text.slice(j + 1, j + 1 + closeMatch)));
           i = j + 1 + closeMatch;
           continue;
         }
@@ -1472,6 +1670,14 @@ export function promoteOrphanImage(
     };
   }
   const mediaType = mimeForImageName(archivePath) ?? 'image/png';
+  const entryBytes = book.entries.get(archivePath);
+  if (!entryBytes) {
+    throw new Error(`Missing archive entry bytes for image: ${archivePath}`);
+  }
+  const validationError = validateImageBytes(archivePath, mediaType, entryBytes);
+  if (validationError) {
+    throw new Error(validationError);
+  }
   const fileName = archivePath.split('/').pop() ?? archivePath;
   const id = nextUniqueManifestId(book.opf, fileName);
   const href = relativeHrefFromOpf(book.opfPath, archivePath);
@@ -1508,9 +1714,26 @@ export async function exportMaxCompressedEpub(
   zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
 
   let entryCount = 1;
+  let totalBytes = MIMETYPE_TEXT.length;
   const seenLower = new Set<string>();
   for (const [path, bytes] of entries) {
     if (path === 'mimetype') continue;
+    if (entryCount + 1 > MAX_ARCHIVE_ENTRIES) {
+      throw new Error(
+        `Refusing to write EPUB with more than ${MAX_ARCHIVE_ENTRIES} archive entries`,
+      );
+    }
+    if (bytes.byteLength > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+      throw new Error(
+        `ZIP entry '${path}' exceeds maximum allowed uncompressed size (${MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)`,
+      );
+    }
+    totalBytes += bytes.byteLength;
+    if (totalBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new Error(
+        `EPUB archive exceeds maximum allowed uncompressed size (${MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)`,
+      );
+    }
     if (path.toLowerCase() === 'mimetype') {
       throw new Error(`Refusing to write non-canonical mimetype entry path: ${path}`);
     }

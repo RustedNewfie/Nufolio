@@ -9,7 +9,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   type EpubBook,
   MARC_RELATORS,
@@ -18,6 +18,7 @@ import {
   type ValidationMessage,
   getFirstDc,
   getMetaProperty,
+  getNestedFlattenWarnings,
   getSeriesInfo,
   setFirstDc,
   setMetaProperty,
@@ -132,7 +133,25 @@ export function MetadataPanel({
     .filter((m) => m.kind === 'dc' && m.name === 'dc:subject')
     .map((m) => m.value)
     .join(', ');
+  const [subjectsDraft, setSubjectsDraft] = useState(subjectsCsv);
+  const subjectsFocusedRef = useRef(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const nestedWarnings = getNestedFlattenWarnings(book.opf);
   const modifiedStamp = getMetaProperty(book.opf, 'dcterms:modified');
+
+  useEffect(() => {
+    if (!subjectsFocusedRef.current) {
+      setSubjectsDraft(subjectsCsv);
+    }
+  }, [subjectsCsv, book.opfPath, book.fileName]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const moveTag = (index: number, delta: number) => {
     const target = index + delta;
@@ -150,11 +169,19 @@ export function MetadataPanel({
       await navigator.clipboard.writeText(opfXml);
       setCopyError(false);
       setCopiedXml(true);
-      window.setTimeout(() => setCopiedXml(false), 1500);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedXml(false);
+        copyTimerRef.current = null;
+      }, 1500);
     } catch {
       setCopiedXml(false);
       setCopyError(true);
-      window.setTimeout(() => setCopyError(false), 2000);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopyError(false);
+        copyTimerRef.current = null;
+      }, 2000);
     }
   };
 
@@ -230,7 +257,7 @@ export function MetadataPanel({
 
       {/* Live Pre-Save EPUB Validation Bar */}
       <div className={`py-2.5 border-b text-xs ${dividerClass}`}>
-        {validationIssues.length === 0 && !(book.opf.nestedFlattenWarnings?.length) ? (
+        {validationIssues.length === 0 && nestedWarnings.length === 0 ? (
           <div className="flex items-center gap-2 text-green-800 dark:text-green-300 font-bold">
             <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{tr.validation_ok}</span>
@@ -252,9 +279,9 @@ export function MetadataPanel({
                 </ul>
               </div>
             )}
-            {book.opf.nestedFlattenWarnings && book.opf.nestedFlattenWarnings.length > 0 && (
+            {nestedWarnings.length > 0 && (
               <div className="space-y-1 text-amber-800 dark:text-amber-300">
-                {book.opf.nestedFlattenWarnings.map((name) => (
+                {nestedWarnings.map((name) => (
                   <p key={name} className="font-bold">
                     Editing {name} discards its nested XML markup on save.
                   </p>
@@ -525,9 +552,18 @@ export function MetadataPanel({
             </span>
             <input
               type="text"
-              value={subjectsCsv}
+              value={subjectsDraft}
+              onFocus={() => {
+                subjectsFocusedRef.current = true;
+              }}
+              onBlur={() => {
+                subjectsFocusedRef.current = false;
+                setSubjectsDraft(subjectsCsv);
+              }}
               onChange={(e) => {
-                const parts = e.target.value
+                const raw = e.target.value;
+                setSubjectsDraft(raw);
+                const parts = raw
                   .split(',')
                   .map((s) => s.trim())
                   .filter(Boolean);

@@ -30,7 +30,10 @@ import {
   clearCoverIfMatches,
   createSampleEpubBook,
   exportMaxCompressedEpub,
+  extractDocumentReferences,
   formatBytes,
+  getActiveCoverId,
+  isReferencingDoc,
   mimeForImageName,
   nextUniqueImageLocation,
   nextUniqueManifestId,
@@ -61,7 +64,7 @@ type PendingBookAction =
 interface EInkEditorPreviewProps {
   prefs: Prefs;
   onPrefsChange: (next: Prefs) => void;
-  externalNotice?: { id: number; text: string } | null;
+  externalNotice?: { id: number; kind?: LogKind; text: string } | null;
 }
 
 const MAX_UNDO_STEPS = 30;
@@ -100,6 +103,12 @@ export function EInkEditorPreview({
   const prevUrlsRef = useRef<string[]>([]);
   const dragDepthRef = useRef(0);
   const logSeqRef = useRef(1);
+  const justSavedTimerRef = useRef<number | null>(null);
+  const lastInventoryStructRef = useRef<{
+    entries: Map<string, Uint8Array> | null;
+    opfPath: string;
+    manifestSig: string;
+  }>({ entries: null, opfPath: '', manifestSig: '' });
 
   const pushLog = useCallback((kind: LogKind, text: string) => {
     setLog({ id: logSeqRef.current++, kind, text });
@@ -111,7 +120,7 @@ export function EInkEditorPreview({
 
   useEffect(() => {
     if (externalNotice) {
-      pushLog('success', externalNotice.text);
+      pushLog(externalNotice.kind ?? 'success', externalNotice.text);
     }
   }, [externalNotice, pushLog]);
 
@@ -142,10 +151,21 @@ export function EInkEditorPreview({
     };
   }, [pushLog]);
 
-  // Rebuild image inventory & revoke stale object URLs whenever book changes
+  const activeCoverId = useMemo(() => (book ? getActiveCoverId(book.opf) : null), [book]);
+  const manifestImageSig = useMemo(() => {
+    if (!book) return '';
+    return book.opf.manifest
+      .filter((i) => i.mediaType.toLowerCase().startsWith('image/'))
+      .map((i) => `${i.id}\0${i.href}\0${i.mediaType}`)
+      .join('\n');
+  }, [book]);
+
+  // Rebuild image inventory & revoke stale object URLs only when entries,
+  // opfPath, or image manifest entries actually change (AUD-05).
   useEffect(() => {
     let cancelled = false;
     if (!book) {
+      lastInventoryStructRef.current = { entries: null, opfPath: '', manifestSig: '' };
       prevUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
       prevUrlsRef.current = [];
       setImages([]);
@@ -153,30 +173,69 @@ export function EInkEditorPreview({
       return;
     }
 
-    buildImageInventory(book).then((inv) => {
-      if (cancelled) {
-        inv.forEach((i) => URL.revokeObjectURL(i.objectUrl));
-        return;
-      }
-      prevUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
-      prevUrlsRef.current = inv.map((i) => i.objectUrl);
-      setImages(inv);
-      setSelectedImgPath((prev) => {
-        if (prev && inv.some((i) => i.archivePath === prev)) return prev;
-        return inv.find((i) => i.isCover)?.archivePath ?? inv[0]?.archivePath ?? null;
+    const prevStruct = lastInventoryStructRef.current;
+    if (
+      prevStruct.entries === book.entries &&
+      prevStruct.opfPath === book.opfPath &&
+      prevStruct.manifestSig === manifestImageSig
+    ) {
+      // Only cover metadata (or unrelated text fields) may have changed —
+      // update isCover flags in-place without revoking or recreating Blob URLs.
+      setImages((prev) => {
+        const next = prev
+          .map((asset) => {
+            const isCover = !asset.isOrphan && asset.id === activeCoverId;
+            return isCover === asset.isCover ? asset : { ...asset, isCover };
+          })
+          .sort((a, b) => Number(b.isCover) - Number(a.isCover) || a.archivePath.localeCompare(b.archivePath));
+        const changed =
+          next.length !== prev.length || next.some((item, idx) => item !== prev[idx]);
+        return changed ? next : prev;
       });
-    });
+      return;
+    }
+
+    lastInventoryStructRef.current = {
+      entries: book.entries,
+      opfPath: book.opfPath,
+      manifestSig: manifestImageSig,
+    };
+
+    buildImageInventory(book)
+      .then((inv) => {
+        if (cancelled) {
+          inv.forEach((i) => URL.revokeObjectURL(i.objectUrl));
+          return;
+        }
+        prevUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+        prevUrlsRef.current = inv.map((i) => i.objectUrl);
+        setImages(inv);
+        setSelectedImgPath((prev) => {
+          if (prev && inv.some((i) => i.archivePath === prev)) return prev;
+          return inv.find((i) => i.isCover)?.archivePath ?? inv[0]?.archivePath ?? null;
+        });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        pushLog(
+          'error',
+          `Failed to scan EPUB images: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [book]);
+  }, [book, book?.entries, book?.opfPath, manifestImageSig, activeCoverId, pushLog]);
 
-  // Revoke remaining object URLs on unmount (REV-01)
+  // Revoke remaining object URLs and pending timers on unmount (REV-01, AUD-20)
   useEffect(() => {
     return () => {
       prevUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
       prevUrlsRef.current = [];
+      if (justSavedTimerRef.current !== null) {
+        window.clearTimeout(justSavedTimerRef.current);
+      }
     };
   }, []);
 
@@ -249,10 +308,17 @@ export function EInkEditorPreview({
           pushLog('info', 'Closed current EPUB.');
           break;
         case 'load-sample': {
-          const sample = await createSampleEpubBook();
-          setDocState({ book: sample, history: [] });
-          setActiveTab('metadata');
-          pushLog('info', `Loaded sample ${sample.fileName} · EPUB ${sample.opf.version}`);
+          try {
+            const sample = await createSampleEpubBook();
+            setDocState({ book: sample, history: [] });
+            setActiveTab('metadata');
+            pushLog('info', `Loaded sample ${sample.fileName} · EPUB ${sample.opf.version}`);
+          } catch (err) {
+            pushLog(
+              'error',
+              `Could not load sample EPUB: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
           break;
         }
       }
@@ -296,7 +362,13 @@ export function EInkEditorPreview({
             : prev,
         );
         setJustSaved(true);
-        window.setTimeout(() => setJustSaved(false), 1600);
+        if (justSavedTimerRef.current !== null) {
+          window.clearTimeout(justSavedTimerRef.current);
+        }
+        justSavedTimerRef.current = window.setTimeout(() => {
+          setJustSaved(false);
+          justSavedTimerRef.current = null;
+        }, 1600);
         const sign = result.savingsPct >= 0 ? '−' : '+';
         pushLog(
           'success',
@@ -406,7 +478,16 @@ export function EInkEditorPreview({
       );
       return;
     }
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch (err) {
+      pushLog(
+        'error',
+        `Failed to read image "${file.name}": ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return;
+    }
     const validationErr = validateImageBytes(file.name, mediaType, bytes);
     if (validationErr) {
       pushLog('error', validationErr);
@@ -436,15 +517,20 @@ export function EInkEditorPreview({
   const handleSetCover = (asset: ImageAsset) => {
     if (!book) return;
     if (asset.isOrphan) {
-      const assignedId = nextUniqueManifestId(book.opf, asset.archivePath);
-      mutateBook((prev) =>
-        promoteOrphanImage(prev, asset.archivePath, true, prefs.writeEpub2CoverMeta).book,
-      );
-      setSelectedImgPath(asset.archivePath);
-      pushLog(
-        'success',
-        `Promoted orphan '${asset.archivePath}' (${assignedId}) and set as cover.`,
-      );
+      try {
+        const promoted = promoteOrphanImage(book, asset.archivePath, true, prefs.writeEpub2CoverMeta);
+        mutateBook(() => promoted.book);
+        setSelectedImgPath(asset.archivePath);
+        pushLog(
+          'success',
+          `Promoted orphan '${asset.archivePath}' (${promoted.id}) and set as cover.`,
+        );
+      } catch (err) {
+        pushLog(
+          'error',
+          `Could not promote orphan '${asset.archivePath}': ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
       return;
     }
     mutateBook((prev) => ({
@@ -461,22 +547,41 @@ export function EInkEditorPreview({
   const confirmRemoveImage = () => {
     if (!book || !pendingRemove) return;
     const targetPath = pendingRemove.archivePath;
+    const decoder = new TextDecoder();
+    const danglingDocs: string[] = [];
+    if (
+      book.opf.guideRaw &&
+      extractDocumentReferences(book.opfPath, book.opf.guideRaw).has(targetPath)
+    ) {
+      danglingDocs.push(book.opfPath);
+    }
+    for (const [p, bytes] of book.entries) {
+      if (isReferencingDoc(p) && extractDocumentReferences(p, decoder.decode(bytes)).has(targetPath)) {
+        danglingDocs.push(p);
+      }
+    }
+
     mutateBook((prev) => {
-      const removedManifest = prev.opf.manifest.find(
-        (i) => resolveOpfHref(prev.opfPath, i.href) === targetPath,
-      );
+      const removedIndices = new Set<number>();
+      const removedIds = new Set<string>();
+      prev.opf.manifest.forEach((item, idx) => {
+        if (resolveOpfHref(prev.opfPath, item.href) === targetPath) {
+          removedIndices.add(idx);
+          removedIds.add(item.id);
+        }
+      });
       const nextEntries = new Map(prev.entries);
       nextEntries.delete(targetPath);
 
       let nextOpf = prev.opf;
-      if (removedManifest) {
-        nextOpf = clearCoverIfMatches(
-          {
-            ...nextOpf,
-            manifest: nextOpf.manifest.filter((i) => i.id !== removedManifest.id),
-          },
-          removedManifest.id,
-        );
+      if (removedIndices.size > 0) {
+        const survivingManifest = nextOpf.manifest.filter((_, idx) => !removedIndices.has(idx));
+        nextOpf = { ...nextOpf, manifest: survivingManifest };
+        for (const id of removedIds) {
+          if (!survivingManifest.some((item) => item.id === id)) {
+            nextOpf = clearCoverIfMatches(nextOpf, id);
+          }
+        }
       }
       return {
         ...prev,
@@ -485,7 +590,14 @@ export function EInkEditorPreview({
       };
     });
     setPendingRemove(null);
-    pushLog('warning', `Removed '${targetPath}' from EPUB archive.`);
+    if (danglingDocs.length > 0) {
+      pushLog(
+        'warning',
+        `Removed '${targetPath}' (${danglingDocs.length} dangling reference(s) remain in ${danglingDocs.slice(0, 3).join(', ')}).`,
+      );
+    } else {
+      pushLog('warning', `Removed '${targetPath}' from EPUB archive.`);
+    }
   };
 
   const { frameClass, dividerClass, mutedClass, secondaryBtn, primaryBtn } = tokens;

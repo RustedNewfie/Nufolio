@@ -42,7 +42,7 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 - `cargo check --locked --all-targets`
 - `cargo test --locked`
 - `NUFOLIO_CORPUS_DIR=/path/to/epubs cargo test --test corpus_tests -- --nocapture` (optional real-world EPUB corpus runner; never modifies source files)
-- Bundled corpus: `tests/corpus/` holds 8 public-domain/CC0 EPUB fixtures (lean subset of Nuflow's corpus; catalog in `tests/corpus/CORPUS.md`, license in `tests/corpus/LICENSE-CORPUS.md`), round-tripped by `bundled_corpus_fixtures_roundtrip_with_metadata_edit` in `tests/corpus_tests.rs`. CI job `EPUBCheck (corpus sample)` mirrors Nuflow's: pinned EPUBCheck 5.4.0 (SHA-256 verified) on `tests/corpus/pl/pan-tadeusz.epub`.
+- Bundled corpus: `tests/corpus/` holds 8 public-domain/CC0 EPUB fixtures (lean subset of Nuflow's corpus; catalog in `tests/corpus/CORPUS.md`, license in `tests/corpus/LICENSE-CORPUS.md`), round-tripped by `bundled_corpus_fixtures_roundtrip_with_metadata_edit` in `tests/corpus_tests.rs`. CI runs pinned EPUBCheck 5.4.0 (SHA-256 verified) across all exported round-tripped corpus EPUBs (`target/epubcheck-saved/*.epub`).
 - `cargo clippy --locked --all-targets -- -D warnings`
 - `bash scripts/check-version-sync.sh`
 - `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`)

@@ -25,9 +25,17 @@ export function SettingsModal({
   const [savedNotice, setSavedNotice] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (!open) setLangMenuOpen(false);
   }, [open]);
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
   const handleEscape = useCallback(() => {
     if (langMenuOpen) setLangMenuOpen(false);
     else onClose();
@@ -45,7 +53,11 @@ export function SettingsModal({
   const handleSaveDefaultClick = () => {
     onSaveDefault();
     setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 1600);
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = window.setTimeout(() => {
+      setSavedNotice(false);
+      savedTimerRef.current = null;
+    }, 1600);
   };
 
   return (

@@ -845,15 +845,23 @@ impl EpubBook {
     /// extra attributes, cleaning cover references, and returning warnings
     /// for guide/XHTML/CSS/NCX references that would dangle (NO-06).
     pub fn remove_image(&mut self, archive_path: &str) -> Result<Vec<BookWarning>> {
-        let removed_ids: Vec<String> = self
-            .opf
-            .manifest
-            .iter()
-            .filter(|item| resolve_opf_href(&self.opf_path, &item.href) == archive_path)
-            .map(|item| item.id.clone())
-            .collect();
+        let mut id_counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut removed_occurrences: Vec<(String, usize)> = Vec::new();
+        let mut removed_indices: BTreeSet<usize> = BTreeSet::new();
+        let mut removed_ids: BTreeSet<String> = BTreeSet::new();
+        for (idx, item) in self.opf.manifest.iter().enumerate() {
+            let occ = *id_counts
+                .entry(item.id.clone())
+                .and_modify(|c| *c += 1)
+                .or_insert(0);
+            if resolve_opf_href(&self.opf_path, &item.href) == archive_path {
+                removed_occurrences.push((item.id.clone(), occ));
+                removed_indices.insert(idx);
+                removed_ids.insert(item.id.clone());
+            }
+        }
 
-        if !self.entries.contains_key(archive_path) && removed_ids.is_empty() {
+        if !self.entries.contains_key(archive_path) && removed_indices.is_empty() {
             return Err(EpubError::NotFound {
                 path: archive_path.to_string(),
             });
@@ -863,14 +871,22 @@ impl EpubBook {
         self.push_undo_snapshot();
 
         self.entries.remove(archive_path);
-        if !removed_ids.is_empty() {
-            self.opf
-                .manifest
-                .retain(|item| !removed_ids.contains(&item.id));
+        if !removed_indices.is_empty() {
+            let mut idx = 0usize;
+            self.opf.manifest.retain(|_| {
+                let keep = !removed_indices.contains(&idx);
+                idx += 1;
+                keep
+            });
             for id in &removed_ids {
-                self.opf.clear_cover_if_matches(id);
+                // Keep cover references if another manifest item at a different
+                // path still shares the same duplicate ID.
+                if !self.opf.manifest.iter().any(|item| item.id == *id) {
+                    self.opf.clear_cover_if_matches(id);
+                }
             }
-            self.opf.purge_manifest_extra_attrs(&removed_ids);
+            self.opf
+                .purge_and_reindex_manifest_extra_attrs(&removed_occurrences);
         }
         self.dirty = true;
         self.edit_revision = self.edit_revision.wrapping_add(1);
@@ -1054,7 +1070,7 @@ impl EpubBook {
         let mut seen_lower: BTreeSet<String> = BTreeSet::new();
         let mut total_bytes = 0u64;
         let mut count = 1usize;
-        let mut archive = self.open_source_archive()?;
+        let mut archive: Option<ZipArchive<File>> = None;
         for (done, (path, data)) in self.entries.iter().enumerate() {
             if path == "mimetype" {
                 continue;
@@ -1076,7 +1092,11 @@ impl EpubBook {
                         bytes.len() as u64
                     }
                     EntryData::Archive { index, .. } => {
-                        let entry = archive.by_index(*index)?;
+                        let source = match archive.as_mut() {
+                            Some(a) => a,
+                            None => archive.insert(self.open_source_archive()?),
+                        };
+                        let entry = source.by_index(*index)?;
                         let mut limited = entry.take(MAX_ENTRY_UNCOMPRESSED_BYTES + 1);
                         std::io::copy(&mut limited, &mut zip)?
                     }
@@ -1343,29 +1363,40 @@ fn relative_href(opf_path: &str, archive_path: &str) -> String {
 
 /// Resolves a save target through symlinks (NO-01) so atomic rename
 /// replaces the real file and leaves the link intact. Nonexistent targets
-/// resolve through their parent directory.
+/// resolve through their parent directory. Guards against cyclic symlinks
+/// iteratively with a visited set and depth cap (AUD-03).
 fn resolve_save_target(target_path: &Path) -> PathBuf {
-    if let Ok(canonical) = fs::canonicalize(target_path) {
-        return canonical;
-    }
-    // Broken symlink: follow the link text manually.
-    if let Ok(link) = fs::read_link(target_path) {
-        let joined = if link.is_absolute() {
-            link
-        } else {
-            target_path
-                .parent()
-                .map(|parent| parent.join(&link))
-                .unwrap_or(link)
-        };
-        return resolve_save_target(&joined);
-    }
-    if let (Some(parent), Some(name)) = (target_path.parent(), target_path.file_name()) {
-        if let Ok(canonical_parent) = fs::canonicalize(parent) {
-            return canonical_parent.join(name);
+    const MAX_SYMLINK_DEPTH: usize = 32;
+    let mut current = target_path.to_path_buf();
+    let mut visited: BTreeSet<PathBuf> = BTreeSet::new();
+    for _ in 0..MAX_SYMLINK_DEPTH {
+        if let Ok(canonical) = fs::canonicalize(&current) {
+            return canonical;
         }
+        // Broken symlink: follow the link text iteratively.
+        if let Ok(link) = fs::read_link(&current) {
+            if !visited.insert(current.clone()) {
+                return current;
+            }
+            let joined = if link.is_absolute() {
+                link
+            } else {
+                current
+                    .parent()
+                    .map(|parent| parent.join(&link))
+                    .unwrap_or(link)
+            };
+            current = joined;
+            continue;
+        }
+        if let (Some(parent), Some(name)) = (current.parent(), current.file_name()) {
+            if let Ok(canonical_parent) = fs::canonicalize(parent) {
+                return canonical_parent.join(name);
+            }
+        }
+        return current;
     }
-    target_path.to_path_buf()
+    current
 }
 
 fn same_file_path(a: &Path, b: &Path) -> bool {

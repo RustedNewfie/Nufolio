@@ -402,3 +402,61 @@ fn rv18_nested_dc_text_inserts_space_when_flattened_after_edit() {
     let edited = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
     assert!(edited.contains("<dc:description>One Two Updated</dc:description>"));
 }
+
+#[test]
+fn aud02_svg_doctype_multibyte_prefix_does_not_panic() {
+    // Byte index 9 falls inside the 3-byte UTF-8 em-dash sequence below.
+    let bytes = "<!--x-->\u{2014}\u{2014}\u{2014}\u{2014}".as_bytes();
+    assert!(bytes.len() >= 9);
+    assert_eq!(sniff_image_media_type(bytes), None);
+    assert!(validate_imported_image("image/svg+xml", bytes).is_err());
+
+    let raw_multibyte = "\u{00e9}\u{00e9}\u{00e9}\u{00e9}\u{00e9}".as_bytes();
+    assert!(raw_multibyte.len() >= 9);
+    assert_eq!(sniff_image_media_type(raw_multibyte), None);
+    assert!(validate_imported_image("image/svg+xml", raw_multibyte).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn aud03_cyclic_symlink_save_does_not_stack_overflow() {
+    let dir = tempdir().unwrap();
+    let epub_path = dir.path().join("book.epub");
+    write_epub(&epub_path, "OEBPS/content.opf", minimal_opf(""), vec![]);
+
+    let link_a = dir.path().join("cycle_a.epub");
+    let link_b = dir.path().join("cycle_b.epub");
+    std::os::unix::fs::symlink(&link_b, &link_a).unwrap();
+    std::os::unix::fs::symlink(&link_a, &link_b).unwrap();
+
+    let mut book = EpubBook::open(&epub_path).unwrap();
+    // Must terminate cleanly without infinite recursion or stack overflow.
+    let _ = book.save_to(&link_a, &Prefs::default());
+}
+
+#[test]
+fn aud17_remove_image_duplicate_id_preserves_other_item_extra_attrs() {
+    let dir = tempdir().unwrap();
+    let epub_path = dir.path().join("dup.epub");
+    let manifest_extra = r#"
+    <item id="dup" href="images/a.png" media-type="image/png" fallback="fb-a"/>
+    <item id="dup" href="images/b.png" media-type="image/png" fallback="fb-b"/>"#;
+    write_epub(
+        &epub_path,
+        "OEBPS/content.opf",
+        minimal_opf(manifest_extra),
+        vec![
+            ("OEBPS/images/a.png", MIN_PNG.to_vec()),
+            ("OEBPS/images/b.png", MIN_PNG.to_vec()),
+        ],
+    );
+
+    let mut book = EpubBook::open(&epub_path).unwrap();
+    book.remove_image("OEBPS/images/a.png").unwrap();
+
+    let opf_xml = book.serialized_opf_xml().unwrap();
+    assert!(!opf_xml.contains("images/a.png"));
+    assert!(!opf_xml.contains("fallback=\"fb-a\""));
+    assert!(opf_xml.contains("images/b.png"));
+    assert!(opf_xml.contains("fallback=\"fb-b\""));
+}

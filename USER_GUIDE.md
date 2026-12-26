@@ -59,7 +59,7 @@ The left panel displays the **Cover Preview** alongside every image inside the E
 - **Set as Cover**: Click **Set Cover** on any image (manifest or orphan; orphans are promoted into the manifest first) to designate it as the book cover. Each row shows the media type, dimensions, and file size, and orphan files carry an orphan badge:
   - In **EPUB 3**, Nufolio updates `properties="cover-image"` on the manifest item (removing it from the previous cover).
   - In **EPUB 2** (or in EPUB 3 when **Write EPUB 2 `<meta name="cover">` fallback** is enabled in Settings), Nufolio also writes `<meta name="cover" content="..."/>`.
-- **Add Image**: Click **Add Image** to import a PNG, JPEG, WebP, GIF, or SVG file into the archive with a unique manifest ID and path.
+- **Add Image**: Click **Add Image** to import a PNG, JPEG, WebP, GIF, SVG, SVGZ, or AVIF file into the archive with a unique manifest ID and path. Note: `.svgz` imports perform gzip header validation (magic bytes, DEFLATE method, and minimum RFC 1952 frame size) without decompressing the inner SVG XML; inspect untrusted compressed SVGs before importing.
 - **Remove Image**: Click **Remove** on any image row. If the image is currently the active cover, Nufolio clears cover pointers cleanly. If XHTML chapters reference the image, Nufolio displays a reference count warning so you can confirm before deleting.
 
 ## 4. Editing Metadata (Sigil-Style)

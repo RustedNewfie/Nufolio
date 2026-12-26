@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, FileCode, Search } from 'lucide-react';
 import {
   RUST_SOURCE_MANIFEST,
@@ -30,6 +30,15 @@ export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) 
   const [activeContent, setActiveContent] = useState<string>('');
   const [loadingFile, setLoadingFile] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const { frameClass, dividerClass, subtleSurface, mutedClass, inputClass, secondaryBtn } =
     getEInkTokens(isDark);
@@ -79,11 +88,19 @@ export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) 
       await navigator.clipboard.writeText(activeContent);
       setCopyError(false);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 1500);
     } catch {
       setCopied(false);
       setCopyError(true);
-      window.setTimeout(() => setCopyError(false), 2000);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopyError(false);
+        copyTimerRef.current = null;
+      }, 2000);
     }
   };
 
