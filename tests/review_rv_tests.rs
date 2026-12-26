@@ -460,3 +460,76 @@ fn aud17_remove_image_duplicate_id_preserves_other_item_extra_attrs() {
     assert!(opf_xml.contains("images/b.png"));
     assert!(opf_xml.contains("fallback=\"fb-b\""));
 }
+
+#[test]
+fn rev04_try_insert_archive_entry_validates_safety_collisions_and_caps() {
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("src.epub");
+    let out = dir.path().join("out.epub");
+    write_epub(&src, "OEBPS/content.opf", minimal_opf(""), vec![]);
+
+    let mut book = EpubBook::open(&src).unwrap();
+    assert!(matches!(
+        book.try_insert_archive_entry("../evil.txt", b"x".to_vec()),
+        Err(EpubError::UnsafePath { .. })
+    ));
+    assert!(matches!(
+        book.try_insert_archive_entry("Mimetype", b"x".to_vec()),
+        Err(EpubError::UnsafePath { .. })
+    ));
+    assert!(matches!(
+        book.try_insert_archive_entry("OEBPS/text/CH1.XHTML", b"x".to_vec()),
+        Err(EpubError::DuplicateEntry { .. })
+    ));
+    book.try_insert_archive_entry("OEBPS/extra.txt", b"ok".to_vec())
+        .unwrap();
+    assert!(book.contains_entry("OEBPS/extra.txt"));
+
+    // Legacy insert_archive_entry bypasses insertion validation, so streaming save enforces MAX_ARCHIVE_ENTRIES.
+    for idx in 0..10_000 {
+        book.insert_archive_entry(format!("OEBPS/many/{idx}.txt"), Vec::new());
+    }
+    assert!(matches!(
+        book.save_to(&out, &Prefs::default()),
+        Err(EpubError::TooLarge { .. })
+    ));
+}
+
+#[test]
+fn rev05_external_change_detects_oversized_source_without_full_read() {
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("src.epub");
+    write_epub(&src, "OEBPS/content.opf", minimal_opf(""), vec![]);
+
+    let mut book = EpubBook::open(&src).unwrap();
+    book.edit_opf(|opf| opf.set_first_dc("dc:title", "Edited"));
+
+    let replacement = File::create(&src).unwrap();
+    replacement.set_len(300 * 1024 * 1024).unwrap();
+
+    assert!(matches!(
+        book.save_to(&src, &Prefs::default()),
+        Err(EpubError::ExternalChange { .. })
+    ));
+}
+
+#[test]
+fn rev08_nested_empty_inline_element_adds_word_separator() {
+    let opf = parse_opf_document(
+        br#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:rev08</dc:identifier>
+    <dc:title>Nested Break</dc:title>
+    <dc:language>en</dc:language>
+    <dc:description>One<br/>Two</dc:description>
+  </metadata>
+  <manifest/>
+  <spine/>
+</package>"#,
+    )
+    .unwrap();
+    assert_eq!(opf.first_dc("dc:description"), Some("One Two"));
+    assert!(opf.nested_flatten_warnings().is_empty());
+}
+

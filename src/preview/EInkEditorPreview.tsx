@@ -44,7 +44,7 @@ import {
   validateImageBytes,
   validateOpf,
 } from './epubEngine';
-import { getTranslations } from './i18n';
+import { fillTemplate, getPreviewUiText, getTranslations } from './i18n';
 import { getEInkTokens } from './themeTokens';
 
 type LogKind = 'info' | 'success' | 'warning' | 'error';
@@ -91,12 +91,9 @@ export function EInkEditorPreview({
   const [isDragging, setIsDragging] = useState(false);
   const [loadingSample, setLoadingSample] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savePct, setSavePct] = useState(0);
   const [justSaved, setJustSaved] = useState(false);
-  const [log, setLog] = useState<LogMessage>({
-    id: 0,
-    kind: 'info',
-    text: 'Ready · Open or drop an .epub file to edit metadata and cover.',
-  });
+  const [log, setLog] = useState<LogMessage | null>(null);
 
   const epubInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -116,6 +113,7 @@ export function EInkEditorPreview({
 
   const isDark = prefs.theme === 'dark';
   const tr = getTranslations(prefs.language);
+  const ui = getPreviewUiText(prefs.language);
   const tokens = useMemo(() => getEInkTokens(isDark), [isDark]);
 
   useEffect(() => {
@@ -133,14 +131,16 @@ export function EInkEditorPreview({
         setDocState({ book: sample, history: [] });
         pushLog(
           'info',
-          `Loaded ${sample.fileName} · EPUB ${sample.opf.version} · ${formatBytes(sample.originalSizeBytes)}`,
+          `${sample.fileName} · EPUB ${sample.opf.version} · ${formatBytes(sample.originalSizeBytes)}`,
         );
       })
       .catch((err) => {
         if (!active) return;
         pushLog(
           'error',
-          `Could not load sample EPUB: ${err instanceof Error ? err.message : String(err)}`,
+          fillTemplate(tr.log_open_failed, {
+            err: err instanceof Error ? err.message : String(err),
+          }),
         );
       })
       .finally(() => {
@@ -245,7 +245,7 @@ export function EInkEditorPreview({
   );
 
   const opfXml = useMemo(() => (book ? serializeOpfXml(book.opf) : ''), [book]);
-  const validationIssues = useMemo(() => (book ? validateOpf(book) : []), [book]);
+  const validationIssues = useMemo(() => (book ? validateOpf(book, tr) : []), [book, tr]);
 
   const mutateBook = useCallback((fn: (prev: EpubBook) => EpubBook) => {
     setDocState((prev) => {
@@ -267,31 +267,40 @@ export function EInkEditorPreview({
         history: prev.history.slice(0, -1),
       };
     });
-    pushLog('info', 'Reverted last change.');
-  }, [docState.history.length, pushLog]);
+    pushLog('info', ui.revertedChange);
+  }, [docState.history.length, pushLog, ui.revertedChange]);
 
   const handleOpenFile = useCallback(
     async (file: File) => {
       if (!file.name.toLowerCase().endsWith('.epub')) {
-        pushLog('error', 'Please select a valid .epub file.');
+        pushLog('error', ui.invalidEpubExt);
         return;
       }
       try {
         const opened = await openEpubFile(file);
+        const imageCount = opened.opf.manifest.filter((m) =>
+          m.mediaType.toLowerCase().startsWith('image/'),
+        ).length;
         setDocState({ book: opened, history: [] });
         setActiveTab('metadata');
         pushLog(
           'info',
-          `Opened ${opened.fileName} · EPUB ${opened.opf.version} · ${formatBytes(opened.originalSizeBytes)}`,
+          fillTemplate(tr.log_opened, {
+            name: opened.fileName,
+            version: `EPUB ${opened.opf.version}`,
+            count: imageCount,
+          }),
         );
       } catch (err) {
         pushLog(
           'error',
-          `Failed to open EPUB: ${err instanceof Error ? err.message : String(err)}`,
+          fillTemplate(tr.log_open_failed, {
+            err: err instanceof Error ? err.message : String(err),
+          }),
         );
       }
     },
-    [pushLog],
+    [pushLog, tr.log_open_failed, tr.log_opened, ui.invalidEpubExt],
   );
 
   const executePendingAction = useCallback(
@@ -305,25 +314,37 @@ export function EInkEditorPreview({
           break;
         case 'close':
           setDocState({ book: null, history: [] });
-          pushLog('info', 'Closed current EPUB.');
+          pushLog('info', tr.log_closed);
           break;
         case 'load-sample': {
           try {
             const sample = await createSampleEpubBook();
+            const imageCount = sample.opf.manifest.filter((m) =>
+              m.mediaType.toLowerCase().startsWith('image/'),
+            ).length;
             setDocState({ book: sample, history: [] });
             setActiveTab('metadata');
-            pushLog('info', `Loaded sample ${sample.fileName} · EPUB ${sample.opf.version}`);
+            pushLog(
+              'info',
+              fillTemplate(tr.log_opened, {
+                name: sample.fileName,
+                version: `EPUB ${sample.opf.version}`,
+                count: imageCount,
+              }),
+            );
           } catch (err) {
             pushLog(
               'error',
-              `Could not load sample EPUB: ${err instanceof Error ? err.message : String(err)}`,
+              fillTemplate(tr.log_open_failed, {
+                err: err instanceof Error ? err.message : String(err),
+              }),
             );
           }
           break;
         }
       }
     },
-    [handleOpenFile, pushLog],
+    [handleOpenFile, pushLog, tr.log_closed, tr.log_open_failed, tr.log_opened],
   );
 
   const requestBookAction = useCallback(
@@ -341,11 +362,14 @@ export function EInkEditorPreview({
     async (targetFileName: string): Promise<boolean> => {
       if (!book) return false;
       setSaving(true);
+      setSavePct(0);
       try {
         const normalizedName = targetFileName.toLowerCase().endsWith('.epub')
           ? targetFileName
           : `${targetFileName}.epub`;
-        const result = await exportMaxCompressedEpub(book, normalizedName, prefs);
+        const result = await exportMaxCompressedEpub(book, normalizedName, prefs, (pct) => {
+          setSavePct(pct);
+        });
         triggerBlobDownload(result.blob, result.fileName);
         setDocState((prev) =>
           prev.book
@@ -372,20 +396,29 @@ export function EInkEditorPreview({
         const sign = result.savingsPct >= 0 ? '−' : '+';
         pushLog(
           'success',
-          `Saved ${result.fileName} · ${formatBytes(result.originalBytes)} → ${formatBytes(result.savedBytes)} (${sign}${Math.abs(result.savingsPct).toFixed(1)}%) · DEFLATE level 9`,
+          fillTemplate(tr.log_saved, {
+            name: result.fileName,
+            from: formatBytes(result.originalBytes),
+            to: formatBytes(result.savedBytes),
+            pct: `${sign}${Math.abs(result.savingsPct).toFixed(1)}`,
+            level: 9,
+          }),
         );
         return true;
       } catch (err) {
         pushLog(
           'error',
-          `Save failed: ${err instanceof Error ? err.message : String(err)}`,
+          fillTemplate(tr.log_save_failed, {
+            err: err instanceof Error ? err.message : String(err),
+          }),
         );
         return false;
       } finally {
         setSaving(false);
+        setSavePct(0);
       }
     },
-    [book, prefs, pushLog],
+    [book, prefs, pushLog, tr.log_save_failed, tr.log_saved],
   );
 
   const requestSave = useCallback(
@@ -443,27 +476,28 @@ export function EInkEditorPreview({
     if (!book) return;
     const mediaType = mimeForImageName(file.name);
     if (!mediaType) {
-      pushLog(
-        'error',
-        `Unsupported image type "${file.name}". Use PNG, JPEG, WebP, GIF, SVG, or AVIF.`,
-      );
+      pushLog('error', fillTemplate(tr.err_unsupported_image, { path: file.name }));
       return;
     }
     if (file.size === 0) {
-      pushLog('error', `Cannot add empty image file "${file.name}".`);
+      pushLog('error', fillTemplate(tr.err_empty_image, { path: file.name }));
       return;
     }
     if (file.size > MAX_ENTRY_UNCOMPRESSED_BYTES) {
       pushLog(
         'error',
-        `Image "${file.name}" exceeds maximum allowed size (${formatBytes(MAX_ENTRY_UNCOMPRESSED_BYTES)}).`,
+        fillTemplate(tr.err_too_large, {
+          detail: `${file.name} (${formatBytes(file.size)} > ${formatBytes(MAX_ENTRY_UNCOMPRESSED_BYTES)})`,
+        }),
       );
       return;
     }
     if (book.entries.size >= MAX_ARCHIVE_ENTRIES) {
       pushLog(
         'error',
-        `EPUB already contains the maximum of ${MAX_ARCHIVE_ENTRIES} entries.`,
+        fillTemplate(tr.err_too_large, {
+          detail: `${book.entries.size} / ${MAX_ARCHIVE_ENTRIES}`,
+        }),
       );
       return;
     }
@@ -474,7 +508,9 @@ export function EInkEditorPreview({
     if (currentTotal + file.size > MAX_TOTAL_UNCOMPRESSED_BYTES) {
       pushLog(
         'error',
-        `Adding "${file.name}" would exceed maximum total archive size (${formatBytes(MAX_TOTAL_UNCOMPRESSED_BYTES)}).`,
+        fillTemplate(tr.err_too_large, {
+          detail: `${file.name} (> ${formatBytes(MAX_TOTAL_UNCOMPRESSED_BYTES)})`,
+        }),
       );
       return;
     }
@@ -484,13 +520,15 @@ export function EInkEditorPreview({
     } catch (err) {
       pushLog(
         'error',
-        `Failed to read image "${file.name}": ${err instanceof Error ? err.message : String(err)}`,
+        fillTemplate(tr.log_image_add_failed, {
+          err: err instanceof Error ? err.message : String(err),
+        }),
       );
       return;
     }
     const validationErr = validateImageBytes(file.name, mediaType, bytes);
     if (validationErr) {
-      pushLog('error', validationErr);
+      pushLog('error', fillTemplate(tr.err_image_rejected, { detail: validationErr }));
       return;
     }
     const { href, archivePath } = nextUniqueImageLocation(
@@ -511,7 +549,7 @@ export function EInkEditorPreview({
       };
     });
     setSelectedImgPath(archivePath);
-    pushLog('success', `Added image '${archivePath}' (manifest id: ${id}).`);
+    pushLog('success', fillTemplate(tr.log_image_added, { id }));
   };
 
   const handleSetCover = (asset: ImageAsset) => {
@@ -521,14 +559,13 @@ export function EInkEditorPreview({
         const promoted = promoteOrphanImage(book, asset.archivePath, true, prefs.writeEpub2CoverMeta);
         mutateBook(() => promoted.book);
         setSelectedImgPath(asset.archivePath);
-        pushLog(
-          'success',
-          `Promoted orphan '${asset.archivePath}' (${promoted.id}) and set as cover.`,
-        );
+        pushLog('success', fillTemplate(tr.log_cover_set, { path: asset.archivePath }));
       } catch (err) {
         pushLog(
           'error',
-          `Could not promote orphan '${asset.archivePath}': ${err instanceof Error ? err.message : String(err)}`,
+          fillTemplate(tr.log_cover_set_failed, {
+            err: err instanceof Error ? err.message : String(err),
+          }),
         );
       }
       return;
@@ -538,10 +575,7 @@ export function EInkEditorPreview({
       opf: applyCoverId(prev.opf, asset.id, prefs.writeEpub2CoverMeta),
     }));
     setSelectedImgPath(asset.archivePath);
-    pushLog(
-      'success',
-      `Set '${asset.href}' as cover (${book.opf.version === '3.0' ? 'properties="cover-image"' : '<meta name="cover">'}${book.opf.version === '3.0' && prefs.writeEpub2CoverMeta ? ' + EPUB 2 fallback' : ''}).`,
-    );
+    pushLog('success', fillTemplate(tr.log_cover_set, { path: asset.href }));
   };
 
   const confirmRemoveImage = () => {
@@ -593,25 +627,31 @@ export function EInkEditorPreview({
     if (danglingDocs.length > 0) {
       pushLog(
         'warning',
-        `Removed '${targetPath}' (${danglingDocs.length} dangling reference(s) remain in ${danglingDocs.slice(0, 3).join(', ')}).`,
+        fillTemplate(tr.warn_dangling_ref, {
+          path: danglingDocs[0],
+          image: targetPath,
+        }),
       );
     } else {
-      pushLog('warning', `Removed '${targetPath}' from EPUB archive.`);
+      pushLog('warning', fillTemplate(tr.log_image_removed, { path: targetPath }));
     }
   };
 
   const { frameClass, dividerClass, mutedClass, secondaryBtn, primaryBtn } = tokens;
+  const activeLogKind: LogKind = log?.kind ?? 'info';
+  const activeLogText = log?.text ?? tr.status_ready;
+  const activeLogId = log?.id ?? 0;
 
   const logColor =
-    log.kind === 'error'
+    activeLogKind === 'error'
       ? isDark
         ? 'text-red-400'
         : 'text-red-700'
-      : log.kind === 'warning'
+      : activeLogKind === 'warning'
         ? isDark
           ? 'text-amber-300'
           : 'text-amber-800'
-        : log.kind === 'success'
+        : activeLogKind === 'success'
           ? isDark
             ? 'text-green-300'
             : 'text-green-800'
@@ -716,7 +756,15 @@ export function EInkEditorPreview({
               ) : (
                 <Save className="w-4 h-4 shrink-0" />
               )}
-              <span>{saving ? 'Saving…' : justSaved ? 'Saved' : tr.btn_save}</span>
+              <span>
+                {saving
+                  ? savePct > 0
+                    ? `${ui.saving} ${savePct}%`
+                    : ui.saving
+                  : justSaved
+                    ? ui.saved
+                    : tr.btn_save}
+              </span>
             </button>
 
             <button
@@ -770,8 +818,7 @@ export function EInkEditorPreview({
             <BookOpen className="w-9 h-9 mb-4" aria-hidden="true" />
             <h2 className="text-lg font-bold text-balance">{tr.heading_drop_epub}</h2>
             <p className={`text-sm max-w-md mt-2 leading-relaxed ${mutedClass}`}>
-              Edit EPUB 2 &amp; 3 metadata in Sigil format, preview and replace cover artwork,
-              add or delete embedded images, and export with DEFLATE level 9 compression.
+              {ui.emptyHeroDesc}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3 mt-6">
               <button
@@ -787,7 +834,7 @@ export function EInkEditorPreview({
                 onClick={() => void executePendingAction({ kind: 'load-sample' })}
                 className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-sm border rounded-none cursor-pointer ${secondaryBtn}`}
               >
-                <span>Load Sample EPUB</span>
+                <span>{ui.loadSample}</span>
               </button>
             </div>
           </div>
@@ -798,6 +845,7 @@ export function EInkEditorPreview({
               selectedImage={selectedImage}
               tokens={tokens}
               tr={tr}
+              ui={ui}
               onSelectImage={setSelectedImgPath}
               onAddImageClick={() => imageInputRef.current?.click()}
               onSetCover={handleSetCover}
@@ -812,6 +860,7 @@ export function EInkEditorPreview({
               validationIssues={validationIssues}
               tokens={tokens}
               tr={tr}
+              ui={ui}
               onTabChange={setActiveTab}
               onMutateBook={mutateBook}
               onCloseBook={() => requestBookAction({ kind: 'close' })}
@@ -833,11 +882,11 @@ export function EInkEditorPreview({
         <div
           className={`px-5 py-2.5 border-t text-xs font-mono tabular-nums flex flex-wrap items-center justify-between gap-3 ${dividerClass}`}
         >
-          <span key={log.id} className={`ui-log-in ${logColor}`}>
-            {log.text}
+          <span key={activeLogId} className={`ui-log-in ${logColor}`}>
+            {activeLogText}
           </span>
           <span className={`hidden sm:inline ${mutedClass}`}>
-            Ctrl/Cmd+O Open · Ctrl/Cmd+S Save · Ctrl/Cmd+Z Undo
+            {ui.shortcutsHint}
           </span>
         </div>
       </section>
@@ -848,6 +897,7 @@ export function EInkEditorPreview({
         fileName={saveAsName}
         tokens={tokens}
         tr={tr}
+        ui={ui}
         onFileNameChange={setSaveAsName}
         onCancel={() => setShowSaveAs(false)}
         onConfirm={(target) => {

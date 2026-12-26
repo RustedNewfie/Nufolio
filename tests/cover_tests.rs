@@ -1,9 +1,10 @@
 use nufolio_epub_editor::{
     cover::{
-        build_image_inventory, next_unique_image_location, next_unique_manifest_id,
-        preview_image_limits, MAX_IMAGE_DIMENSION,
+        build_image_inventory, extract_document_references, next_unique_image_location,
+        next_unique_manifest_id, preview_image_limits, sniff_image_media_type, MAX_IMAGE_DIMENSION,
     },
     metadata::parse_opf_document,
+    types::{checked_resolve_opf_href, is_safe_zip_path, percent_decode_path, resolve_opf_href},
 };
 use std::collections::BTreeMap;
 
@@ -185,3 +186,64 @@ fn rejects_oversized_png_dimensions_with_image_limits() {
     let cover = inv.iter().find(|a| a.id == "cover").unwrap();
     assert_eq!(cover.dimensions, None);
 }
+
+#[test]
+fn rev07_extract_document_references_skips_dtd_subset_angle_brackets() {
+    let xhtml = concat!(
+        r#"<!DOCTYPE html [<!ENTITY foo "a>b"><!ENTITY bar "c>d">]>"#,
+        r#"<html><body><img src="../images/cover.png"/></body></html>"#
+    );
+    let refs = extract_document_references("OEBPS/text/ch1.xhtml", xhtml);
+    assert_eq!(refs, vec!["OEBPS/images/cover.png".to_string()]);
+}
+
+#[test]
+fn rev13_matches_shared_parity_contract_vectors() {
+    let raw = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/parity_vectors.tsv"
+    ))
+    .expect("read parity_vectors.tsv");
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let cols: Vec<&str> = trimmed.split('\t').collect();
+        match cols[0] {
+            "RESOLVE_OPF_HREF" => {
+                assert_eq!(resolve_opf_href(cols[1], cols[2]), cols[3]);
+            }
+            "CHECKED_RESOLVE_OPF_HREF" => {
+                assert_eq!(
+                    checked_resolve_opf_href(cols[1], cols[2]).as_deref().unwrap_or("NONE"),
+                    cols[3]
+                );
+            }
+            "SAFE_ZIP_PATH" => {
+                assert_eq!(is_safe_zip_path(cols[1]).to_string(), cols[2]);
+            }
+            "PERCENT_DECODE" => {
+                assert_eq!(
+                    percent_decode_path(cols[1]).as_deref().unwrap_or("NONE"),
+                    cols[2]
+                );
+            }
+            "EXTRACT_REFS" => {
+                let text = cols[2].replace("\\n", "\n");
+                let mut refs = extract_document_references(cols[1], &text);
+                refs.sort();
+                assert_eq!(refs.join(","), cols[3]);
+            }
+            "SNIFF_SVG" => {
+                let text = cols[1].replace("\\n", "\n");
+                assert_eq!(
+                    sniff_image_media_type(text.as_bytes()).unwrap_or("NONE"),
+                    cols[2]
+                );
+            }
+            other => panic!("Unknown parity vector kind: {other}"),
+        }
+    }
+}
+

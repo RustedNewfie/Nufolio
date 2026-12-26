@@ -393,6 +393,13 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     metadata.push(make_meta_entry(&mut next_uid, qname, &local, attrs));
                 } else if in_metadata && metadata_depth > 0 {
                     active_entry_has_nested = true;
+                    if let Some(entry) = active_entry.as_mut() {
+                        if !entry.value.is_empty()
+                            && !entry.value.ends_with(|c: char| c.is_whitespace())
+                        {
+                            entry.value.push(' ');
+                        }
+                    }
                 } else if in_manifest && local == "item" && open_elements.len() == 2 {
                     let attrs = read_attrs(&e)?;
                     let (item, extras) = item_from_attrs(attrs);

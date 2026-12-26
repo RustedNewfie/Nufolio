@@ -5,7 +5,7 @@ import { EInkEditorPreview } from './preview/EInkEditorPreview';
 import { SettingsModal } from './preview/SettingsModal';
 import { SourceExplorerView } from './preview/SourceExplorerView';
 import { type Prefs, loadPrefs, savePrefs } from './preview/epubEngine';
-import { getTranslations } from './preview/i18n';
+import { getPreviewUiText, getTranslations } from './preview/i18n';
 import { downloadRustSourceArchive } from './preview/rustFiles';
 
 export default function App() {
@@ -25,6 +25,7 @@ export default function App() {
 
   const isDark = prefs.theme === 'dark';
   const tr = getTranslations(prefs.language);
+  const ui = getPreviewUiText(prefs.language);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -103,7 +104,7 @@ export default function App() {
               }`}
             >
               <Palette className="w-4 h-4 shrink-0" />
-              <span>Editor</span>
+              <span>{ui.tabEditor}</span>
             </button>
             <button
               type="button"
@@ -119,7 +120,7 @@ export default function App() {
               }`}
             >
               <Code2 className="w-4 h-4 shrink-0" />
-              <span>Rust Source</span>
+              <span>{ui.tabRustSource}</span>
             </button>
             <button
               type="button"
@@ -149,7 +150,7 @@ export default function App() {
               <Download className="w-4 h-4" />
             )}
             <span>
-              {downloading ? 'Packaging…' : downloaded ? 'Archive Ready' : 'Download Source'}
+              {downloading ? ui.packaging : downloaded ? ui.archiveReady : ui.downloadSource}
             </span>
           </button>
         </div>
@@ -165,7 +166,7 @@ export default function App() {
         </div>
         {sourceVisited && (
           <div className={activeTab === 'source' ? 'ui-panel-in' : 'hidden'}>
-            <SourceExplorerView isDark={isDark} />
+            <SourceExplorerView isDark={isDark} lang={prefs.language} />
           </div>
         )}
       </main>

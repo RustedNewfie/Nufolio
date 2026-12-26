@@ -5,7 +5,12 @@ import {
   type ImageAsset,
   type ValidationMessage,
 } from './epubEngine';
-import { type Translations } from './i18n';
+import {
+  type PreviewUiText,
+  type Translations,
+  fillTemplate,
+  getPreviewUiText,
+} from './i18n';
 import { useModalFocusTrap } from './modalA11y';
 import { type EInkTokens } from './themeTokens';
 
@@ -15,6 +20,7 @@ interface SaveAsModalProps {
   fileName: string;
   tokens: EInkTokens;
   tr: Translations;
+  ui?: PreviewUiText;
   onFileNameChange: (name: string) => void;
   onCancel: () => void;
   onConfirm: (targetName: string) => void;
@@ -26,6 +32,7 @@ export function SaveAsModal({
   fileName,
   tokens,
   tr,
+  ui = getPreviewUiText('en'),
   onFileNameChange,
   onCancel,
   onConfirm,
@@ -67,7 +74,7 @@ export function SaveAsModal({
           </button>
         </div>
         <label className="block space-y-1.5 py-5">
-          <span className="text-sm font-bold block">Target EPUB Filename</span>
+          <span className="text-sm font-bold block">{ui.targetFilename}</span>
           <input
             type="text"
             data-autofocus
@@ -133,9 +140,8 @@ export function RemoveImageModal({
         <h2 id="nufolio-remove-img-title" className={`text-base font-bold pb-3 border-b ${dividerClass}`}>
           {tr.remove_image_title}
         </h2>
-        <p className="text-sm mt-4 leading-relaxed">
-          Remove <span className="font-mono font-bold break-all">{asset.archivePath}</span> from
-          this EPUB archive?
+        <p className="text-sm mt-4 leading-relaxed break-all">
+          {fillTemplate(tr.remove_image_prompt, { path: asset.archivePath })}
         </p>
         {asset.isCover && (
           <p className="text-xs mt-3 font-bold text-amber-700 dark:text-amber-300">
@@ -144,7 +150,7 @@ export function RemoveImageModal({
         )}
         {asset.xhtmlRefs > 0 && (
           <p className="text-xs mt-2 font-bold text-red-700 dark:text-red-400">
-            Warning: {asset.xhtmlRefs} document(s) currently reference this image.
+            {fillTemplate(tr.warn_xhtml_refs, { count: asset.xhtmlRefs })}
           </p>
         )}
         <div className="flex items-center justify-end gap-3 mt-6">

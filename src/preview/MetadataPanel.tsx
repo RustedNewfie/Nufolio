@@ -24,7 +24,12 @@ import {
   setMetaProperty,
   setSeriesInfo,
 } from './epubEngine';
-import { type Translations } from './i18n';
+import {
+  type PreviewUiText,
+  type Translations,
+  fillTemplate,
+  getPreviewUiText,
+} from './i18n';
 import { type EInkTokens } from './themeTokens';
 
 export type EditorTab = 'metadata' | 'tags' | 'xml';
@@ -37,6 +42,7 @@ interface MetadataPanelProps {
   validationIssues: ValidationMessage[];
   tokens: EInkTokens;
   tr: Translations;
+  ui?: PreviewUiText;
   onTabChange: (tab: EditorTab) => void;
   onMutateBook: (fn: (prev: EpubBook) => EpubBook) => void;
   onCloseBook: () => void;
@@ -82,6 +88,7 @@ export function MetadataPanel({
   validationIssues,
   tokens,
   tr,
+  ui = getPreviewUiText('en'),
   onTabChange,
   onMutateBook,
   onCloseBook,
@@ -208,7 +215,7 @@ export function MetadataPanel({
       <div className={`flex flex-wrap items-center justify-between gap-3 pb-3 border-b ${dividerClass}`}>
         <div
           role="tablist"
-          aria-label="OPF Editor Views"
+          aria-label={ui.opfEditorViews}
           onKeyDown={handleTabKeyDown}
           className={`inline-flex items-center p-1 border ${isDark ? 'border-white/30 bg-neutral-950' : 'border-black/25 bg-neutral-100'}`}
         >
@@ -283,7 +290,7 @@ export function MetadataPanel({
               <div className="space-y-1 text-amber-800 dark:text-amber-300">
                 {nestedWarnings.map((name) => (
                   <p key={name} className="font-bold">
-                    Editing {name} discards its nested XML markup on save.
+                    {fillTemplate(tr.warn_nested_flatten, { name })}
                   </p>
                 ))}
               </div>
@@ -317,7 +324,7 @@ export function MetadataPanel({
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-bold block">Subtitle</span>
+              <span className="text-sm font-bold block">{ui.subtitle}</span>
               <input
                 type="text"
                 value={titleSubEntry?.value ?? ''}
@@ -397,7 +404,7 @@ export function MetadataPanel({
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-bold block">MARC Role</span>
+              <span className="text-sm font-bold block">{ui.marcRole}</span>
               <select
                 value={creatorRole}
                 onChange={(e) =>
@@ -417,7 +424,7 @@ export function MetadataPanel({
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-bold block">File-As (Sort Name)</span>
+              <span className="text-sm font-bold block">{ui.fileAs}</span>
               <input
                 type="text"
                 value={creatorFileAs}
@@ -515,7 +522,7 @@ export function MetadataPanel({
 
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_120px] gap-4">
             <label className="block space-y-1.5">
-              <span className="text-sm font-bold block">Series / Collection</span>
+              <span className="text-sm font-bold block">{ui.seriesCollection}</span>
               <input
                 type="text"
                 value={series.name}
@@ -530,7 +537,7 @@ export function MetadataPanel({
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-bold block">Position</span>
+              <span className="text-sm font-bold block">{ui.position}</span>
               <input
                 type="text"
                 value={series.position}
@@ -548,7 +555,7 @@ export function MetadataPanel({
           <label className="block space-y-1.5">
             <span className="text-sm font-bold block">
               {tr.field_subject}{' '}
-              <span className={`font-normal text-xs ${mutedClass}`}>(comma-separated)</span>
+              <span className={`font-normal text-xs ${mutedClass}`}>{ui.commaSeparated}</span>
             </span>
             <input
               type="text"
@@ -608,11 +615,9 @@ export function MetadataPanel({
             <div
               className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums ${dividerClass} ${mutedClass}`}
             >
-              <span>dcterms:modified: {modifiedStamp || 'Not set'}</span>
+              <span>dcterms:modified: {modifiedStamp || ui.modifiedNotSet}</span>
               <span>
-                {autoUpdateModified
-                  ? 'Auto-updates to UTC on save'
-                  : 'Manual timestamp mode'}
+                {autoUpdateModified ? ui.autoUpdateOn : ui.autoUpdateOff}
               </span>
             </div>
           )}
@@ -686,7 +691,7 @@ export function MetadataPanel({
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add &lt;meta&gt;</span>
+              <span>{ui.addMeta}</span>
             </button>
           </div>
 
@@ -740,7 +745,7 @@ export function MetadataPanel({
                       type="button"
                       onClick={() => moveTag(idx, -1)}
                       disabled={idx === 0}
-                      aria-label="Move up"
+                      aria-label={ui.moveUp}
                       className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
@@ -749,7 +754,7 @@ export function MetadataPanel({
                       type="button"
                       onClick={() => moveTag(idx, 1)}
                       disabled={idx === book.opf.metadata.length - 1}
-                      aria-label="Move down"
+                      aria-label={ui.moveDown}
                       className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
@@ -799,14 +804,14 @@ export function MetadataPanel({
               {copiedXml ? (
                 <>
                   <Check className="w-3.5 h-3.5 ui-pop" />
-                  <span>Copied</span>
+                  <span>{ui.copied}</span>
                 </>
               ) : copyError ? (
-                <span className="text-red-700 dark:text-red-400">Copy failed</span>
+                <span className="text-red-700 dark:text-red-400">{ui.copyFailed}</span>
               ) : (
                 <>
                   <Copy className="w-3.5 h-3.5" />
-                  <span>Copy OPF XML</span>
+                  <span>{ui.copyOpfXml}</span>
                 </>
               )}
             </button>

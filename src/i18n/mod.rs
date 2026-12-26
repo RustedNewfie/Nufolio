@@ -163,6 +163,7 @@ pub struct Translations {
     pub err_empty_image: &'static str,
     pub err_save_failed: &'static str,
     pub err_not_found: &'static str,
+    pub err_cancelled: &'static str,
 }
 
 /// Substitute `{name}` placeholders in a translated template.
@@ -602,6 +603,7 @@ const TR_EN: Translations = Translations {
     err_empty_image: "Cannot add an empty image file: {path}",
     err_save_failed: "Save failed: {detail}",
     err_not_found: "Not found: {path}",
+    err_cancelled: "Save cancelled",
 };
 
 const TR_ES: Translations = Translations {
@@ -719,6 +721,7 @@ const TR_ES: Translations = Translations {
     err_empty_image: "No se puede añadir una imagen vacía: {path}",
     err_save_failed: "Error al guardar: {detail}",
     err_not_found: "No encontrado: {path}",
+    err_cancelled: "Guardado cancelado",
 };
 
 const TR_FR: Translations = Translations {
@@ -836,6 +839,7 @@ const TR_FR: Translations = Translations {
     err_empty_image: "Impossible d'ajouter une image vide : {path}",
     err_save_failed: "Échec de l'enregistrement : {detail}",
     err_not_found: "Introuvable : {path}",
+    err_cancelled: "Enregistrement annulé",
 };
 
 const TR_PT: Translations = Translations {
@@ -953,6 +957,7 @@ const TR_PT: Translations = Translations {
     err_empty_image: "Não é possível adicionar uma imagem vazia: {path}",
     err_save_failed: "Falha ao guardar: {detail}",
     err_not_found: "Não encontrado: {path}",
+    err_cancelled: "Gravação cancelada",
 };
 
 const TR_DE: Translations = Translations {
@@ -1070,6 +1075,7 @@ const TR_DE: Translations = Translations {
     err_empty_image: "Leere Bilddatei kann nicht hinzugefügt werden: {path}",
     err_save_failed: "Speichern fehlgeschlagen: {detail}",
     err_not_found: "Nicht gefunden: {path}",
+    err_cancelled: "Speichern abgebrochen",
 };
 
 const TR_TR: Translations = Translations {
@@ -1187,6 +1193,7 @@ const TR_TR: Translations = Translations {
     err_empty_image: "Boş görsel dosyası eklenemez: {path}",
     err_save_failed: "Kaydetme başarısız: {detail}",
     err_not_found: "Bulunamadı: {path}",
+    err_cancelled: "Kaydetme iptal edildi",
 };
 
 const TR_PL: Translations = Translations {
@@ -1304,6 +1311,7 @@ const TR_PL: Translations = Translations {
     err_empty_image: "Nie można dodać pustego obrazu: {path}",
     err_save_failed: "Zapis nie powiódł się: {detail}",
     err_not_found: "Nie znaleziono: {path}",
+    err_cancelled: "Zapisywanie anulowane",
 };
 
 const TR_CS: Translations = Translations {
@@ -1421,6 +1429,7 @@ const TR_CS: Translations = Translations {
     err_empty_image: "Nelze přidat prázdný obrázek: {path}",
     err_save_failed: "Uložení selhalo: {detail}",
     err_not_found: "Nenalezeno: {path}",
+    err_cancelled: "Ukládání zrušeno",
 };
 
 const TR_SV: Translations = Translations {
@@ -1540,6 +1549,7 @@ const TR_SV: Translations = Translations {
     err_empty_image: "Kan inte lägga till tom bildfil: {path}",
     err_save_failed: "Det gick inte att spara: {detail}",
     err_not_found: "Hittades inte: {path}",
+    err_cancelled: "Sparning avbruten",
 };
 
 const TR_FI: Translations = Translations {
@@ -1659,6 +1669,7 @@ const TR_FI: Translations = Translations {
     err_empty_image: "Tyhjää kuvaa ei voi lisätä: {path}",
     err_save_failed: "Tallennus epäonnistui: {detail}",
     err_not_found: "Ei löytynyt: {path}",
+    err_cancelled: "Tallennus peruutettu",
 };
 
 const TR_NB: Translations = Translations {
@@ -1778,6 +1789,7 @@ const TR_NB: Translations = Translations {
     err_empty_image: "Kan ikke legge til tom bildefil: {path}",
     err_save_failed: "Lagring mislyktes: {detail}",
     err_not_found: "Ikke funnet: {path}",
+    err_cancelled: "Lagring avbrutt",
 };
 
 const TR_DA: Translations = Translations {
@@ -1896,6 +1908,7 @@ const TR_DA: Translations = Translations {
     err_empty_image: "Kan ikke tilføje tom billedfil: {path}",
     err_save_failed: "Gem mislykkedes: {detail}",
     err_not_found: "Ikke fundet: {path}",
+    err_cancelled: "Gemning annulleret",
 };
 
 const TR_SK: Translations = Translations {
@@ -2013,6 +2026,7 @@ const TR_SK: Translations = Translations {
     err_empty_image: "Nemožno pridať prázdny obrázok: {path}",
     err_save_failed: "Uloženie zlyhalo: {detail}",
     err_not_found: "Nenašlo sa: {path}",
+    err_cancelled: "Ukladanie zrušené",
 };
 
 const TR_SL: Translations = Translations {
@@ -2130,6 +2144,7 @@ const TR_SL: Translations = Translations {
     err_empty_image: "Prazne slike ni mogoče dodati: {path}",
     err_save_failed: "Shranjevanje ni uspelo: {detail}",
     err_not_found: "Ni najdeno: {path}",
+    err_cancelled: "Shranjevanje preklicano",
 };
 
 const TR_HR: Translations = Translations {
@@ -2247,6 +2262,7 @@ const TR_HR: Translations = Translations {
     err_empty_image: "Prazna slika se ne može dodati: {path}",
     err_save_failed: "Spremanje nije uspjelo: {detail}",
     err_not_found: "Nije pronađeno: {path}",
+    err_cancelled: "Spremanje otkazano",
 };
 
 const TR_IT: Translations = Translations {
@@ -2364,6 +2380,7 @@ const TR_IT: Translations = Translations {
     err_empty_image: "Impossibile aggiungere un'immagine vuota: {path}",
     err_save_failed: "Salvataggio non riuscito: {detail}",
     err_not_found: "Non trovato: {path}",
+    err_cancelled: "Salvataggio annullato",
 };
 
 const TR_NL: Translations = Translations {
@@ -2483,6 +2500,7 @@ const TR_NL: Translations = Translations {
     err_empty_image: "Kan geen lege afbeelding toevoegen: {path}",
     err_save_failed: "Opslaan mislukt: {detail}",
     err_not_found: "Niet gevonden: {path}",
+    err_cancelled: "Opslaan geannuleerd",
 };
 
 const TR_HU: Translations = Translations {
@@ -2600,6 +2618,7 @@ const TR_HU: Translations = Translations {
     err_empty_image: "Üres kép nem adható hozzá: {path}",
     err_save_failed: "Mentés sikertelen: {detail}",
     err_not_found: "Nem található: {path}",
+    err_cancelled: "Mentés megszakítva",
 };
 
 const TR_RO: Translations = Translations {
@@ -2717,6 +2736,7 @@ const TR_RO: Translations = Translations {
     err_empty_image: "Nu se poate adăuga o imagine goală: {path}",
     err_save_failed: "Salvarea a eșuat: {detail}",
     err_not_found: "Nu a fost găsit: {path}",
+    err_cancelled: "Salvare anulată",
 };
 
 const TR_LT: Translations = Translations {
@@ -2834,6 +2854,7 @@ const TR_LT: Translations = Translations {
     err_empty_image: "Negalima pridėti tuščio vaizdo: {path}",
     err_save_failed: "Išsaugoti nepavyko: {detail}",
     err_not_found: "Nerasta: {path}",
+    err_cancelled: "Įrašymas atšauktas",
 };
 
 const TR_LV: Translations = Translations {
@@ -2951,6 +2972,7 @@ const TR_LV: Translations = Translations {
     err_empty_image: "Nevar pievienot tukšu attēlu: {path}",
     err_save_failed: "Saglabāšana neizdevās: {detail}",
     err_not_found: "Nav atrasts: {path}",
+    err_cancelled: "Saglabāšana atcelta",
 };
 
 const TR_ET: Translations = Translations {
@@ -3070,6 +3092,7 @@ const TR_ET: Translations = Translations {
     err_empty_image: "Tühja pilti ei saa lisada: {path}",
     err_save_failed: "Salvestamine ebaõnnestus: {detail}",
     err_not_found: "Ei leitud: {path}",
+    err_cancelled: "Salvestamine tühistatud",
 };
 
 const TR_IS: Translations = Translations {
@@ -3189,6 +3212,7 @@ const TR_IS: Translations = Translations {
     err_empty_image: "Ekki er hægt að bæta við tómri mynd: {path}",
     err_save_failed: "Vista mistókst: {detail}",
     err_not_found: "Fannst ekki: {path}",
+    err_cancelled: "Hætt við vistun",
 };
 
 const TR_CA: Translations = Translations {
@@ -3306,6 +3330,7 @@ const TR_CA: Translations = Translations {
     err_empty_image: "No es pot afegir una imatge buida: {path}",
     err_save_failed: "No s'ha pogut desar: {detail}",
     err_not_found: "No trobat: {path}",
+    err_cancelled: "S'ha cancel·lat el desament",
 };
 
 const TR_EU: Translations = Translations {
@@ -3423,6 +3448,7 @@ const TR_EU: Translations = Translations {
     err_empty_image: "Ezin da irudi hutsik gehitu: {path}",
     err_save_failed: "Gordetzeak huts egin du: {detail}",
     err_not_found: "Ez da aurkitu: {path}",
+    err_cancelled: "Gordetzea bertan behera utzi da",
 };
 
 const TR_GL: Translations = Translations {
@@ -3540,6 +3566,7 @@ const TR_GL: Translations = Translations {
     err_empty_image: "Non se pode engadir unha imaxe baleira: {path}",
     err_save_failed: "Non se puido gardar: {detail}",
     err_not_found: "Non atopado: {path}",
+    err_cancelled: "Gardado cancelado",
 };
 
 const TR_CY: Translations = Translations {
@@ -3657,6 +3684,7 @@ const TR_CY: Translations = Translations {
     err_empty_image: "Ni ellir ychwanegu delwedd wag: {path}",
     err_save_failed: "Methodd cadw: {detail}",
     err_not_found: "Heb ei ganfod: {path}",
+    err_cancelled: "Cadw wedi'i ganslo",
 };
 
 const TR_GA: Translations = Translations {
@@ -3774,6 +3802,7 @@ const TR_GA: Translations = Translations {
     err_empty_image: "Ní féidir íomhá fholamh a chur leis: {path}",
     err_save_failed: "Theip ar shábháil: {detail}",
     err_not_found: "Gan aimsiú: {path}",
+    err_cancelled: "Sábháil curtha ar ceal",
 };
 
 const TR_MT: Translations = Translations {
@@ -3891,6 +3920,7 @@ const TR_MT: Translations = Translations {
     err_empty_image: "Ma tistax iżżid immaġni vojta: {path}",
     err_save_failed: "Issejvjar falla: {detail}",
     err_not_found: "Ma nstabx: {path}",
+    err_cancelled: "Is-salvatġġ ġie kkanċellat",
 };
 
 const TR_SQ: Translations = Translations {
@@ -4008,6 +4038,7 @@ const TR_SQ: Translations = Translations {
     err_empty_image: "Nuk mund të shtohet figurë bosh: {path}",
     err_save_failed: "Ruajtja dështoi: {detail}",
     err_not_found: "Nuk u gjet: {path}",
+    err_cancelled: "Ruajtja u anulua",
 };
 
 const TR_VI: Translations = Translations {
@@ -4125,6 +4156,7 @@ const TR_VI: Translations = Translations {
     err_empty_image: "Không thể thêm hình trống: {path}",
     err_save_failed: "Lưu thất bại: {detail}",
     err_not_found: "Không tìm thấy: {path}",
+    err_cancelled: "Đã hủy lưu",
 };
 
 const TR_ID: Translations = Translations {
@@ -4242,6 +4274,7 @@ const TR_ID: Translations = Translations {
     err_empty_image: "Tidak dapat menambah gambar kosong: {path}",
     err_save_failed: "Gagal menyimpan: {detail}",
     err_not_found: "Tidak ditemukan: {path}",
+    err_cancelled: "Penyimpanan dibatalkan",
 };
 
 const TR_MS: Translations = Translations {
@@ -4359,6 +4392,7 @@ const TR_MS: Translations = Translations {
     err_empty_image: "Tidak boleh tambah imej kosong: {path}",
     err_save_failed: "Gagal menyimpan: {detail}",
     err_not_found: "Tidak ditemui: {path}",
+    err_cancelled: "Simpanan dibatalkan",
 };
 
 const TR_FIL: Translations = Translations {
@@ -4476,6 +4510,7 @@ const TR_FIL: Translations = Translations {
     err_empty_image: "Hindi maaaring magdagdag ng walang lamang larawan: {path}",
     err_save_failed: "Nabigo ang pag-save: {detail}",
     err_not_found: "Hindi natagpuan: {path}",
+    err_cancelled: "Kinansela ang pag-save",
 };
 
 const TR_SW: Translations = Translations {
@@ -4593,6 +4628,7 @@ const TR_SW: Translations = Translations {
     err_empty_image: "Haiwezi kuongeza picha tupu: {path}",
     err_save_failed: "Kuhifadhi kumeshindikana: {detail}",
     err_not_found: "Haikupatikana: {path}",
+    err_cancelled: "Uhifadhi umeghairiwa",
 };
 
 const TR_UK: Translations = Translations {
@@ -4710,6 +4746,7 @@ const TR_UK: Translations = Translations {
     err_empty_image: "Не можна додати порожнє зображення: {path}",
     err_save_failed: "Не вдалося зберегти: {detail}",
     err_not_found: "Не знайдено: {path}",
+    err_cancelled: "Збереження скасовано",
 };
 
 const TR_BG: Translations = Translations {
@@ -4827,6 +4864,7 @@ const TR_BG: Translations = Translations {
     err_empty_image: "Не може да се добави празна снимка: {path}",
     err_save_failed: "Запазването не успя: {detail}",
     err_not_found: "Не е намерено: {path}",
+    err_cancelled: "Записът е отменен",
 };
 
 const TR_SR: Translations = Translations {
@@ -4944,6 +4982,7 @@ const TR_SR: Translations = Translations {
     err_empty_image: "Празна слика се не може додати: {path}",
     err_save_failed: "Чување није успело: {detail}",
     err_not_found: "Није пронађено: {path}",
+    err_cancelled: "Чување је отказано",
 };
 
 const TR_RU: Translations = Translations {
@@ -5061,6 +5100,7 @@ const TR_RU: Translations = Translations {
     err_empty_image: "Нельзя добавить пустое изображение: {path}",
     err_save_failed: "Не удалось сохранить: {detail}",
     err_not_found: "Не найдено: {path}",
+    err_cancelled: "Сохранение отменено",
 };
 
 const TR_BE: Translations = Translations {
@@ -5178,6 +5218,7 @@ const TR_BE: Translations = Translations {
     err_empty_image: "Нельга дадаць пусты малюнак: {path}",
     err_save_failed: "Не ўдалося захаваць: {detail}",
     err_not_found: "Не знойдзена: {path}",
+    err_cancelled: "Захаванне адменена",
 };
 
 const TR_MK: Translations = Translations {
@@ -5295,6 +5336,7 @@ const TR_MK: Translations = Translations {
     err_empty_image: "Не може да се додаде празна слика: {path}",
     err_save_failed: "Зачувувањето не успеа: {detail}",
     err_not_found: "Не е пронајдено: {path}",
+    err_cancelled: "Зачувувањето е откажано",
 };
 
 const TR_EL: Translations = Translations {
@@ -5412,6 +5454,7 @@ const TR_EL: Translations = Translations {
     err_empty_image: "Δεν γίνεται προσθήκη κενής εικόνας: {path}",
     err_save_failed: "Η αποθήκευση απέτυχε: {detail}",
     err_not_found: "Δεν βρέθηκε: {path}",
+    err_cancelled: "Η αποθήκευση ακυρώθηκε",
 };
 
 const TR_HY: Translations = Translations {
@@ -5529,6 +5572,7 @@ const TR_HY: Translations = Translations {
     err_empty_image: "Չի կարելի ավելացնել դատարկ պատկեր՝ {path}",
     err_save_failed: "Պահումը ձախողվեց՝ {detail}",
     err_not_found: "Չի գտնվել՝ {path}",
+    err_cancelled: "Պահպանումը չեղարկվեց",
 };
 
 const TR_KA: Translations = Translations {
@@ -5646,4 +5690,5 @@ const TR_KA: Translations = Translations {
     err_empty_image: "ცარიელი სურათის დამატება შეუძლებელია: {path}",
     err_save_failed: "შენახვა ვერ მოხერხდა: {detail}",
     err_not_found: "ვერ მოიძებნა: {path}",
+    err_cancelled: "შენახვა გაუქმდა",
 };

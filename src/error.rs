@@ -95,7 +95,7 @@ impl EpubError {
             Self::EmptyImage { path } => fill(tr.err_empty_image, &[("path", path)]),
             Self::SaveFailed { detail } => fill(tr.err_save_failed, &[("detail", detail)]),
             Self::NotFound { path } => fill(tr.err_not_found, &[("path", path)]),
-            Self::Cancelled => "Save cancelled".to_string(),
+            Self::Cancelled => tr.err_cancelled.to_string(),
         }
     }
 }

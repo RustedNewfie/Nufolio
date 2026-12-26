@@ -124,7 +124,7 @@ fn fingerprint_reader<R: Read>(mut reader: R) -> Result<(u64, (u64, u64))> {
     Ok((total, hasher.finish()))
 }
 
-fn fingerprint_file(path: &Path) -> Result<SourceFingerprint> {
+fn fingerprint_matches(path: &Path, expected: &SourceFingerprint) -> Result<bool> {
     let file = File::open(path)
         .map_err(|e| EpubError::io(format!("Unable to open EPUB file {}: {e}", path.display())))?;
     let meta = file.metadata().map_err(|e| {
@@ -133,12 +133,11 @@ fn fingerprint_file(path: &Path) -> Result<SourceFingerprint> {
             path.display()
         ))
     })?;
-    let (len, hash) = fingerprint_reader(file)?;
-    Ok(SourceFingerprint {
-        len: meta.len().max(len),
-        modified: meta.modified().ok(),
-        hash,
-    })
+    if meta.len() > MAX_RAW_ARCHIVE_BYTES || meta.len() != expected.len {
+        return Ok(false);
+    }
+    let (len, hash) = fingerprint_reader(file.take(MAX_RAW_ARCHIVE_BYTES + 1))?;
+    Ok(len == expected.len && hash == expected.hash)
 }
 
 /// Where an entry's bytes live (NO-04 / RV-02). Unmodified entries stay in
@@ -968,11 +967,12 @@ impl EpubBook {
         let saving_over_source = same_file_path(&resolved_target, &self.source_path);
         if saving_over_source {
             if let Some(expected) = &self.fingerprint {
-                let current =
-                    fingerprint_file(&resolved_target).map_err(|_| EpubError::ExternalChange {
+                let matches = fingerprint_matches(&resolved_target, expected).map_err(|_| {
+                    EpubError::ExternalChange {
                         path: self.source_path.display().to_string(),
-                    })?;
-                if current.len != expected.len || current.hash != expected.hash {
+                    }
+                })?;
+                if !matches {
                     return Err(EpubError::ExternalChange {
                         path: self.source_path.display().to_string(),
                     });
@@ -1081,6 +1081,13 @@ impl EpubBook {
             if !seen_lower.insert(path.to_ascii_lowercase()) {
                 return Err(EpubError::DuplicateEntry { path: path.clone() });
             }
+            if count >= MAX_ARCHIVE_ENTRIES {
+                return Err(EpubError::TooLarge {
+                    detail: format!(
+                        "EPUB archive contains too many entries (max {MAX_ARCHIVE_ENTRIES})"
+                    ),
+                });
+            }
             zip.start_file(path, entry_options(path))?;
             let written = if path == &self.opf_path {
                 zip.write_all(opf_bytes)?;
@@ -1137,6 +1144,64 @@ impl EpubBook {
             .insert(path, EntryData::Memory(Arc::from(bytes)));
         self.dirty = true;
         self.edit_revision = self.edit_revision.wrapping_add(1);
+    }
+
+    /// Validated insertion enforcing ZIP path safety, case-collision, and archive caps (REV-04).
+    pub fn try_insert_archive_entry(
+        &mut self,
+        path: impl Into<String>,
+        bytes: Vec<u8>,
+    ) -> Result<()> {
+        let path = path.into();
+        if path.eq_ignore_ascii_case("mimetype") || !is_safe_zip_path(&path) {
+            return Err(EpubError::UnsafePath { path });
+        }
+        let lower = path.to_ascii_lowercase();
+        if self
+            .entries
+            .keys()
+            .any(|existing| existing != &path && existing.to_ascii_lowercase() == lower)
+        {
+            return Err(EpubError::DuplicateEntry { path });
+        }
+        if !self.entries.contains_key(&path) && self.entries.len() >= MAX_ARCHIVE_ENTRIES {
+            return Err(EpubError::TooLarge {
+                detail: format!(
+                    "EPUB archive contains too many entries (max {MAX_ARCHIVE_ENTRIES})"
+                ),
+            });
+        }
+        let new_len = bytes.len() as u64;
+        if new_len > MAX_ENTRY_UNCOMPRESSED_BYTES {
+            return Err(EpubError::TooLarge {
+                detail: format!(
+                    "ZIP entry '{path}' exceeds maximum allowed uncompressed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
+                ),
+            });
+        }
+        let current_total: u64 = self
+            .entries
+            .iter()
+            .filter(|(k, _)| k.as_str() != path.as_str())
+            .map(|(_, data)| data.size())
+            .try_fold(0u64, |acc, s| acc.checked_add(s))
+            .ok_or_else(|| EpubError::TooLarge {
+                detail: "EPUB total uncompressed size overflowed".to_string(),
+            })?;
+        let next_total = current_total
+            .checked_add(new_len)
+            .ok_or_else(|| EpubError::TooLarge {
+                detail: "EPUB total uncompressed size overflowed".to_string(),
+            })?;
+        if next_total > MAX_TOTAL_UNCOMPRESSED_BYTES {
+            return Err(EpubError::TooLarge {
+                detail: format!(
+                    "EPUB archive exceeds maximum allowed total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
+                ),
+            });
+        }
+        self.insert_archive_entry(path, bytes);
+        Ok(())
     }
 
     pub fn add_meta_entry(&mut self, entry: MetaEntry) {

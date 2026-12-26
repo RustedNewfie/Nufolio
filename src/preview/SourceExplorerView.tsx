@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, FileCode, Search } from 'lucide-react';
+import { type LangCode, fillTemplate, getPreviewUiText } from './i18n';
 import {
   RUST_SOURCE_MANIFEST,
   type SourceFileManifestEntry,
@@ -17,9 +18,10 @@ const GROUPS: ReadonlyArray<'All' | SourceFileManifestEntry['group']> = [
 
 interface SourceExplorerViewProps {
   isDark?: boolean;
+  lang?: LangCode;
 }
 
-export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) {
+export function SourceExplorerView({ isDark = false, lang = 'en' }: SourceExplorerViewProps) {
   const [selectedPath, setSelectedPath] = useState<string>(
     RUST_SOURCE_MANIFEST[0]?.path ?? '',
   );
@@ -31,6 +33,8 @@ export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) 
   const [loadingFile, setLoadingFile] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  const ui = getPreviewUiText(lang);
 
   useEffect(() => {
     return () => {
@@ -104,24 +108,6 @@ export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) 
     }
   };
 
-  const handleGroupKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const idx = GROUPS.indexOf(group);
-    if (idx < 0) return;
-    let nextIdx = -1;
-    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % GROUPS.length;
-    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + GROUPS.length) % GROUPS.length;
-    else if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = GROUPS.length - 1;
-    if (nextIdx >= 0) {
-      e.preventDefault();
-      const next = GROUPS[nextIdx];
-      setGroup(next);
-      document.getElementById(`nufolio-src-tab-${next.replace(/\s+/g, '-')}`)?.focus();
-    }
-  };
-
-  const activeGroupId = `nufolio-src-tab-${group.replace(/\s+/g, '-')}`;
-
   return (
     <div className={`border-[1.5px] rounded-none overflow-hidden font-eink ${frameClass}`}>
       <div
@@ -129,33 +115,33 @@ export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) 
       >
         <div className="flex items-center gap-2.5 text-sm">
           <FileCode className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span className="font-bold">Nufolio Rust Repository</span>
+          <span className="font-bold">{ui.rustRepoTitle}</span>
           <span aria-hidden="true">·</span>
-          <span className={`font-mono text-xs tabular-nums ${mutedClass}`}>
-            {RUST_SOURCE_MANIFEST.length} files
+          <span
+            aria-live="polite"
+            className={`font-mono text-xs tabular-nums ${mutedClass}`}
+          >
+            {fillTemplate(ui.filesCount, {
+              shown: filtered.length,
+              total: RUST_SOURCE_MANIFEST.length,
+            })}
           </span>
         </div>
 
         <div
-          role="tablist"
-          aria-label="Source File Groups"
-          onKeyDown={handleGroupKeyDown}
+          role="group"
+          aria-label={ui.sourceGroupsAria}
           className={`inline-flex items-center p-1 border flex-wrap gap-1 ${
             isDark ? 'border-white/30 bg-neutral-950' : 'border-black/25 bg-neutral-100'
           }`}
         >
           {GROUPS.map((g) => {
             const active = group === g;
-            const tabId = `nufolio-src-tab-${g.replace(/\s+/g, '-')}`;
             return (
               <button
                 key={g}
-                id={tabId}
                 type="button"
-                role="tab"
-                tabIndex={active ? 0 : -1}
-                aria-selected={active}
-                aria-controls="nufolio-src-tabpanel"
+                aria-pressed={active}
                 onClick={() => setGroup(g)}
                 className={`px-2.5 py-1 min-h-[30px] text-xs font-bold rounded-none transition-colors cursor-pointer whitespace-nowrap ui-press ui-focus ${
                   active
@@ -167,7 +153,7 @@ export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) 
                       : 'text-neutral-700 hover:text-black'
                 }`}
               >
-                {g}
+                {ui.groups[g]}
               </button>
             );
           })}
@@ -175,9 +161,6 @@ export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) 
       </div>
 
       <div
-        id="nufolio-src-tabpanel"
-        role="tabpanel"
-        aria-labelledby={activeGroupId}
         className={`grid grid-cols-1 lg:grid-cols-[300px_1fr] lg:divide-x ${
           isDark ? 'divide-white/20' : 'divide-black/15'
         } min-h-[600px]`}
@@ -193,8 +176,8 @@ export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) 
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter file paths…"
-                aria-label="Filter file paths"
+                placeholder={ui.filterPlaceholder}
+                aria-label={ui.filterPlaceholder}
                 className={`w-full pl-9 pr-3 py-2 min-h-[38px] text-xs border rounded-none ${inputClass}`}
               />
             </div>
@@ -232,14 +215,14 @@ export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) 
                         : mutedClass
                     }`}
                   >
-                    {file.group}
+                    {ui.groups[file.group]}
                   </div>
                 </button>
               );
             })}
             {filtered.length === 0 && (
               <div className={`p-5 text-xs ${mutedClass}`}>
-                No files match &ldquo;{query}&rdquo;.
+                {fillTemplate(ui.noFilesMatch, { query })}
               </div>
             )}
           </div>
@@ -263,20 +246,20 @@ export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) 
                   {copied ? (
                     <>
                       <Check className="w-3.5 h-3.5 ui-pop" />
-                      <span>Copied</span>
+                      <span>{ui.copied}</span>
                     </>
                   ) : copyError ? (
-                    <span className="text-red-700 dark:text-red-400">Copy failed</span>
+                    <span className="text-red-700 dark:text-red-400">{ui.copyFailed}</span>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" />
-                      <span>Copy</span>
+                      <span>{ui.copy}</span>
                     </>
                   )}
                 </button>
               </div>
               {loadingFile ? (
-                <div className={`p-6 text-xs font-mono ${mutedClass}`}>Loading source…</div>
+                <div className={`p-6 text-xs font-mono ${mutedClass}`}>{ui.loadingSource}</div>
               ) : loadError ? (
                 <div className="p-6 text-xs text-red-700 dark:text-red-400">
                   Failed to load source file: {loadError}
@@ -288,10 +271,11 @@ export function SourceExplorerView({ isDark = false }: SourceExplorerViewProps) 
               )}
             </>
           ) : (
-            <div className={`p-8 text-xs ${mutedClass}`}>Select a file to inspect source.</div>
+            <div className={`p-8 text-xs ${mutedClass}`}>{ui.selectFile}</div>
           )}
         </section>
       </div>
     </div>
   );
 }
+

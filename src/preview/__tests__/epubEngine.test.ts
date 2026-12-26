@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import JSZip from 'jszip';
 import {
   type EpubBook,
   MAX_ENTRY_UNCOMPRESSED_BYTES,
@@ -14,6 +17,8 @@ import {
   hasExternalDoctype,
   isSafeZipPath,
   isSvgRootDocument,
+  openEpubFile,
+  parseOpfXml,
   percentDecodePath,
   promoteOrphanImage,
   relativeHrefFromOpf,
@@ -25,6 +30,211 @@ import {
   validateImageBytes,
   validateOpf,
 } from '../epubEngine';
+import { getTranslations } from '../i18n';
+
+interface ShimAttr {
+  name: string;
+  value: string;
+}
+
+interface ShimText {
+  nodeType: 3;
+  nodeValue: string;
+}
+
+interface ShimElement {
+  nodeType: 1;
+  tagName: string;
+  localName: string;
+  attributes: ShimAttr[];
+  children: ShimElement[];
+  childNodes: Array<ShimElement | ShimText>;
+  textContent: string;
+  getAttribute(name: string): string | null;
+}
+
+function unescapeAttrText(s: string): string {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&amp;/g, '&');
+}
+
+function escapeXmlShim(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function makeShimElement(tagName: string, attributes: ShimAttr[]): ShimElement {
+  const colon = tagName.indexOf(':');
+  const localName = colon >= 0 ? tagName.slice(colon + 1) : tagName;
+  const el: ShimElement = {
+    nodeType: 1,
+    tagName,
+    localName,
+    attributes,
+    children: [],
+    childNodes: [],
+    get textContent(): string {
+      return this.childNodes
+        .map((c) => (c.nodeType === 3 ? c.nodeValue : c.textContent))
+        .join('');
+    },
+    getAttribute(name: string): string | null {
+      return this.attributes.find((a) => a.name === name)?.value ?? null;
+    },
+  };
+  return el;
+}
+
+function parseXmlToShim(xml: string): { root: ShimElement | null; error: string | null } {
+  const stack: ShimElement[] = [];
+  let root: ShimElement | null = null;
+  let i = 0;
+  const s = xml.replace(/^\uFEFF/, '');
+
+  const pushText = (raw: string) => {
+    if (!raw || stack.length === 0) return;
+    stack[stack.length - 1].childNodes.push({
+      nodeType: 3,
+      nodeValue: unescapeAttrText(raw),
+    });
+  };
+
+  while (i < s.length) {
+    const lt = s.indexOf('<', i);
+    if (lt < 0) {
+      pushText(s.slice(i));
+      break;
+    }
+    if (lt > i) pushText(s.slice(i, lt));
+    if (s.startsWith('<!--', lt)) {
+      const end = s.indexOf('-->', lt + 4);
+      if (end < 0) return { root: null, error: 'Unclosed XML comment' };
+      i = end + 3;
+      continue;
+    }
+    if (s.startsWith('<?', lt)) {
+      const end = s.indexOf('?>', lt + 2);
+      if (end < 0) return { root: null, error: 'Unclosed XML PI' };
+      i = end + 2;
+      continue;
+    }
+    if (s.startsWith('<![CDATA[', lt)) {
+      const end = s.indexOf(']]>', lt + 9);
+      if (end < 0) return { root: null, error: 'Unclosed CDATA' };
+      if (stack.length > 0) {
+        stack[stack.length - 1].childNodes.push({
+          nodeType: 3,
+          nodeValue: s.slice(lt + 9, end),
+        });
+      }
+      i = end + 3;
+      continue;
+    }
+    if (s.startsWith('<!', lt)) {
+      const end = s.indexOf('>', lt + 2);
+      if (end < 0) return { root: null, error: 'Unclosed declaration' };
+      i = end + 1;
+      continue;
+    }
+    // Find tag end respecting quotes
+    let j = lt + 1;
+    let quote: string | null = null;
+    while (j < s.length) {
+      const ch = s[j];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      j++;
+    }
+    if (j >= s.length) return { root: null, error: 'Unclosed tag' };
+    const body = s.slice(lt + 1, j).trim();
+    i = j + 1;
+    if (body.startsWith('/')) {
+      const closeName = body.slice(1).trim();
+      const top = stack.pop();
+      if (!top || top.tagName !== closeName) {
+        return { root: null, error: `Mismatched closing tag </${closeName}>` };
+      }
+      continue;
+    }
+    const selfClosing = body.endsWith('/');
+    const clean = selfClosing ? body.slice(0, -1).trim() : body;
+    const spaceIdx = clean.search(/\s/);
+    const tagName = spaceIdx < 0 ? clean : clean.slice(0, spaceIdx);
+    const attrPart = spaceIdx < 0 ? '' : clean.slice(spaceIdx + 1);
+    const attrs: ShimAttr[] = [];
+    const attrRe = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let m: RegExpExecArray | null;
+    while ((m = attrRe.exec(attrPart)) !== null) {
+      attrs.push({ name: m[1], value: unescapeAttrText(m[2] ?? m[3] ?? '') });
+    }
+    const el = makeShimElement(tagName, attrs);
+    if (stack.length > 0) {
+      const parent = stack[stack.length - 1];
+      parent.children.push(el);
+      parent.childNodes.push(el);
+    } else if (!root) {
+      root = el;
+    } else {
+      return { root: null, error: 'Multiple root elements' };
+    }
+    if (!selfClosing) stack.push(el);
+  }
+  if (stack.length > 0) return { root: null, error: `Unclosed tag <${stack[stack.length - 1].tagName}>` };
+  if (!root) return { root: null, error: 'Empty XML document' };
+  return { root, error: null };
+}
+
+class ShimDOMParser {
+  parseFromString(xmlText: string) {
+    const parsed = parseXmlToShim(xmlText);
+    const docEl = parsed.root ?? makeShimElement('parsererror', []);
+    return {
+      documentElement: docEl,
+      querySelector(sel: string) {
+        if (sel === 'parsererror' && parsed.error) {
+          return { textContent: parsed.error };
+        }
+        return null;
+      },
+      getElementsByTagNameNS(_ns: string, name: string) {
+        const out: ShimElement[] = [];
+        const walk = (el: ShimElement) => {
+          if (el.localName === name || el.tagName === name) out.push(el);
+          for (const ch of el.children) walk(ch);
+        };
+        if (parsed.root) walk(parsed.root);
+        return out;
+      },
+    };
+  }
+}
+
+class ShimXMLSerializer {
+  serializeToString(node: ShimElement): string {
+    const attrs = node.attributes.map((a) => ` ${a.name}="${escapeXmlShim(a.value)}"`).join('');
+    if (node.childNodes.length === 0) {
+      return `<${node.tagName}${attrs}/>`;
+    }
+    const inner = node.childNodes
+      .map((c) => (c.nodeType === 3 ? escapeXmlShim(c.nodeValue) : this.serializeToString(c)))
+      .join('');
+    return `<${node.tagName}${attrs}>${inner}</${node.tagName}>`;
+  }
+}
 
 function makeOpf(overrides: Partial<OpfDocument> = {}): OpfDocument {
   return {
@@ -347,5 +557,216 @@ describe('OPF validation, serialization, and encoding (REV-06, REV-09, REV-14, A
       withSeries.metadata.some((m) => m.attrs.property === 'group-position' && m.value === '2'),
       true,
     );
+  });
+
+  it('localizes validateOpf messages when Translations are provided (REV-09)', () => {
+    const opf = makeOpf({
+      metadata: [{ uid: 1, kind: 'dc', name: 'dc:language', value: 'en', attrs: {} }],
+    });
+    const book: EpubBook = {
+      fileName: 'es.epub',
+      originalSizeBytes: 100,
+      opfPath: 'OEBPS/content.opf',
+      opf,
+      entries: new Map(),
+      dirty: false,
+    };
+    const es = getTranslations('es');
+    const issues = validateOpf(book, es);
+    assert.equal(
+      issues.some((i) => i.message.includes('Falta el campo obligatorio')),
+      true,
+    );
+  });
+
+  it('reports compression progress ticks from 0 to 100 on export (REV-11)', async () => {
+    const book: EpubBook = {
+      fileName: 'progress.epub',
+      originalSizeBytes: 100,
+      opfPath: 'OEBPS/content.opf',
+      opf: makeOpf(),
+      entries: new Map([['OEBPS/images/cover.png', new Uint8Array([1, 2, 3, 4])]]),
+      dirty: false,
+    };
+    const ticks: number[] = [];
+    await exportMaxCompressedEpub(
+      book,
+      'progress.epub',
+      {
+        theme: 'light',
+        language: 'en',
+        autoUpdateModified: false,
+        writeEpub2CoverMeta: false,
+      },
+      (pct) => ticks.push(pct),
+    );
+    assert.equal(ticks[0], 0);
+    assert.equal(ticks[ticks.length - 1], 100);
+  });
+});
+
+describe('parseOpfXml and openEpubFile with streaming ZIP guards (REV-06, REV-10)', () => {
+  const prevDOMParser = globalThis.DOMParser;
+  const prevXMLSerializer = globalThis.XMLSerializer;
+
+  before(() => {
+    (globalThis as Record<string, unknown>).DOMParser = ShimDOMParser;
+    (globalThis as Record<string, unknown>).XMLSerializer = ShimXMLSerializer;
+  });
+
+  after(() => {
+    (globalThis as Record<string, unknown>).DOMParser = prevDOMParser;
+    (globalThis as Record<string, unknown>).XMLSerializer = prevXMLSerializer;
+  });
+
+  it('parses EPUB 2 & 3 OPF, preserves nested metadata, and rejects missing spine', () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:123</dc:identifier>
+    <dc:title>Old World</dc:title>
+    <dc:language>en</dc:language>
+    <dc:description><p>One</p><p>Two</p></dc:description>
+  </metadata>
+  <manifest><item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+  <spine toc="ncx"><itemref idref="c1"/></spine>
+</package>`;
+    const doc = parseOpfXml(xml);
+    assert.equal(doc.version, '2.0');
+    const desc = doc.metadata.find((m) => m.name === 'dc:description');
+    assert.equal(desc?.value, 'One Two');
+    assert.match(serializeOpfXml(doc), /<p>One<\/p><p>Two<\/p>/);
+
+    assert.throws(
+      () => parseOpfXml('<package version="3.0"><metadata/><manifest/></package>'),
+      /missing required <spine>/,
+    );
+    assert.throws(
+      () => parseOpfXml('<package version="4.0"><metadata/><manifest/><spine/></package>'),
+      /Unsupported OPF version/,
+    );
+  });
+
+  it('round-trips a exported EPUB via openEpubFile and rejects traversal/collisions', async () => {
+    const container = `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`;
+    const book: EpubBook = {
+      fileName: 'roundtrip.epub',
+      originalSizeBytes: 512,
+      opfPath: 'OEBPS/content.opf',
+      opf: makeOpf(),
+      entries: new Map([
+        ['META-INF/container.xml', new TextEncoder().encode(container)],
+        ['OEBPS/images/cover.png', new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])],
+      ]),
+      dirty: false,
+    };
+    const saved = await exportMaxCompressedEpub(book, 'roundtrip.epub', {
+      theme: 'light',
+      language: 'en',
+      autoUpdateModified: false,
+      writeEpub2CoverMeta: false,
+    });
+    const fileLike = new File([saved.blob], 'roundtrip.epub', { type: 'application/epub+zip' });
+    const reopened = await openEpubFile(fileLike);
+    assert.equal(reopened.opfPath, 'OEBPS/content.opf');
+    assert.equal(reopened.opf.metadata.find((m) => m.name === 'dc:title')?.value, 'Sample');
+
+    const badZip = new JSZip();
+    badZip.file('mimetype', 'application/epub+zip');
+    badZip.file('C:/evil.txt', 'evil');
+    const badBlob = await badZip.generateAsync({ type: 'blob' });
+    await assert.rejects(
+      openEpubFile(new File([badBlob], 'bad.epub')),
+      /unsafe ZIP entry path/,
+    );
+
+    const traversalContainerZip = new JSZip();
+    traversalContainerZip.file('mimetype', 'application/epub+zip');
+    traversalContainerZip.file(
+      'META-INF/container.xml',
+      '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="../evil.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    );
+    const traversalBlob = await traversalContainerZip.generateAsync({ type: 'blob' });
+    await assert.rejects(
+      openEpubFile(new File([traversalBlob], 'traversal.epub')),
+      /Invalid or missing OPF rootfile path/,
+    );
+
+    const collideZip = new JSZip();
+    collideZip.file('mimetype', 'application/epub+zip');
+    collideZip.file('OEBPS/a.txt', '1');
+    collideZip.file('OEBPS/A.txt', '2');
+    const collideBlob = await collideZip.generateAsync({ type: 'blob' });
+    await assert.rejects(
+      openEpubFile(new File([collideBlob], 'collide.epub')),
+      /case-colliding ZIP entry/,
+    );
+  });
+
+  it('aborts streaming ZIP decompression when uncompressed payload exceeds cap (REV-06)', async () => {
+    // 1) Oversized mimetype stream (>1024 bytes) is rejected while streaming.
+    const mimeBomb = new JSZip();
+    mimeBomb.file('mimetype', 'application/epub+zip' + ' '.repeat(2048), {
+      compression: 'DEFLATE',
+      compressionOptions: { level: 9 },
+    });
+    const mimeBlob = await mimeBomb.generateAsync({ type: 'blob' });
+    await assert.rejects(
+      openEpubFile(new File([mimeBlob], 'mime-bomb.epub')),
+      /oversized/,
+    );
+
+    // 2) Highly compressible 64 MiB + 64 KiB payload exceeds MAX_ENTRY_UNCOMPRESSED_BYTES via stream guard.
+    const bigZip = new JSZip();
+    bigZip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
+    bigZip.file('OEBPS/bomb.txt', new Uint8Array(MAX_ENTRY_UNCOMPRESSED_BYTES + 65536), {
+      compression: 'DEFLATE',
+      compressionOptions: { level: 9 },
+    });
+    const bigBlob = await bigZip.generateAsync({ type: 'blob' });
+    await assert.rejects(
+      openEpubFile(new File([bigBlob], 'bomb.epub')),
+      /exceeds maximum allowed uncompressed size/,
+    );
+  });
+});
+
+describe('cross-language parity contract vectors (REV-13)', () => {
+  it('matches every shared vector in tests/fixtures/parity_vectors.tsv', () => {
+    const fixturePath = path.resolve(import.meta.dirname, '../../../tests/fixtures/parity_vectors.tsv');
+    const raw = fs.readFileSync(fixturePath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const cols = trimmed.split('\t');
+      const kind = cols[0];
+      switch (kind) {
+        case 'RESOLVE_OPF_HREF':
+          assert.equal(resolveOpfHref(cols[1], cols[2]), cols[3]);
+          break;
+        case 'CHECKED_RESOLVE_OPF_HREF':
+          assert.equal(checkedResolveOpfHref(cols[1], cols[2]) ?? 'NONE', cols[3]);
+          break;
+        case 'SAFE_ZIP_PATH':
+          assert.equal(String(isSafeZipPath(cols[1])), cols[2]);
+          break;
+        case 'PERCENT_DECODE':
+          assert.equal(percentDecodePath(cols[1]) ?? 'NONE', cols[2]);
+          break;
+        case 'EXTRACT_REFS': {
+          const text = cols[2].replace(/\\n/g, '\n');
+          const refs = Array.from(extractDocumentReferences(cols[1], text)).sort().join(',');
+          assert.equal(refs, cols[3]);
+          break;
+        }
+        case 'SNIFF_SVG': {
+          const text = cols[1].replace(/\\n/g, '\n');
+          assert.equal(sniffImageMediaType(new TextEncoder().encode(text)) ?? 'NONE', cols[2]);
+          break;
+        }
+        default:
+          assert.fail(`Unknown parity vector kind: ${kind}`);
+      }
+    }
   });
 });

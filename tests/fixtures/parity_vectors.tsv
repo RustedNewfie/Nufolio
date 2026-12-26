@@ -1,0 +1,23 @@
+# Shared Rust/TypeScript parity contract vectors (REV-13)
+# Format: KIND<TAB>ARG1<TAB>[ARG2<TAB>]EXPECTED (literal \n escaped in text inputs)
+RESOLVE_OPF_HREF	OEBPS/content.opf	images/cover.png	OEBPS/images/cover.png
+RESOLVE_OPF_HREF	OEBPS/content.opf	../assets/cover%201%232.jpg#top?v=1	assets/cover 1#2.jpg
+RESOLVE_OPF_HREF	OEBPS/nested/content.opf	../images/../media/img%252.webp	OEBPS/media/img%2.webp
+CHECKED_RESOLVE_OPF_HREF	OEBPS/content.opf	images/cover.png	OEBPS/images/cover.png
+CHECKED_RESOLVE_OPF_HREF	OEBPS/content.opf	../../escape.png	NONE
+CHECKED_RESOLVE_OPF_HREF	OEBPS/content.opf	/abs/path.png	NONE
+CHECKED_RESOLVE_OPF_HREF	OEBPS/content.opf	C:/drive/path.png	NONE
+CHECKED_RESOLVE_OPF_HREF	OEBPS/content.opf	bad%ZZ.png	NONE
+SAFE_ZIP_PATH	OEBPS/content.opf	true
+SAFE_ZIP_PATH	../escape.opf	false
+SAFE_ZIP_PATH	OEBPS\win.opf	false
+SAFE_ZIP_PATH	C:/evil.opf	false
+SAFE_ZIP_PATH	/root.opf	false
+PERCENT_DECODE	images/it%27s%20%281%29%21.png	images/it's (1)!.png
+PERCENT_DECODE	bad%ZZ	NONE
+EXTRACT_REFS	OEBPS/text/ch1.xhtml	<!DOCTYPE html [<!ENTITY foo "a>b"><!ENTITY bar "c>d">]><html><body><img src="../images/cover.png"/></body></html>	OEBPS/images/cover.png
+EXTRACT_REFS	OEBPS/text/ch1.xhtml	<!-- <img src="../images/commented.png"/> --><p style="background:url(&#39;../images/bg.png&#39;)"><img src="../images/real.png#frag"/></p>	OEBPS/images/bg.png,OEBPS/images/real.png
+EXTRACT_REFS	OEBPS/styles/main.css	/* url(../images/comment.png) */ .a { content: "url(../images/str.png)"; background: url(../images/real%201.jpg); }	OEBPS/images/real 1.jpg
+SNIFF_SVG	<!DOCTYPE svg [<!ENTITY x "a>b">]><svg xmlns="http://www.w3.org/2000/svg"></svg>	image/svg+xml
+SNIFF_SVG	<!-- comment --><svg></svg>	image/svg+xml
+SNIFF_SVG	<!DOCTYPE svg><html/>	NONE

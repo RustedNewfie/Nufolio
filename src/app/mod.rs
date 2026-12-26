@@ -477,15 +477,13 @@ impl App {
             Ok(Err(err)) => {
                 self.active_save = None;
                 self.pending_action = None;
+                let tr = self.lang.tr();
                 if matches!(err, EpubError::Cancelled) {
-                    self.push_log(LogKind::Info, err.to_string());
+                    self.push_log(LogKind::Info, err.localize(tr));
                 } else {
                     self.push_log(
                         LogKind::Error,
-                        i18n::fill(
-                            self.lang.tr().log_save_failed,
-                            &[("err", &err.localize(self.lang.tr()))],
-                        ),
+                        i18n::fill(tr.log_save_failed, &[("err", &err.localize(tr))]),
                     );
                 }
             }
@@ -495,12 +493,10 @@ impl App {
             Err(TryRecvError::Disconnected) => {
                 self.active_save = None;
                 self.pending_action = None;
+                let tr = self.lang.tr();
                 self.push_log(
                     LogKind::Error,
-                    i18n::fill(
-                        self.lang.tr().log_save_failed,
-                        &[("err", "Save worker exited unexpectedly")],
-                    ),
+                    i18n::fill(tr.log_save_failed, &[("err", tr.err_cancelled)]),
                 );
             }
         }

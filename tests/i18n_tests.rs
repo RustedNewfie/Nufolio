@@ -1,5 +1,6 @@
-use nufolio_epub_editor::i18n::{
-    detect_language_from_candidates, parse_macos_apple_languages, Language,
+use nufolio_epub_editor::{
+    error::EpubError,
+    i18n::{detect_language_from_candidates, parse_macos_apple_languages, Language},
 };
 
 #[test]
@@ -21,6 +22,8 @@ fn exposes_all_44_nuflow_languages_with_unique_codes() {
         assert!(!tr.btn_discard.is_empty());
         assert!(!tr.heading_cover_images.is_empty());
         assert!(!tr.heading_save_behavior.is_empty());
+        assert!(!tr.err_cancelled.is_empty());
+        assert_eq!(EpubError::Cancelled.localize(tr), tr.err_cancelled);
         assert!(!lang.theme_light_label().is_empty());
         assert!(!lang.theme_dark_label().is_empty());
     }

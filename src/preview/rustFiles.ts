@@ -18,6 +18,7 @@ const rawLoaders = import.meta.glob<string>(
     '/src/app/*.rs',
     '/src/i18n/*.rs',
     '/tests/*.rs',
+    '/tests/fixtures/*.tsv',
     '/fuzz/Cargo.toml',
     '/fuzz/fuzz_targets/*.rs',
     '/scripts/*.sh',

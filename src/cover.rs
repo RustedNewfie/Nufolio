@@ -142,15 +142,46 @@ pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
             continue;
         }
         if bytes[i] == b'<' {
-            // Skip closing tags, declarations (<!...>), and processing instructions (<?...?>)
-            if bytes.get(i + 1).is_some_and(|&b| b == b'/' || b == b'!') {
-                i += 1;
-                while i < bytes.len() && bytes[i] != b'>' {
-                    if bytes[i] == b'"' || bytes[i] == b'\'' {
-                        let q = bytes[i];
-                        i += 1;
-                        while i < bytes.len() && bytes[i] != q {
-                            i += 1;
+            // Skip closing tags (</...>) and declarations (<!...>) respecting quotes
+            // and nested [...] internal DTD subsets (REV-07, matches is_svg_root_document).
+            if bytes.get(i + 1) == Some(&b'/') {
+                i += 2;
+                let mut quote: Option<u8> = None;
+                while i < bytes.len() {
+                    let b = bytes[i];
+                    match quote {
+                        Some(q) if b == q => quote = None,
+                        None if b == b'"' || b == b'\'' => quote = Some(b),
+                        None if b == b'>' => break,
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                i = (i + 1).min(bytes.len());
+                continue;
+            }
+            if bytes.get(i + 1) == Some(&b'!') {
+                i += 2;
+                let mut bracket_depth = 0usize;
+                let mut quote: Option<u8> = None;
+                while i < bytes.len() {
+                    let b = bytes[i];
+                    match quote {
+                        Some(q) => {
+                            if b == q {
+                                quote = None;
+                            }
+                        }
+                        None => {
+                            if b == b'"' || b == b'\'' {
+                                quote = Some(b);
+                            } else if b == b'[' {
+                                bracket_depth += 1;
+                            } else if b == b']' && bracket_depth > 0 {
+                                bracket_depth -= 1;
+                            } else if b == b'>' && bracket_depth == 0 {
+                                break;
+                            }
                         }
                     }
                     i += 1;

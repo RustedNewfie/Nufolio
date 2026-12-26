@@ -1,5 +1,12 @@
 import JSZip from 'jszip';
-import { type LangCode, detectSystemLanguage, languageFromLocale } from './i18n';
+import {
+  type LangCode,
+  type Translations,
+  detectSystemLanguage,
+  fillTemplate,
+  getTranslations,
+  languageFromLocale,
+} from './i18n';
 
 export type AppTheme = 'light' | 'dark';
 export type EpubVersion = '2.0' | '3.0';
@@ -1056,6 +1063,78 @@ export const MAX_TOTAL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
 const MIMETYPE_TEXT = 'application/epub+zip';
 const MAX_MIMETYPE_BYTES = 1024;
 
+interface ZipStreamHelper {
+  on(event: 'data', cb: (chunk: Uint8Array) => void): ZipStreamHelper;
+  on(event: 'end', cb: () => void): ZipStreamHelper;
+  on(event: 'error', cb: (err: unknown) => void): ZipStreamHelper;
+  pause(): ZipStreamHelper;
+  resume(): ZipStreamHelper;
+}
+
+interface StreamableZipEntry {
+  internalStream?: (type: 'uint8array') => ZipStreamHelper;
+  async(type: 'uint8array'): Promise<Uint8Array>;
+}
+
+async function readZipEntryBounded(
+  entry: JSZip.JSZipObject,
+  maxBytes: number,
+  tooLargeMessage: () => string,
+): Promise<Uint8Array> {
+  const streamable = entry as unknown as StreamableZipEntry;
+  if (typeof streamable.internalStream !== 'function') {
+    const bytes = await streamable.async('uint8array');
+    if (bytes.byteLength > maxBytes) {
+      throw new Error(tooLargeMessage());
+    }
+    return bytes;
+  }
+
+  return new Promise<Uint8Array>((resolve, reject) => {
+    const stream = streamable.internalStream!('uint8array');
+    let chunks: Uint8Array[] = [];
+    let total = 0;
+    let settled = false;
+
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      chunks = [];
+      try {
+        stream.pause();
+      } catch {
+        // ignore pause errors during abort
+      }
+      reject(err instanceof Error ? err : new Error(String(err)));
+    };
+
+    stream
+      .on('data', (chunk: Uint8Array) => {
+        if (settled) return;
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          fail(new Error(tooLargeMessage()));
+          return;
+        }
+        chunks.push(chunk);
+      })
+      .on('error', (err: unknown) => fail(err))
+      .on('end', () => {
+        if (settled) return;
+        settled = true;
+        const out = new Uint8Array(total);
+        let offset = 0;
+        for (const c of chunks) {
+          out.set(c, offset);
+          offset += c.byteLength;
+        }
+        chunks = [];
+        resolve(out);
+      })
+      .resume();
+  });
+}
+
 export async function openEpubFile(file: File): Promise<EpubBook> {
   if (file.size > MAX_TOTAL_UNCOMPRESSED_BYTES) {
     throw new Error(
@@ -1090,10 +1169,11 @@ export async function openEpubFile(file: File): Promise<EpubBook> {
         throw new Error('Rejected duplicate mimetype entry in EPUB archive');
       }
       sawMimetype = true;
-      const mimeBytes = await entry.async('uint8array');
-      if (mimeBytes.byteLength > MAX_MIMETYPE_BYTES) {
-        throw new Error('Invalid EPUB mimetype entry (oversized)');
-      }
+      const mimeBytes = await readZipEntryBounded(
+        entry,
+        MAX_MIMETYPE_BYTES,
+        () => 'Invalid EPUB mimetype entry (oversized)',
+      );
       const mimeText = new TextDecoder('ascii', { fatal: false }).decode(mimeBytes).trim();
       if (mimeText !== MIMETYPE_TEXT) {
         throw new Error(`Invalid EPUB mimetype entry: expected "${MIMETYPE_TEXT}"`);
@@ -1104,8 +1184,8 @@ export async function openEpubFile(file: File): Promise<EpubBook> {
       throw new Error(`Rejected case-colliding ZIP entry path: ${name}`);
     }
     seenLower.add(lower);
-    // Best-effort pre-check from JSZip header metadata; authoritative check runs
-    // on actual decoded bytes below (JSZip has no streaming entry reader).
+    // Pre-check header metadata when available, and enforce stream budget
+    // chunk-by-chunk while inflating (REV-06).
     const declaredSize = (entry as unknown as { _data?: { uncompressedSize?: number } })
       ._data?.uncompressedSize;
     if (
@@ -1116,12 +1196,14 @@ export async function openEpubFile(file: File): Promise<EpubBook> {
         `ZIP entry "${name}" exceeds maximum allowed uncompressed size (${MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)`,
       );
     }
-    const bytes = await entry.async('uint8array');
-    if (bytes.byteLength > MAX_ENTRY_UNCOMPRESSED_BYTES) {
-      throw new Error(
-        `ZIP entry "${name}" exceeds maximum allowed uncompressed size (${MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)`,
-      );
-    }
+    const remainingTotal = MAX_TOTAL_UNCOMPRESSED_BYTES - totalBytes;
+    const entryMax = Math.min(MAX_ENTRY_UNCOMPRESSED_BYTES, remainingTotal);
+    const bytes = await readZipEntryBounded(entry, entryMax, () =>
+      totalBytes + entryMax >= MAX_TOTAL_UNCOMPRESSED_BYTES &&
+      remainingTotal < MAX_ENTRY_UNCOMPRESSED_BYTES
+        ? `EPUB archive exceeds maximum allowed total uncompressed size (${MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)`
+        : `ZIP entry "${name}" exceeds maximum allowed uncompressed size (${MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)`,
+    );
     totalBytes += bytes.byteLength;
     if (totalBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
       throw new Error(
@@ -1570,12 +1652,18 @@ export interface ValidationMessage {
   message: string;
 }
 
-export function validateOpf(book: EpubBook): ValidationMessage[] {
+export function validateOpf(
+  book: EpubBook,
+  tr: Translations = getTranslations('en'),
+): ValidationMessage[] {
   const issues: ValidationMessage[] = [];
   for (const tag of ['dc:identifier', 'dc:title', 'dc:language']) {
     const val = getFirstDc(book.opf, tag);
     if (!val.trim()) {
-      issues.push({ field: tag, message: `Missing or empty required field ${tag}` });
+      issues.push({
+        field: tag,
+        message: fillTemplate(tr.validation_missing_field, { field: tag }),
+      });
     }
   }
   const uniqueId = book.opf.packageAttrs['unique-identifier'];
@@ -1593,7 +1681,10 @@ export function validateOpf(book: EpubBook): ValidationMessage[] {
       entry.name !== 'dc:title' &&
       entry.name !== 'dc:language'
     ) {
-      issues.push({ field: entry.name, message: `Empty metadata field ${entry.name}` });
+      issues.push({
+        field: entry.name,
+        message: fillTemplate(tr.validation_empty_field, { field: entry.name }),
+      });
     }
   }
   const seenIds = new Set<string>();
@@ -1603,19 +1694,28 @@ export function validateOpf(book: EpubBook): ValidationMessage[] {
       continue;
     }
     if (seenIds.has(item.id)) {
-      issues.push({ field: 'manifest', message: `Duplicate manifest id "${item.id}"` });
+      issues.push({
+        field: 'manifest',
+        message: fillTemplate(tr.validation_duplicate_id, { id: item.id }),
+      });
     }
     seenIds.add(item.id);
     const href = item.href.trim();
     if (href.includes('://') || href.startsWith('data:') || href.startsWith('#')) continue;
     const resolved = checkedResolveOpfHref(book.opfPath, href);
     if (!resolved || !book.entries.has(resolved)) {
-      issues.push({ field: 'manifest', message: `Missing archive file for "${item.href}"` });
+      issues.push({
+        field: 'manifest',
+        message: fillTemplate(tr.validation_missing_file, { path: item.href }),
+      });
     }
   }
   const coverId = getActiveCoverId(book.opf);
   if (coverId && !book.opf.manifest.some((i) => i.id === coverId)) {
-    issues.push({ field: 'cover', message: `Cover pointer "${coverId}" not found in manifest` });
+    issues.push({
+      field: 'cover',
+      message: fillTemplate(tr.validation_dangling_cover, { id: coverId }),
+    });
   }
   return issues;
 }
@@ -1702,6 +1802,7 @@ export async function exportMaxCompressedEpub(
   book: EpubBook,
   targetFileName: string,
   prefs: Prefs,
+  onProgress?: (percent: number) => void,
 ): Promise<SaveResult> {
   const opf = prefs.autoUpdateModified ? touchModifiedNow(book.opf) : book.opf;
   const opfXml = serializeOpfXml(opf);
@@ -1755,12 +1856,19 @@ export async function exportMaxCompressedEpub(
     entryCount++;
   }
 
-  const blob = await zip.generateAsync({
-    type: 'blob',
-    mimeType: 'application/epub+zip',
-    compression: 'DEFLATE',
-    compressionOptions: { level: 9 },
-  });
+  onProgress?.(0);
+  const blob = await zip.generateAsync(
+    {
+      type: 'blob',
+      mimeType: 'application/epub+zip',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 9 },
+    },
+    (meta) => {
+      onProgress?.(Math.min(100, Math.max(0, Math.round(meta.percent))));
+    },
+  );
+  onProgress?.(100);
 
   const savedBytes = blob.size;
   const originalBytes = book.originalSizeBytes;

@@ -1,7 +1,12 @@
 import { BookOpen, Check, FileImage, ImagePlus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { type ImageAsset, formatBytes } from './epubEngine';
-import { type Translations } from './i18n';
+import {
+  type PreviewUiText,
+  type Translations,
+  fillTemplate,
+  getPreviewUiText,
+} from './i18n';
 import { type EInkTokens } from './themeTokens';
 
 interface CoverPanelProps {
@@ -9,6 +14,7 @@ interface CoverPanelProps {
   selectedImage: ImageAsset | null;
   tokens: EInkTokens;
   tr: Translations;
+  ui?: PreviewUiText;
   onSelectImage: (archivePath: string) => void;
   onAddImageClick: () => void;
   onSetCover: (asset: ImageAsset) => void;
@@ -20,6 +26,7 @@ export function CoverPanel({
   selectedImage,
   tokens,
   tr,
+  ui = getPreviewUiText('en'),
   onSelectImage,
   onAddImageClick,
   onSetCover,
@@ -27,6 +34,22 @@ export function CoverPanel({
 }: CoverPanelProps) {
   const { isDark, dividerClass, subtleSurface, mutedClass, secondaryBtn } = tokens;
   const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const liveUrls = new Set(images.map((i) => i.objectUrl));
+    setBrokenUrls((prev) => {
+      let removed = false;
+      const next: Record<string, boolean> = {};
+      for (const [url, flag] of Object.entries(prev)) {
+        if (liveUrls.has(url)) {
+          next[url] = flag;
+        } else {
+          removed = true;
+        }
+      }
+      return removed ? next : prev;
+    });
+  }, [images]);
 
   const markBroken = (url: string) => {
     setBrokenUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
@@ -58,7 +81,7 @@ export function CoverPanel({
               {brokenUrls[selectedImage.objectUrl] ? (
                 <div className={`flex flex-col items-center justify-center p-4 text-center ${mutedClass}`}>
                   <FileImage className="w-8 h-8 mb-2" aria-hidden="true" />
-                  <span className="text-xs font-mono font-bold">Preview unavailable</span>
+                  <span className="text-xs font-mono font-bold">{ui.previewUnavailable}</span>
                   <span className="text-xs font-mono mt-1 break-all">{selectedImage.mediaType}</span>
                 </div>
               ) : (
@@ -77,14 +100,14 @@ export function CoverPanel({
             >
               <p className="font-bold text-current">
                 {selectedImage.isCover
-                  ? 'Active Cover'
+                  ? ui.activeCover
                   : selectedImage.isOrphan
-                    ? 'Orphan Image (unlisted)'
-                    : 'Embedded Image'}
+                    ? ui.orphanImage
+                    : ui.embeddedImage}
                 {' · '}
                 {selectedImage.width && selectedImage.height
                   ? `${selectedImage.width}×${selectedImage.height} px`
-                  : 'vector'}
+                  : ui.vector}
               </p>
               <p className="break-all">
                 {selectedImage.archivePath} · {formatBytes(selectedImage.sizeBytes)}
@@ -106,8 +129,10 @@ export function CoverPanel({
       {/* Embedded & Orphan Image Inventory */}
       <div className={`mt-auto pt-4 border-t ${dividerClass}`}>
         <div className="flex items-center justify-between text-xs mb-3">
-          <span className="font-bold uppercase tracking-wider">Archive Images</span>
-          <span className={`font-mono tabular-nums ${mutedClass}`}>{images.length} total</span>
+          <span className="font-bold uppercase tracking-wider">{ui.archiveImages}</span>
+          <span className={`font-mono tabular-nums ${mutedClass}`}>
+            {fillTemplate(ui.totalCount, { count: images.length })}
+          </span>
         </div>
 
         <div className="space-y-2 max-h-[240px] overflow-y-auto pr-0.5">
@@ -159,7 +184,7 @@ export function CoverPanel({
                           : mutedClass
                       }`}
                     >
-                      {asset.isCover ? 'Cover · ' : asset.isOrphan ? 'Orphan · ' : ''}
+                      {asset.isCover ? tr.label_cover_badge : asset.isOrphan ? tr.label_orphan_badge : ''}
                       {formatBytes(asset.sizeBytes)}
                       {asset.xhtmlRefs > 0 ? ` · ${asset.xhtmlRefs} ref` : ''}
                     </p>
@@ -186,8 +211,8 @@ export function CoverPanel({
                   {asset.isCover && (
                     <span
                       className="inline-flex items-center justify-center w-8 h-8 ui-pop"
-                      title="Active cover"
-                      aria-label="Active cover"
+                      title={ui.activeCover}
+                      aria-label={ui.activeCover}
                     >
                       <Check className="w-4 h-4" />
                     </span>
