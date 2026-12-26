@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.0.8] - Unreleased
 
+### Added
+- README i18n badge (`i18n | 44 languages`, shields.io flat-square), matching the companion apps.
+
 ### Fixed
 - **CI repair (2026-12-26):** applied `cargo fmt` and fixed clippy `type_complexity` on the cached remove-image warnings field by introducing a `CachedRemoveWarnings` type alias.
 
