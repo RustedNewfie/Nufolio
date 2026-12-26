@@ -532,4 +532,3 @@ fn rev08_nested_empty_inline_element_adds_word_separator() {
     assert_eq!(opf.first_dc("dc:description"), Some("One Two"));
     assert!(opf.nested_flatten_warnings().is_empty());
 }
-

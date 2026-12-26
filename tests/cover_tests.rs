@@ -216,7 +216,9 @@ fn rev13_matches_shared_parity_contract_vectors() {
             }
             "CHECKED_RESOLVE_OPF_HREF" => {
                 assert_eq!(
-                    checked_resolve_opf_href(cols[1], cols[2]).as_deref().unwrap_or("NONE"),
+                    checked_resolve_opf_href(cols[1], cols[2])
+                        .as_deref()
+                        .unwrap_or("NONE"),
                     cols[3]
                 );
             }
@@ -246,4 +248,3 @@ fn rev13_matches_shared_parity_contract_vectors() {
         }
     }
 }
-

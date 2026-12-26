@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.0.8] - Unreleased
 
+### Fixed
+- **CI repair (2026-12-26):** applied `cargo fmt` and fixed clippy `type_complexity` on the cached remove-image warnings field by introducing a `CachedRemoveWarnings` type alias.
+
 ### Changed
 - Bumped version from `0.0.7` to `0.0.8` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.0.8 (660×440).
 

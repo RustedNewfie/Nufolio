@@ -136,6 +136,9 @@ pub fn shortcut_action(command: bool, shift: bool, key: egui::Key) -> Option<Sho
     }
 }
 
+/// Cached remove-image warnings keyed by (revision, path, language).
+type CachedRemoveWarnings = Option<(u64, String, i18n::Language, Vec<(LogKind, String)>)>;
+
 pub struct App {
     pub(crate) book: Option<EpubBook>,
     pub(crate) selected_image_path: Option<String>,
@@ -155,7 +158,7 @@ pub struct App {
     cached_images: Vec<ImageAsset>,
     cached_validation: Option<(u64, Vec<ValidationIssue>, Vec<String>)>,
     cached_opf_xml: Option<(u64, String)>,
-    cached_remove_warnings: Option<(u64, String, i18n::Language, Vec<(LogKind, String)>)>,
+    cached_remove_warnings: CachedRemoveWarnings,
     pending_preview_decode: Option<PendingPreviewDecode>,
     header_buttons_w: f32,
     active_save: Option<ActiveSave>,
@@ -1275,7 +1278,8 @@ impl App {
                                                 tr.btn_remove_entry,
                                             )
                                         });
-                                        if remove_resp.on_hover_text(tr.btn_remove_entry).clicked() {
+                                        if remove_resp.on_hover_text(tr.btn_remove_entry).clicked()
+                                        {
                                             remove_idx = Some(idx);
                                         }
                                     });
