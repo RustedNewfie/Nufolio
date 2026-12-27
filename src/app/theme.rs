@@ -166,6 +166,7 @@ pub fn secondary_icon_button(
         .fill(bg)
         .stroke(egui::Stroke::new(1.0_f32, border))
         .corner_radius(egui::CornerRadius::ZERO)
+        .min_size(egui::vec2(0.0, 26.0))
 }
 
 pub fn primary_icon_button(
@@ -207,6 +208,7 @@ pub fn primary_icon_button(
         .fill(fill)
         .stroke(egui::Stroke::new(1.0_f32, border))
         .corner_radius(egui::CornerRadius::ZERO)
+        .min_size(egui::vec2(0.0, 26.0))
 }
 
 pub fn eink_card_frame(ui: &egui::Ui) -> egui::Frame {
@@ -266,15 +268,15 @@ pub fn eink_visuals(theme: AppTheme) -> egui::Visuals {
 
     visuals.widgets.hovered.bg_fill = hover_bg;
     visuals.widgets.hovered.weak_bg_fill = hover_bg;
-    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(2.0_f32, ink);
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.5_f32, ink);
     visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.5_f32, ink);
     visuals.widgets.hovered.corner_radius = egui::CornerRadius::ZERO;
     visuals.widgets.hovered.expansion = 0.0;
 
     visuals.widgets.active.bg_fill = hover_bg;
     visuals.widgets.active.weak_bg_fill = hover_bg;
-    visuals.widgets.active.bg_stroke = egui::Stroke::new(2.0_f32, ink);
-    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.5_f32, ink);
+    visuals.widgets.active.bg_stroke = egui::Stroke::new(2.5_f32, ink);
+    visuals.widgets.active.fg_stroke = egui::Stroke::new(2.0_f32, ink);
     visuals.widgets.active.corner_radius = egui::CornerRadius::ZERO;
     visuals.widgets.active.expansion = 0.0;
 

@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { ExternalLink, Mail, X } from 'lucide-react';
-import { type LangCode, getTranslations } from './i18n';
+import { type LangCode, getPreviewUiText, getTranslations } from './i18n';
 import { useModalFocusTrap } from './modalA11y';
 import { getEInkTokens } from './themeTokens';
 
@@ -23,6 +23,7 @@ export function AboutModal({
   if (!open) return null;
 
   const tr = getTranslations(lang);
+  const ui = getPreviewUiText(lang);
   const { frameClass, dividerClass, mutedClass, secondaryBtn, primaryBtn } =
     getEInkTokens(isDark);
 
@@ -33,7 +34,7 @@ export function AboutModal({
     return (
       <>
         {before}
-        <span style={{ color: '#DC2626' }} aria-label="love">&#x2764;&#xFE0E;</span>
+        <span className="text-red-600" aria-label={ui.loveAria}>&#x2764;&#xFE0E;</span>
         {rest.join(heart)}
       </>
     );

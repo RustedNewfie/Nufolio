@@ -101,6 +101,14 @@ impl App {
                     ui.label(tr.label_email);
                     ui.hyperlink_to(AUTHOR_EMAIL, format!("mailto:{AUTHOR_EMAIL}"));
                 });
+                ui.horizontal(|ui| {
+                    ui.label(tr.label_icons_credit);
+                    ui.hyperlink_to("Lucide Icons (ISC)", "https://lucide.dev");
+                });
+                ui.horizontal(|ui| {
+                    ui.label(tr.about_spec_reference);
+                    ui.hyperlink_to("Sigil-Ebook/Sigil", "https://github.com/Sigil-Ebook/Sigil");
+                });
                 ui.add_space(6.0);
                 let body_font = ui
                     .style()
@@ -118,7 +126,8 @@ impl App {
                     close_clicked = true;
                 }
             });
-        self.show_about = open && !close_clicked;
+        let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        self.show_about = open && !close_clicked && !esc;
     }
 
     /// Nuflow-style Settings dialog with 44-language picker, flags, 2 E-Ink themes, and Sigil options.
@@ -144,7 +153,8 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .open(&mut open)
             .show(ctx, |ui| {
-                ui.set_min_width(480.0);
+                ui.set_min_width(320.0);
+                ui.set_max_width(520.0);
                 ui.horizontal(|ui| {
                     draw_icon(ui, self.icons.as_ref().map(|i| &i.translate), 17.0);
                     ui.heading(tr.settings_lang_heading);
@@ -154,7 +164,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(tr.label_app_language)
                         .on_hover_text(tr.tooltip_app_language);
-                    paint_flag_icon(ui, self.lang);
+                    paint_flag_icon(ui, self.lang).on_hover_text(self.lang.native_name());
                     egui::ComboBox::from_id_salt("app_language_combo")
                         .width(210.0)
                         .height(260.0)
@@ -164,9 +174,12 @@ impl App {
                                 let selected = self.lang == candidate;
                                 let clicked = ui
                                     .horizontal(|ui| {
-                                        paint_flag_icon(ui, candidate);
-                                        ui.selectable_label(selected, candidate.native_name())
-                                            .clicked()
+                                        let flag_clicked =
+                                            paint_flag_icon(ui, candidate).clicked();
+                                        let label_clicked =
+                                            ui.selectable_label(selected, candidate.native_name())
+                                                .clicked();
+                                        flag_clicked || label_clicked
                                     })
                                     .inner;
                                 if clicked && self.lang != candidate {
@@ -217,7 +230,7 @@ impl App {
                     tr.settings_cover_fallback,
                 );
                 ui.add_space(10.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button(tr.btn_apply).clicked() {
                         self.prefs.language = Some(self.lang);
                         committed = true;
@@ -251,23 +264,26 @@ impl App {
                         self.prefs = Prefs::default();
                         self.lang = i18n::detect_system_language();
                         ctx.set_visuals(eink_visuals(self.prefs.theme));
+                        let reset_tr = self.lang.tr();
                         if let Err(err) = save_prefs(&self.prefs) {
-                            let localized = EpubError::io(err.to_string()).localize(tr);
+                            let localized = EpubError::io(err.to_string()).localize(reset_tr);
                             self.push_log(
                                 super::console::LogKind::Warning,
-                                i18n::fill(tr.log_settings_reset_failed, &[("err", &localized)]),
+                                i18n::fill(
+                                    reset_tr.log_settings_reset_failed,
+                                    &[("err", &localized)],
+                                ),
                             );
                         }
                         refresh_menu = true;
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(tr.btn_close).clicked() {
-                            close_clicked = true;
-                        }
-                    });
+                    if ui.button(tr.btn_close).clicked() {
+                        close_clicked = true;
+                    }
                 });
             });
-        let closing = !open || close_clicked;
+        let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let closing = !open || close_clicked || esc;
         if closing && !committed {
             if let Some((prefs, lang)) = self.settings_snapshot.take() {
                 let changed = prefs != self.prefs || lang != self.lang;
@@ -285,7 +301,7 @@ impl App {
         if refresh_menu {
             self.refresh_native_menu(ctx);
         }
-        self.show_settings = open && !close_clicked;
+        self.show_settings = !closing;
         if !self.show_settings {
             self.settings_snapshot = None;
         }

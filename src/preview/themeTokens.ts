@@ -23,8 +23,8 @@ export function getEInkTokens(isDark: boolean): EInkTokens {
     subtleSurface: isDark ? 'bg-neutral-950' : 'bg-neutral-50',
     mutedClass: isDark ? 'text-neutral-300' : 'text-neutral-600',
     inputClass: isDark
-      ? 'bg-black text-white border-white/60 focus:border-white placeholder:text-neutral-500 ui-focus'
-      : 'bg-white text-black border-black/45 focus:border-black placeholder:text-neutral-400 ui-focus',
+      ? 'bg-black text-white border-white/60 focus:border-white placeholder:text-neutral-400 ui-focus'
+      : 'bg-white text-black border-black/45 focus:border-black placeholder:text-neutral-600 ui-focus',
     secondaryBtn: isDark
       ? 'bg-black text-white border-white/80 hover:bg-neutral-900 hover:border-white disabled:text-neutral-500 disabled:border-neutral-800 ui-press ui-focus'
       : 'bg-white text-black border-black/80 hover:bg-neutral-100 hover:border-black disabled:text-neutral-400 disabled:border-neutral-300 ui-press ui-focus',

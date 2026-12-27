@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, FileCode, Search } from 'lucide-react';
+import { Check, Copy, FileCode, Search, X } from 'lucide-react';
 import { type LangCode, fillTemplate, getPreviewUiText } from './i18n';
 import {
   RUST_SOURCE_MANIFEST,
@@ -178,8 +178,19 @@ export function SourceExplorerView({ isDark = false, lang = 'en' }: SourceExplor
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={ui.filterPlaceholder}
                 aria-label={ui.filterPlaceholder}
-                className={`w-full pl-9 pr-3 py-2 min-h-[38px] text-xs border rounded-none ${inputClass}`}
+                className={`w-full pl-9 ${query ? 'pr-9' : 'pr-3'} py-2 min-h-[38px] text-xs border rounded-none ${inputClass}`}
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label={ui.clearFilter}
+                  title={ui.clearFilter}
+                  className={`absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-6 h-6 cursor-pointer ui-focus ${mutedClass}`}
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -194,6 +205,7 @@ export function SourceExplorerView({ isDark = false, lang = 'en' }: SourceExplor
                 <button
                   key={file.path}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => setSelectedPath(file.path)}
                   className={`w-full text-left px-3.5 py-2.5 text-xs transition-colors cursor-pointer ui-focus ${
                     isSelected
@@ -262,7 +274,7 @@ export function SourceExplorerView({ isDark = false, lang = 'en' }: SourceExplor
                 <div className={`p-6 text-xs font-mono ${mutedClass}`}>{ui.loadingSource}</div>
               ) : loadError ? (
                 <div className="p-6 text-xs text-red-700 dark:text-red-400">
-                  Failed to load source file: {loadError}
+                  {fillTemplate(ui.sourceLoadFailed, { err: loadError })}
                 </div>
               ) : (
                 <pre className="p-4 text-xs leading-relaxed font-mono overflow-auto max-h-[550px]">

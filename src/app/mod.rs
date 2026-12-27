@@ -62,6 +62,7 @@ struct ActiveSave {
 
 struct PendingPreviewDecode {
     path: String,
+    cancel: Arc<AtomicBool>,
     rx: Receiver<Result<egui::ColorImage, String>>,
 }
 
@@ -286,12 +287,26 @@ impl App {
             .unwrap_or_default();
     }
 
+    fn clear_pending_preview_decode(&mut self) {
+        if let Some(pending) = self.pending_preview_decode.take() {
+            pending.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn any_modal_open(&self) -> bool {
+        self.show_about
+            || self.show_settings
+            || self.pending_remove_image.is_some()
+            || self.pending_validation_save.is_some()
+            || (self.pending_action.is_some() && self.active_save.is_none())
+    }
+
     fn reset_transient_book_state(&mut self) {
         self.pending_remove_image = None;
         self.pending_validation_save = None;
         self.text_edit_snapshot_taken = false;
         self.cached_remove_warnings = None;
-        self.pending_preview_decode = None;
+        self.clear_pending_preview_decode();
         self.active_tab = EditorTab::Metadata;
     }
 
@@ -499,7 +514,7 @@ impl App {
                 let tr = self.lang.tr();
                 self.push_log(
                     LogKind::Error,
-                    i18n::fill(tr.log_save_failed, &[("err", tr.err_cancelled)]),
+                    i18n::fill(tr.log_save_failed, &[("err", tr.err_save_failed)]),
                 );
             }
         }
@@ -514,7 +529,7 @@ impl App {
             return;
         }
         self.text_edit_snapshot_taken = false;
-        self.pending_preview_decode = None;
+        self.clear_pending_preview_decode();
         self.cover_texture = None;
         self.failed_preview_path = None;
         self.cached_validation = None;
@@ -583,7 +598,7 @@ impl App {
         };
         let path = pending.path.clone();
         if self.selected_image_path.as_deref() != Some(path.as_str()) {
-            self.pending_preview_decode = None;
+            self.clear_pending_preview_decode();
             return;
         }
         match pending.rx.try_recv() {
@@ -626,7 +641,7 @@ impl App {
         let Some(path) = self.selected_image_path.clone() else {
             self.cover_texture = None;
             self.failed_preview_path = None;
-            self.pending_preview_decode = None;
+            self.clear_pending_preview_decode();
             return;
         };
         if self.cover_texture.as_ref().map(|(k, _)| k.as_str()) == Some(path.as_str()) {
@@ -681,19 +696,31 @@ impl App {
                 return;
             }
         };
-        // AUD-14: offload raster decoding to a background thread so selecting
-        // large images never stalls the UI frame loop.
+        // AUD-14 / UX-12: offload raster decoding with cooperative cancellation
+        // so rapidly switching large images aborts superseded jobs early.
+        self.clear_pending_preview_decode();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
         let (tx, rx) = mpsc::channel();
         let repaint_ctx = ctx.clone();
         std::thread::spawn(move || {
+            if worker_cancel.load(Ordering::Relaxed) {
+                return;
+            }
             let decode_result = image::ImageReader::new(std::io::Cursor::new(&bytes))
                 .with_guessed_format()
                 .map_err(|e| e.to_string())
                 .and_then(|mut reader| {
+                    if worker_cancel.load(Ordering::Relaxed) {
+                        return Err("cancelled".to_string());
+                    }
                     reader.limits(crate::cover::preview_image_limits());
                     reader.decode().map_err(|e| e.to_string())
                 })
-                .map(|decoded| {
+                .and_then(|decoded| {
+                    if worker_cancel.load(Ordering::Relaxed) {
+                        return Err("cancelled".to_string());
+                    }
                     let preview = if decoded.width() > MAX_PREVIEW_TEXTURE_DIM
                         || decoded.height() > MAX_PREVIEW_TEXTURE_DIM
                     {
@@ -701,14 +728,22 @@ impl App {
                     } else {
                         decoded
                     };
+                    if worker_cancel.load(Ordering::Relaxed) {
+                        return Err("cancelled".to_string());
+                    }
                     let rgba = preview.to_rgba8();
                     let size = [rgba.width() as usize, rgba.height() as usize];
-                    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw())
+                    Ok(egui::ColorImage::from_rgba_unmultiplied(
+                        size,
+                        rgba.as_raw(),
+                    ))
                 });
-            let _ = tx.send(decode_result);
-            repaint_ctx.request_repaint();
+            if !worker_cancel.load(Ordering::Relaxed) {
+                let _ = tx.send(decode_result);
+                repaint_ctx.request_repaint();
+            }
         });
-        self.pending_preview_decode = Some(PendingPreviewDecode { path, rx });
+        self.pending_preview_decode = Some(PendingPreviewDecode { path, cancel, rx });
     }
 
     fn poll_dropped_files(&mut self, ctx: &egui::Context) {
@@ -719,6 +754,9 @@ impl App {
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
+        if dropped.is_empty() {
+            return;
+        }
         if let Some(first) = dropped.into_iter().find(|p| {
             p.extension()
                 .and_then(|e| e.to_str())
@@ -726,6 +764,12 @@ impl App {
                 .unwrap_or(false)
         }) {
             self.request_action(PendingBookAction::OpenPath(first), ctx);
+        } else {
+            let tr = self.lang.tr();
+            self.push_log(
+                LogKind::Warning,
+                i18n::fill(tr.log_open_failed, &[("err", tr.heading_drop_epub)]),
+            );
         }
     }
 
@@ -762,16 +806,17 @@ impl App {
                         String::new()
                     }
                 );
-                let max_chars =
-                    ((ui.available_width() - self.header_buttons_w) / 7.5).max(8.0) as usize;
-                let shown_name: String = if name.chars().count() > max_chars {
-                    let keep = max_chars.saturating_sub(1);
-                    format!("{}…", name.chars().take(keep).collect::<String>())
-                } else {
-                    name.to_string()
-                };
-                ui.monospace(format!("{shown_name}{suffix}"))
+                let max_name_w = (ui.available_width() - self.header_buttons_w).max(60.0);
+                ui.scope(|ui| {
+                    ui.set_max_width(max_name_w);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!("{name}{suffix}")).monospace(),
+                        )
+                        .truncate(),
+                    )
                     .on_hover_text(name);
+                });
             }
             let ctx = ui.ctx().clone();
             let mut measured_w = 0.0_f32;
@@ -810,41 +855,47 @@ impl App {
                 if r.clicked() {
                     self.perform_undo();
                 }
-                let r = ui.add_enabled(
-                    has_book,
-                    secondary_icon_button(
-                        self.icons.as_ref().map(|i| &i.folder),
-                        tr.btn_save_as,
-                        ui,
+                let r = ui
+                    .add_enabled(
                         has_book,
-                    ),
-                );
+                        secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.folder),
+                            tr.btn_save_as,
+                            ui,
+                            has_book,
+                        ),
+                    )
+                    .on_hover_text("Ctrl/Cmd+Shift+S");
                 measured_w += r.rect.width() + spacing;
                 if r.clicked() {
                     self.save_current(true, &ctx);
                 }
-                let r = ui.add_enabled(
-                    has_book,
-                    primary_icon_button(
-                        self.icons.as_ref().map(|i| &i.compress),
-                        tr.btn_save,
-                        ui,
+                let r = ui
+                    .add_enabled(
                         has_book,
-                    ),
-                );
+                        primary_icon_button(
+                            self.icons.as_ref().map(|i| &i.compress),
+                            tr.btn_save,
+                            ui,
+                            has_book,
+                        ),
+                    )
+                    .on_hover_text("Ctrl/Cmd+S");
                 measured_w += r.rect.width() + spacing;
                 if r.clicked() {
                     self.save_current(false, &ctx);
                 }
-                let r = ui.add_enabled(
-                    !saving,
-                    secondary_icon_button(
-                        self.icons.as_ref().map(|i| &i.add_files),
-                        tr.btn_open_epub,
-                        ui,
+                let r = ui
+                    .add_enabled(
                         !saving,
-                    ),
-                );
+                        secondary_icon_button(
+                            self.icons.as_ref().map(|i| &i.add_files),
+                            tr.btn_open_epub,
+                            ui,
+                            !saving,
+                        ),
+                    )
+                    .on_hover_text("Ctrl/Cmd+O");
                 measured_w += r.rect.width() + spacing;
                 if r.clicked() {
                     self.request_action(PendingBookAction::PickOpen, &ctx);
@@ -923,6 +974,22 @@ impl App {
                             .alt_text(tr.label_cover_preview),
                     );
                 });
+            } else if self.pending_preview_decode.is_some() {
+                ui.vertical_centered(|ui| {
+                    ui.add(egui::Spinner::new());
+                    ui.small(tr.label_cover_preview);
+                });
+            } else if let Some(sel) = self.selected_image_path.as_deref() {
+                let media = self
+                    .cached_images
+                    .iter()
+                    .find(|a| a.archive_path == sel)
+                    .map(|a| a.media_type.as_str())
+                    .unwrap_or("");
+                ui.label(tr.label_no_image);
+                if !media.is_empty() {
+                    ui.small(media);
+                }
             } else {
                 ui.label(tr.label_no_image);
             }
@@ -935,24 +1002,37 @@ impl App {
                     for asset in &self.cached_images {
                         let selected = self.selected_image_path.as_deref()
                             == Some(asset.archive_path.as_str());
-                        ui.horizontal(|ui| {
-                            let label = format!(
-                                "{}{}{}",
-                                if asset.is_cover {
-                                    tr.label_cover_badge
-                                } else {
-                                    ""
-                                },
-                                if asset.is_orphan {
-                                    tr.label_orphan_badge
-                                } else {
-                                    ""
-                                },
-                                asset.archive_path
-                            );
-                            if ui.selectable_label(selected, label).clicked() {
-                                select_req = Some(asset.archive_path.clone());
-                            }
+                        let label = format!(
+                            "{}{}{}",
+                            if asset.is_cover {
+                                tr.label_cover_badge
+                            } else {
+                                ""
+                            },
+                            if asset.is_orphan {
+                                tr.label_orphan_badge
+                            } else {
+                                ""
+                            },
+                            asset.archive_path
+                        );
+                        if ui
+                            .add(egui::Button::selectable(selected, label).wrap())
+                            .clicked()
+                        {
+                            select_req = Some(asset.archive_path.clone());
+                        }
+                        let dims = asset
+                            .dimensions
+                            .map(|(w, h)| format!("{w}\u{d7}{h}"))
+                            .unwrap_or_else(|| "-".to_string());
+                        ui.horizontal_wrapped(|ui| {
+                            ui.small(format!(
+                                "{} \u{b7} {} \u{b7} {}",
+                                asset.media_type,
+                                dims,
+                                format_bytes(asset.size_bytes as u64)
+                            ));
                             if !asset.is_cover && ui.small_button(tr.btn_set_cover).clicked() {
                                 set_cover_req =
                                     Some((asset.id.clone(), asset.archive_path.clone()));
@@ -961,16 +1041,7 @@ impl App {
                                 remove_req = Some(asset.archive_path.clone());
                             }
                         });
-                        let dims = asset
-                            .dimensions
-                            .map(|(w, h)| format!("{w}\u{d7}{h}"))
-                            .unwrap_or_else(|| "-".to_string());
-                        ui.small(format!(
-                            "{} \u{b7} {} \u{b7} {}",
-                            asset.media_type,
-                            dims,
-                            format_bytes(asset.size_bytes as u64)
-                        ));
+                        ui.add_space(4.0);
                     }
                 });
             if let Some(path) = select_req {
@@ -1094,7 +1165,16 @@ impl App {
                         ];
                         egui::ScrollArea::vertical().show(ui, |ui| {
                             for (label, tag) in fields {
-                                let label_resp = ui.label(label);
+                                let required = matches!(
+                                    tag,
+                                    "dc:title" | "dc:language" | "dc:identifier"
+                                );
+                                let display_label = if required {
+                                    format!("{label} *")
+                                } else {
+                                    label.to_string()
+                                };
+                                let label_resp = ui.label(display_label);
                                 let indices: Vec<usize> = book
                                     .opf()
                                     .metadata
@@ -1153,7 +1233,10 @@ impl App {
                                             }
                                             self.text_edit_has_focus |= resp.has_focus();
                                             lost_focus |= resp.lost_focus();
-                                            let remove_resp = ui.small_button("×");
+                                            let remove_resp = ui.add_sized(
+                                                [24.0, 24.0],
+                                                egui::Button::new("×"),
+                                            );
                                             remove_resp.widget_info(|| {
                                                 egui::WidgetInfo::labeled(
                                                     egui::accesskit::Role::Button,
@@ -1270,7 +1353,10 @@ impl App {
                                         }
                                         self.text_edit_has_focus |= resp.has_focus();
                                         lost_focus |= resp.lost_focus();
-                                        let remove_resp = ui.small_button("×");
+                                        let remove_resp = ui.add_sized(
+                                            [24.0, 24.0],
+                                            egui::Button::new("×"),
+                                        );
                                         remove_resp.widget_info(|| {
                                             egui::WidgetInfo::labeled(
                                                 egui::accesskit::Role::Button,
@@ -1322,9 +1408,28 @@ impl App {
                     }
                 }
                 EditorTab::OpfXml => {
+                    let opf_path = self.book.as_ref().map(|b| b.opf_path().to_string());
                     if let Some((_, xml)) = &self.cached_opf_xml {
+                        ui.horizontal(|ui| {
+                            if let Some(path) = opf_path.as_deref() {
+                                ui.small(egui::RichText::new(path).monospace());
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.small_button("Copy").clicked() {
+                                        ui.ctx().copy_text(xml.clone());
+                                    }
+                                },
+                            );
+                        });
                         egui::ScrollArea::both().show(ui, |ui| {
-                            ui.monospace(xml.as_str());
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(xml.as_str()).monospace(),
+                                )
+                                .selectable(true),
+                            );
                         });
                     }
                 }
@@ -1413,6 +1518,10 @@ impl App {
                     }
                 });
             });
+        let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if esc {
+            self.pending_remove_image = None;
+        }
         if self.pending_remove_image.is_none() {
             self.cached_remove_warnings = None;
         }
@@ -1487,7 +1596,8 @@ impl App {
                     }
                 });
             });
-        if cancel {
+        let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if cancel || esc {
             self.pending_validation_save = None;
             self.pending_action = None;
         } else if save_anyway {
@@ -1565,7 +1675,8 @@ impl App {
                 });
             });
 
-        if cancel {
+        let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if cancel || esc {
             self.pending_action = None;
         } else if discard_and_continue {
             self.pending_action = None;
@@ -1589,6 +1700,8 @@ impl eframe::App for App {
         let tr = self.lang.tr();
         self.poll_active_save(&ctx);
         let saving = self.active_save.is_some();
+        let modal_open = self.any_modal_open();
+        let ui_blocked = saving || modal_open;
         if ctx.input(|i| i.viewport().close_requested())
             && !self.allow_close
             && (saving || self.book.as_ref().is_some_and(|b| b.is_dirty()))
@@ -1596,12 +1709,12 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending_action = Some(PendingBookAction::CloseWindow);
         }
-        if !saving {
+        if !ui_blocked {
             self.poll_dropped_files(&ctx);
         }
         // NO-09 keyboard shortcuts (macOS menu carries accelerators too).
         let undo_blocked = self.text_edit_has_focus;
-        let shortcut = if saving {
+        let shortcut = if ui_blocked {
             None
         } else {
             ctx.input_mut(|i| {
@@ -1630,7 +1743,13 @@ impl eframe::App for App {
         #[cfg(target_os = "macos")]
         {
             if let Some(menu) = &self.native_menu {
-                menu.set_undo_enabled(!saving && self.book.as_ref().is_some_and(|b| b.can_undo()));
+                // UX-03: disable native Undo accelerator while a text field has focus
+                // or a modal is open so Cmd+Z does not swallow TextEdit undo.
+                menu.set_undo_enabled(
+                    !ui_blocked
+                        && !undo_blocked
+                        && self.book.as_ref().is_some_and(|b| b.can_undo()),
+                );
             }
             let actions = self
                 .native_menu
@@ -1657,19 +1776,13 @@ impl eframe::App for App {
 
         self.ensure_preview_texture(&ctx);
 
-        egui::Panel::top("nufolio_header").show(ui, |ui| self.render_header(ui));
+        egui::Panel::top("nufolio_header").show(ui, |ui| {
+            ui.add_enabled_ui(!modal_open, |ui| self.render_header(ui));
+        });
 
         egui::Panel::bottom("nufolio_log").show(ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if let Some(last) = self.log.last() {
-                    ui.colored_label(
-                        log_line_color(last.kind, self.prefs.theme.is_dark()),
-                        &last.message,
-                    );
-                } else {
-                    ui.small(tr.status_ready);
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if self.log_expanded {
                         tr.label_collapse_log
@@ -1679,6 +1792,20 @@ impl eframe::App for App {
                     if ui.small_button(label).clicked() {
                         self.log_expanded = !self.log_expanded;
                     }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        if let Some(last) = self.log.last() {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&last.message)
+                                        .color(log_line_color(last.kind, self.prefs.theme.is_dark())),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(&last.message);
+                        } else {
+                            ui.small(tr.status_ready);
+                        }
+                    });
                 });
             });
             if self.log_expanded {
@@ -1698,17 +1825,32 @@ impl eframe::App for App {
         });
 
         egui::CentralPanel::default().show(ui, |ui| {
-            if self.book.is_none() {
-                self.render_empty_state(ui);
-                return;
-            }
-            ui.add_enabled_ui(!saving, |ui| {
+            ui.add_enabled_ui(!ui_blocked, |ui| {
+                if self.book.is_none() {
+                    self.render_empty_state(ui);
+                    return;
+                }
                 ui.columns(2, |cols| {
                     self.render_cover_panel(&mut cols[0]);
                     self.render_metadata_panel(&mut cols[1]);
                 });
             });
         });
+
+        if !ui_blocked && ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            egui::Area::new(egui::Id::new("nufolio_drop_overlay"))
+                .order(egui::Order::Foreground)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .interactable(false)
+                .show(ctx, |ui| {
+                    eink_card_frame(ui).show(ui, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.heading(tr.heading_drop_epub);
+                            ui.label(tr.drop_hint);
+                        });
+                    });
+                });
+        }
 
         self.render_saving_dialog(&ctx);
         self.render_validation_dialog(&ctx);

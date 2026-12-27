@@ -4691,6 +4691,19 @@ export interface PreviewUiText {
   noFilesMatch: string;
   loadingSource: string;
   selectFile: string;
+  sourceArchiveFailed: string;
+  imageScanFailed: string;
+  sourceLoadFailed: string;
+  primaryNavAria: string;
+  loveAria: string;
+  undoShortcutTitle: string;
+  refSingular: string;
+  refPlural: string;
+  clearFilter: string;
+  requiredField: string;
+  saveAsEmptyError: string;
+  setCoverFor: string;
+  savingCancelled: string;
   groups: {
     All: string;
     'Rust App': string;
@@ -4746,6 +4759,19 @@ const PREVIEW_UI_EN: PreviewUiText = {
   noFilesMatch: 'No files match "{query}".',
   loadingSource: 'Loading source…',
   selectFile: 'Select a file to inspect source.',
+  sourceArchiveFailed: 'Source archive download failed: {err}',
+  imageScanFailed: 'Failed to scan EPUB images: {err}',
+  sourceLoadFailed: 'Failed to load source file: {err}',
+  primaryNavAria: 'Primary navigation',
+  loveAria: 'love',
+  undoShortcutTitle: 'Undo (Ctrl/Cmd+Z)',
+  refSingular: '{count} ref',
+  refPlural: '{count} refs',
+  clearFilter: 'Clear filter',
+  requiredField: 'required',
+  saveAsEmptyError: 'Enter a valid EPUB filename without path separators.',
+  setCoverFor: 'Set {name} as cover',
+  savingCancelled: 'Save cancelled.',
   groups: {
     All: 'All',
     'Rust App': 'Rust App',
@@ -4788,6 +4814,19 @@ const PREVIEW_UI_OVERRIDES: Partial<Record<LangCode, Partial<PreviewUiText>>> = 
     targetFilename: 'Nombre del archivo EPUB',
     copy: 'Copiar',
     filterPlaceholder: 'Filtrar rutas…',
+    sourceArchiveFailed: 'Error al descargar el código fuente: {err}',
+    imageScanFailed: 'Error al analizar las imágenes del EPUB: {err}',
+    sourceLoadFailed: 'Error al cargar el archivo fuente: {err}',
+    primaryNavAria: 'Navegación principal',
+    loveAria: 'amor',
+    undoShortcutTitle: 'Deshacer (Ctrl/Cmd+Z)',
+    refSingular: '{count} ref.',
+    refPlural: '{count} refs.',
+    clearFilter: 'Limpiar filtro',
+    requiredField: 'obligatorio',
+    saveAsEmptyError: 'Introduce un nombre de archivo EPUB válido sin separadores de ruta.',
+    setCoverFor: 'Establecer {name} como portada',
+    savingCancelled: 'Guardado cancelado.',
   },
   fr: {
     tabEditor: 'Éditeur',
@@ -4820,6 +4859,19 @@ const PREVIEW_UI_OVERRIDES: Partial<Record<LangCode, Partial<PreviewUiText>>> = 
     targetFilename: 'Nom du fichier EPUB',
     copy: 'Copier',
     filterPlaceholder: 'Filtrer les chemins…',
+    sourceArchiveFailed: 'Échec du téléchargement du code source : {err}',
+    imageScanFailed: "Échec de l'analyse des images EPUB : {err}",
+    sourceLoadFailed: 'Échec du chargement du fichier source : {err}',
+    primaryNavAria: 'Navigation principale',
+    loveAria: 'amour',
+    undoShortcutTitle: 'Annuler (Ctrl/Cmd+Z)',
+    refSingular: '{count} réf.',
+    refPlural: '{count} réf.',
+    clearFilter: 'Effacer le filtre',
+    requiredField: 'requis',
+    saveAsEmptyError: 'Saisissez un nom de fichier EPUB valide sans séparateur de chemin.',
+    setCoverFor: 'Définir {name} comme couverture',
+    savingCancelled: 'Enregistrement annulé.',
   },
   de: {
     tabEditor: 'Editor',
@@ -4852,6 +4904,19 @@ const PREVIEW_UI_OVERRIDES: Partial<Record<LangCode, Partial<PreviewUiText>>> = 
     targetFilename: 'EPUB-Zieldateiname',
     copy: 'Kopieren',
     filterPlaceholder: 'Dateipfade filtern…',
+    sourceArchiveFailed: 'Download des Quellarchivs fehlgeschlagen: {err}',
+    imageScanFailed: 'EPUB-Bilder konnten nicht gescannt werden: {err}',
+    sourceLoadFailed: 'Quelldatei konnte nicht geladen werden: {err}',
+    primaryNavAria: 'Hauptnavigation',
+    loveAria: 'Liebe',
+    undoShortcutTitle: 'Rückgängig (Strg/Cmd+Z)',
+    refSingular: '{count} Ref.',
+    refPlural: '{count} Ref.',
+    clearFilter: 'Filter löschen',
+    requiredField: 'Pflichtfeld',
+    saveAsEmptyError: 'Geben Sie einen gültigen EPUB-Dateinamen ohne Pfadtrenner ein.',
+    setCoverFor: '{name} als Cover festlegen',
+    savingCancelled: 'Speichern abgebrochen.',
   },
   pl: {
     tabEditor: 'Edytor',
@@ -4876,6 +4941,19 @@ const PREVIEW_UI_OVERRIDES: Partial<Record<LangCode, Partial<PreviewUiText>>> = 
     moveDown: 'W dół',
     copy: 'Kopiuj',
     filterPlaceholder: 'Filtruj ścieżki…',
+    sourceArchiveFailed: 'Nie udało się pobrać archiwum źródłowego: {err}',
+    imageScanFailed: 'Nie udało się przeskanować obrazów EPUB: {err}',
+    sourceLoadFailed: 'Nie udało się wczytać pliku źródłowego: {err}',
+    primaryNavAria: 'Nawigacja główna',
+    loveAria: 'miłość',
+    undoShortcutTitle: 'Cofnij (Ctrl/Cmd+Z)',
+    refSingular: '{count} odn.',
+    refPlural: '{count} odn.',
+    clearFilter: 'Wyczyść filtr',
+    requiredField: 'wymagane',
+    saveAsEmptyError: 'Wprowadź prawidłową nazwę pliku EPUB bez separatorów ścieżki.',
+    setCoverFor: 'Ustaw {name} jako okładkę',
+    savingCancelled: 'Zapisywanie anulowane.',
   },
 };
 

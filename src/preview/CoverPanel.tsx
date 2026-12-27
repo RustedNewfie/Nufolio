@@ -1,5 +1,6 @@
 import { BookOpen, Check, FileImage, ImagePlus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { formatRefCount } from './editorHelpers';
 import { type ImageAsset, formatBytes } from './epubEngine';
 import {
   type PreviewUiText,
@@ -98,7 +99,7 @@ export function CoverPanel({
             <div
               className={`mt-3 text-center font-mono text-xs tabular-nums space-y-1 ${mutedClass}`}
             >
-              <p className="font-bold text-current">
+              <p className={`font-bold ${isDark ? 'text-white' : 'text-black'}`}>
                 {selectedImage.isCover
                   ? ui.activeCover
                   : selectedImage.isOrphan
@@ -153,6 +154,7 @@ export function CoverPanel({
               >
                 <button
                   type="button"
+                  aria-pressed={active}
                   onClick={() => onSelectImage(asset.archivePath)}
                   className="flex-1 min-w-0 p-2.5 flex items-center gap-3 text-left cursor-pointer ui-focus"
                 >
@@ -186,7 +188,9 @@ export function CoverPanel({
                     >
                       {asset.isCover ? tr.label_cover_badge : asset.isOrphan ? tr.label_orphan_badge : ''}
                       {formatBytes(asset.sizeBytes)}
-                      {asset.xhtmlRefs > 0 ? ` · ${asset.xhtmlRefs} ref` : ''}
+                      {asset.xhtmlRefs > 0
+                        ? ` · ${formatRefCount(asset.xhtmlRefs, ui.refSingular, ui.refPlural)}`
+                        : ''}
                     </p>
                   </div>
                 </button>
@@ -196,7 +200,12 @@ export function CoverPanel({
                     <button
                       type="button"
                       onClick={() => onSetCover(asset)}
-                      title={tr.btn_set_cover}
+                      title={fillTemplate(ui.setCoverFor, {
+                        name: asset.href.split('/').pop() ?? asset.href,
+                      })}
+                      aria-label={fillTemplate(ui.setCoverFor, {
+                        name: asset.href.split('/').pop() ?? asset.href,
+                      })}
                       className={`px-2.5 py-1.5 min-h-[32px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ui-press ui-focus ${
                         active
                           ? isDark
@@ -210,11 +219,12 @@ export function CoverPanel({
                   )}
                   {asset.isCover && (
                     <span
+                      role="img"
                       className="inline-flex items-center justify-center w-8 h-8 ui-pop"
                       title={ui.activeCover}
                       aria-label={ui.activeCover}
                     >
-                      <Check className="w-4 h-4" />
+                      <Check className="w-4 h-4" aria-hidden="true" />
                     </span>
                   )}
                   <button

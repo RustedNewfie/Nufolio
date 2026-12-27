@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Languages, Moon, SlidersHorizontal, Sun, X } from 'lucide-react';
 import { FlagIcon } from './FlagIcon';
 import { DEFAULT_PREFS, type Prefs } from './epubEngine';
@@ -10,7 +10,7 @@ interface SettingsModalProps {
   open: boolean;
   prefs: Prefs;
   onChange: (next: Prefs) => void;
-  onSaveDefault: () => void;
+  onSaveDefault: (next: Prefs) => void;
   onClose: () => void;
 }
 
@@ -22,24 +22,97 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [activeLangIdx, setActiveLangIdx] = useState(() =>
+    Math.max(0, LANGUAGES.findIndex((l) => l.code === prefs.language)),
+  );
   const [savedNotice, setSavedNotice] = useState(false);
+  const snapshotRef = useRef<Prefs | null>(null);
+  const committedRef = useRef(false);
+  const prevOpenRef = useRef(false);
+  const langBoxRef = useRef<HTMLDivElement | null>(null);
+  const langButtonRef = useRef<HTMLButtonElement | null>(null);
+  const listboxRef = useRef<HTMLDivElement | null>(null);
+  const typeaheadRef = useRef<{ buffer: string; timer: number | null }>({ buffer: '', timer: null });
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const savedTimerRef = useRef<number | null>(null);
+
+  const listboxId = useId();
+  const autoModLabelId = useId();
+  const coverFbLabelId = useId();
+
+  // UX-07: snapshot on open; closing without saving reverts live preview changes.
   useEffect(() => {
-    if (!open) setLangMenuOpen(false);
-  }, [open]);
+    if (open && !prevOpenRef.current) {
+      snapshotRef.current = prefs;
+      committedRef.current = false;
+      setActiveLangIdx(Math.max(0, LANGUAGES.findIndex((l) => l.code === prefs.language)));
+    } else if (!open && prevOpenRef.current) {
+      snapshotRef.current = null;
+      committedRef.current = false;
+      setLangMenuOpen(false);
+    }
+    prevOpenRef.current = open;
+  }, [open, prefs]);
+
   useEffect(() => {
     return () => {
       if (savedTimerRef.current !== null) {
         window.clearTimeout(savedTimerRef.current);
       }
+      if (typeaheadRef.current.timer !== null) {
+        window.clearTimeout(typeaheadRef.current.timer);
+      }
     };
   }, []);
+
+  // UX-06: close dropdown on outside click within the modal & scroll active item into view.
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (langBoxRef.current && !langBoxRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => window.removeEventListener('mousedown', onPointerDown);
+  }, [langMenuOpen]);
+
+  useEffect(() => {
+    if (!langMenuOpen || !listboxRef.current) return;
+    const activeCode = LANGUAGES[activeLangIdx]?.code;
+    if (!activeCode) return;
+    const el = listboxRef.current.querySelector<HTMLElement>(
+      `[data-lang-option="${activeCode}"]`,
+    );
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [langMenuOpen, activeLangIdx]);
+
+  const handleClose = useCallback(() => {
+    setLangMenuOpen(false);
+    if (!committedRef.current && snapshotRef.current) {
+      const snap = snapshotRef.current;
+      const changed =
+        snap.language !== prefs.language ||
+        snap.theme !== prefs.theme ||
+        snap.autoUpdateModified !== prefs.autoUpdateModified ||
+        snap.writeEpub2CoverMeta !== prefs.writeEpub2CoverMeta;
+      if (changed) {
+        onChange(snap);
+      }
+    }
+    onClose();
+  }, [onChange, onClose, prefs]);
+
   const handleEscape = useCallback(() => {
-    if (langMenuOpen) setLangMenuOpen(false);
-    else onClose();
-  }, [langMenuOpen, onClose]);
+    if (langMenuOpen) {
+      setLangMenuOpen(false);
+      langButtonRef.current?.focus();
+    } else {
+      handleClose();
+    }
+  }, [langMenuOpen, handleClose]);
+
   useModalFocusTrap(open, dialogRef, handleEscape);
 
   if (!open) return null;
@@ -50,8 +123,61 @@ export function SettingsModal({
   const { frameClass, dividerClass, mutedClass, secondaryBtn, primaryBtn } =
     getEInkTokens(isDark);
 
+  const selectLanguageAt = (idx: number) => {
+    const lang = LANGUAGES[idx];
+    if (!lang) return;
+    setActiveLangIdx(idx);
+    onChange({ ...prefs, language: lang.code });
+    setLangMenuOpen(false);
+    langButtonRef.current?.focus();
+  };
+
+  const handleLangKeyDown = (e: React.KeyboardEvent) => {
+    if (!langMenuOpen) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        setActiveLangIdx(Math.max(0, LANGUAGES.findIndex((l) => l.code === prefs.language)));
+        setLangMenuOpen(true);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveLangIdx((i) => (i + 1) % LANGUAGES.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveLangIdx((i) => (i - 1 + LANGUAGES.length) % LANGUAGES.length);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setActiveLangIdx(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setActiveLangIdx(LANGUAGES.length - 1);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      selectLanguageAt(activeLangIdx);
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const ta = typeaheadRef.current;
+      ta.buffer += e.key.toLowerCase();
+      if (ta.timer !== null) window.clearTimeout(ta.timer);
+      ta.timer = window.setTimeout(() => {
+        ta.buffer = '';
+        ta.timer = null;
+      }, 600);
+      const match = LANGUAGES.findIndex(
+        (l) =>
+          l.nativeName.toLowerCase().startsWith(ta.buffer) ||
+          l.code.toLowerCase().startsWith(ta.buffer),
+      );
+      if (match >= 0) setActiveLangIdx(match);
+    }
+  };
+
   const handleSaveDefaultClick = () => {
-    onSaveDefault();
+    committedRef.current = true;
+    snapshotRef.current = prefs;
+    onSaveDefault(prefs);
     setSavedNotice(true);
     if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
     savedTimerRef.current = window.setTimeout(() => {
@@ -60,33 +186,39 @@ export function SettingsModal({
     }, 1600);
   };
 
+  const handleResetDefaultsClick = () => {
+    const resetPrefs: Prefs = { ...DEFAULT_PREFS, language: detectSystemLanguage() };
+    committedRef.current = true;
+    snapshotRef.current = resetPrefs;
+    onChange(resetPrefs);
+    onSaveDefault(resetPrefs);
+  };
+
+  const activeOptionId = LANGUAGES[activeLangIdx]
+    ? `${listboxId}-opt-${LANGUAGES[activeLangIdx].code}`
+    : undefined;
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 ui-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="nufolio-settings-title"
-      onClick={() => {
-        setLangMenuOpen(false);
-        onClose();
-      }}
+      onClick={handleClose}
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={`border-[1.5px] max-w-lg w-full rounded-none font-eink ui-modal-card ${frameClass}`}
+        className={`border-[1.5px] max-w-lg w-full max-h-[90vh] overflow-y-auto rounded-none font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className={`px-5 py-3.5 border-b flex items-center justify-between ${dividerClass}`}>
+        <div className={`px-5 py-3.5 border-b flex items-center justify-between sticky top-0 z-10 ${frameClass} ${dividerClass}`}>
           <h2 id="nufolio-settings-title" className="text-base font-bold tracking-tight">
             {tr.settings_title}
           </h2>
           <button
             type="button"
-            onClick={() => {
-              setLangMenuOpen(false);
-              onClose();
-            }}
+            onClick={handleClose}
             aria-label={tr.btn_close}
             className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
           >
@@ -95,7 +227,7 @@ export function SettingsModal({
         </div>
 
         <div className="p-5 space-y-5">
-          {/* Language Selector (44 languages with flags) */}
+          {/* Language Selector (44 languages with flags & full keyboard combobox UX) */}
           <div className="space-y-2">
             <h3 className="text-sm font-bold flex items-center gap-2">
               <Languages className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -107,13 +239,28 @@ export function SettingsModal({
               <span className="text-xs font-bold whitespace-nowrap">
                 {tr.label_app_language}
               </span>
-              <div className="relative">
+              <div ref={langBoxRef} className="relative">
                 <button
+                  ref={langButtonRef}
                   type="button"
+                  role="combobox"
                   title={tr.tooltip_app_language}
                   aria-expanded={langMenuOpen}
                   aria-haspopup="listbox"
-                  onClick={() => setLangMenuOpen((v) => !v)}
+                  aria-controls={listboxId}
+                  aria-activedescendant={langMenuOpen ? activeOptionId : undefined}
+                  aria-label={tr.label_app_language}
+                  onKeyDown={handleLangKeyDown}
+                  onClick={() => {
+                    setLangMenuOpen((v) => {
+                      if (!v) {
+                        setActiveLangIdx(
+                          Math.max(0, LANGUAGES.findIndex((l) => l.code === prefs.language)),
+                        );
+                      }
+                      return !v;
+                    });
+                  }}
                   className={`min-w-[230px] px-3 py-2 min-h-[38px] text-xs font-bold border rounded-none flex items-center justify-between gap-2 cursor-pointer ${secondaryBtn}`}
                 >
                   <span className="inline-flex items-center gap-2">
@@ -129,30 +276,40 @@ export function SettingsModal({
 
                 {langMenuOpen && (
                   <div
+                    ref={listboxRef}
+                    id={listboxId}
                     role="listbox"
+                    tabIndex={-1}
                     aria-label={tr.label_app_language}
+                    onKeyDown={handleLangKeyDown}
                     className={`absolute left-0 top-full mt-1 w-[250px] max-h-[260px] overflow-y-auto border-[1.5px] z-20 ui-panel-in ${frameClass}`}
                   >
-                    {LANGUAGES.map((lang) => {
+                    {LANGUAGES.map((lang, idx) => {
                       const selected = lang.code === prefs.language;
+                      const isActive = idx === activeLangIdx;
                       return (
                         <button
                           key={lang.code}
+                          id={`${listboxId}-opt-${lang.code}`}
+                          data-lang-option={lang.code}
                           type="button"
                           role="option"
+                          tabIndex={-1}
                           aria-selected={selected}
-                          onClick={() => {
-                            onChange({ ...prefs, language: lang.code });
-                            setLangMenuOpen(false);
-                          }}
+                          onMouseEnter={() => setActiveLangIdx(idx)}
+                          onClick={() => selectLanguageAt(idx)}
                           className={`w-full px-3 py-2 text-xs text-left flex items-center gap-2.5 cursor-pointer transition-colors ui-focus ${
                             selected
                               ? isDark
                                 ? 'bg-white text-black font-bold'
                                 : 'bg-black text-white font-bold'
-                              : isDark
-                                ? 'hover:bg-neutral-900 text-white'
-                                : 'hover:bg-neutral-100 text-black'
+                              : isActive
+                                ? isDark
+                                  ? 'bg-neutral-800 text-white'
+                                  : 'bg-neutral-200 text-black'
+                                : isDark
+                                  ? 'hover:bg-neutral-900 text-white'
+                                  : 'hover:bg-neutral-100 text-black'
                           }`}
                         >
                           <FlagIcon code={lang.code} />
@@ -184,9 +341,14 @@ export function SettingsModal({
               <span>{tr.appearance_heading}</span>
             </h3>
             <p className={`text-xs leading-relaxed ${mutedClass}`}>{tr.appearance_desc}</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div
+              role="group"
+              aria-label={tr.appearance_heading}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1"
+            >
               <button
                 type="button"
+                aria-pressed={prefs.theme === 'light'}
                 onClick={() => onChange({ ...prefs, theme: 'light' })}
                 className={`px-3 py-2 min-h-[38px] text-xs font-bold border rounded-none flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
                   prefs.theme === 'light' ? primaryBtn : secondaryBtn
@@ -196,6 +358,7 @@ export function SettingsModal({
               </button>
               <button
                 type="button"
+                aria-pressed={prefs.theme === 'dark'}
                 onClick={() => onChange({ ...prefs, theme: 'dark' })}
                 className={`px-3 py-2 min-h-[38px] text-xs font-bold border rounded-none flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
                   prefs.theme === 'dark' ? primaryBtn : secondaryBtn
@@ -206,22 +369,25 @@ export function SettingsModal({
             </div>
           </div>
 
-          {/* EPUB Save Behavior with Spring Switches */}
+          {/* EPUB Save Behavior with Full-Row Clickable Switches */}
           <div className={`pt-4 border-t space-y-3.5 ${dividerClass}`}>
             <h3 className="text-sm font-bold flex items-center gap-2">
               <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{tr.heading_save_behavior}</span>
             </h3>
 
-            <div className="flex items-start justify-between gap-4">
-              <div className="text-xs leading-relaxed">
-                <span className="font-bold block">{tr.settings_auto_modified}</span>
-              </div>
+            <label
+              htmlFor={autoModLabelId}
+              className="flex items-start justify-between gap-4 cursor-pointer"
+            >
+              <span className="text-xs leading-relaxed font-bold">
+                {tr.settings_auto_modified}
+              </span>
               <button
+                id={autoModLabelId}
                 type="button"
                 role="switch"
                 aria-checked={prefs.autoUpdateModified}
-                aria-label={tr.settings_auto_modified}
                 onClick={() =>
                   onChange({ ...prefs, autoUpdateModified: !prefs.autoUpdateModified })
                 }
@@ -247,17 +413,20 @@ export function SettingsModal({
                   }`}
                 />
               </button>
-            </div>
+            </label>
 
-            <div className="flex items-start justify-between gap-4">
-              <div className="text-xs leading-relaxed">
-                <span className="font-bold block">{tr.settings_cover_fallback}</span>
-              </div>
+            <label
+              htmlFor={coverFbLabelId}
+              className="flex items-start justify-between gap-4 cursor-pointer"
+            >
+              <span className="text-xs leading-relaxed font-bold">
+                {tr.settings_cover_fallback}
+              </span>
               <button
+                id={coverFbLabelId}
                 type="button"
                 role="switch"
                 aria-checked={prefs.writeEpub2CoverMeta}
-                aria-label={tr.settings_cover_fallback}
                 onClick={() =>
                   onChange({ ...prefs, writeEpub2CoverMeta: !prefs.writeEpub2CoverMeta })
                 }
@@ -283,11 +452,11 @@ export function SettingsModal({
                   }`}
                 />
               </button>
-            </div>
+            </label>
           </div>
 
           <div className={`pt-4 border-t flex flex-wrap items-center justify-between gap-3 ${dividerClass}`}>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleSaveDefaultClick}
@@ -298,9 +467,7 @@ export function SettingsModal({
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  onChange({ ...DEFAULT_PREFS, language: detectSystemLanguage() })
-                }
+                onClick={handleResetDefaultsClick}
                 className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
               >
                 {tr.btn_reset_defaults}
@@ -308,10 +475,7 @@ export function SettingsModal({
             </div>
             <button
               type="button"
-              onClick={() => {
-                setLangMenuOpen(false);
-                onClose();
-              }}
+              onClick={handleClose}
               className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
             >
               {tr.btn_close}

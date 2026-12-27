@@ -11,9 +11,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
+  setSubtitleInOpf,
+  syncSubjectsInOpf,
+} from './editorHelpers';
+import {
   type EpubBook,
   MARC_RELATORS,
-  type MetaEntry,
   type OpfDocument,
   type ValidationMessage,
   getFirstDc,
@@ -44,7 +47,8 @@ interface MetadataPanelProps {
   tr: Translations;
   ui?: PreviewUiText;
   onTabChange: (tab: EditorTab) => void;
-  onMutateBook: (fn: (prev: EpubBook) => EpubBook) => void;
+  onMutateBook: (fn: (prev: EpubBook) => EpubBook, coalesceKey?: string | null) => void;
+  onCoalesceReset?: () => void;
   onCloseBook: () => void;
 }
 
@@ -91,6 +95,7 @@ export function MetadataPanel({
   ui = getPreviewUiText('en'),
   onTabChange,
   onMutateBook,
+  onCoalesceReset,
   onCloseBook,
 }: MetadataPanelProps) {
   const {
@@ -192,6 +197,10 @@ export function MetadataPanel({
     }
   };
 
+  const titleInvalid = !titleMainEntry?.value.trim();
+  const langInvalid = !getFirstDc(book.opf, 'dc:language').trim();
+  const idInvalid = !getFirstDc(book.opf, 'dc:identifier').trim();
+
   const tabIds: ReadonlyArray<EditorTab> = ['metadata', 'tags', 'xml'];
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const idx = tabIds.indexOf(activeTab);
@@ -204,6 +213,7 @@ export function MetadataPanel({
     if (nextIdx >= 0) {
       e.preventDefault();
       const next = tabIds[nextIdx];
+      onCoalesceReset?.();
       onTabChange(next);
       document.getElementById(`nufolio-editor-tab-${next}`)?.focus();
     }
@@ -236,7 +246,10 @@ export function MetadataPanel({
                 tabIndex={active ? 0 : -1}
                 aria-selected={active}
                 aria-controls={`nufolio-editor-panel-${id}`}
-                onClick={() => onTabChange(id)}
+                onClick={() => {
+                  onCoalesceReset?.();
+                  onTabChange(id);
+                }}
                 className={`px-3 py-1.5 min-h-[32px] text-xs font-bold rounded-none transition-colors cursor-pointer whitespace-nowrap ui-press ui-focus ${
                   active
                     ? isDark
@@ -263,7 +276,12 @@ export function MetadataPanel({
       </div>
 
       {/* Live Pre-Save EPUB Validation Bar */}
-      <div className={`py-2.5 border-b text-xs ${dividerClass}`}>
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className={`py-2.5 border-b text-xs ${dividerClass}`}
+      >
         {validationIssues.length === 0 && nestedWarnings.length === 0 ? (
           <div className="flex items-center gap-2 text-green-800 dark:text-green-300 font-bold">
             <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -309,15 +327,25 @@ export function MetadataPanel({
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block space-y-1.5">
-              <span className="text-sm font-bold block">{tr.field_title}</span>
+              <span className="text-sm font-bold block">
+                {tr.field_title}{' '}
+                <span aria-hidden="true" className="text-red-700 dark:text-red-400">*</span>
+                <span className="sr-only">({ui.requiredField})</span>
+              </span>
               <input
                 type="text"
+                aria-required="true"
+                aria-invalid={titleInvalid}
                 value={titleMainEntry?.value ?? ''}
+                onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
-                  onMutateBook((prev) => ({
-                    ...prev,
-                    opf: setFirstDc(prev.opf, 'dc:title', e.target.value),
-                  }))
+                  onMutateBook(
+                    (prev) => ({
+                      ...prev,
+                      opf: setFirstDc(prev.opf, 'dc:title', e.target.value),
+                    }),
+                    'dc:title',
+                  )
                 }
                 className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
@@ -328,59 +356,16 @@ export function MetadataPanel({
               <input
                 type="text"
                 value={titleSubEntry?.value ?? ''}
+                onBlur={() => onCoalesceReset?.()}
                 onChange={(e) => {
                   const val = e.target.value;
-                  onMutateBook((prev) => {
-                    const main = prev.opf.metadata.find(
-                      (m) => m.kind === 'dc' && m.name === 'dc:title',
-                    );
-                    const sub = prev.opf.metadata.find(
-                      (m) =>
-                        m.kind === 'dc' &&
-                        m.name === 'dc:title' &&
-                        m.uid !== main?.uid,
-                    );
-                    if (sub) {
-                      return {
-                        ...prev,
-                        opf: {
-                          ...prev.opf,
-                          metadata: prev.opf.metadata.map((m) =>
-                            m.uid === sub.uid ? { ...m, value: val } : m,
-                          ),
-                        },
-                      };
-                    }
-                    const uid = prev.opf.nextUid;
-                    const subId = 'title-sub';
-                    return {
+                  onMutateBook(
+                    (prev) => ({
                       ...prev,
-                      opf: {
-                        ...prev.opf,
-                        nextUid: uid + 2,
-                        metadata: [
-                          ...prev.opf.metadata,
-                          {
-                            uid,
-                            kind: 'dc',
-                            name: 'dc:title',
-                            value: val,
-                            attrs: { id: subId },
-                          },
-                          {
-                            uid: uid + 1,
-                            kind: 'meta',
-                            name: 'meta',
-                            value: 'subtitle',
-                            attrs: {
-                              refines: `#${subId}`,
-                              property: 'title-type',
-                            },
-                          },
-                        ],
-                      },
-                    };
-                  });
+                      opf: setSubtitleInOpf(prev.opf, val),
+                    }),
+                    'dc:title:subtitle',
+                  );
                 }}
                 className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
@@ -393,11 +378,15 @@ export function MetadataPanel({
               <input
                 type="text"
                 value={creatorEntry?.value ?? ''}
+                onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
-                  onMutateBook((prev) => ({
-                    ...prev,
-                    opf: setFirstDc(prev.opf, 'dc:creator', e.target.value),
-                  }))
+                  onMutateBook(
+                    (prev) => ({
+                      ...prev,
+                      opf: setFirstDc(prev.opf, 'dc:creator', e.target.value),
+                    }),
+                    'dc:creator',
+                  )
                 }
                 className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
@@ -429,11 +418,15 @@ export function MetadataPanel({
                 type="text"
                 value={creatorFileAs}
                 placeholder="Lindholm, Henrik"
+                onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
-                  onMutateBook((prev) => ({
-                    ...prev,
-                    opf: withCreatorRefinement(prev.opf, 'file-as', e.target.value),
-                  }))
+                  onMutateBook(
+                    (prev) => ({
+                      ...prev,
+                      opf: withCreatorRefinement(prev.opf, 'file-as', e.target.value),
+                    }),
+                    'creator:file-as',
+                  )
                 }
                 className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
@@ -442,30 +435,50 @@ export function MetadataPanel({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <label className="block space-y-1.5">
-              <span className="text-sm font-bold block">{tr.field_language}</span>
+              <span className="text-sm font-bold block">
+                {tr.field_language}{' '}
+                <span aria-hidden="true" className="text-red-700 dark:text-red-400">*</span>
+                <span className="sr-only">({ui.requiredField})</span>
+              </span>
               <input
                 type="text"
+                aria-required="true"
+                aria-invalid={langInvalid}
                 value={getFirstDc(book.opf, 'dc:language')}
+                onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
-                  onMutateBook((prev) => ({
-                    ...prev,
-                    opf: setFirstDc(prev.opf, 'dc:language', e.target.value),
-                  }))
+                  onMutateBook(
+                    (prev) => ({
+                      ...prev,
+                      opf: setFirstDc(prev.opf, 'dc:language', e.target.value),
+                    }),
+                    'dc:language',
+                  )
                 }
                 className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono border rounded-none ${inputClass}`}
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-bold block">{tr.field_identifier}</span>
+              <span className="text-sm font-bold block">
+                {tr.field_identifier}{' '}
+                <span aria-hidden="true" className="text-red-700 dark:text-red-400">*</span>
+                <span className="sr-only">({ui.requiredField})</span>
+              </span>
               <input
                 type="text"
+                aria-required="true"
+                aria-invalid={idInvalid}
                 value={getFirstDc(book.opf, 'dc:identifier')}
+                onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
-                  onMutateBook((prev) => ({
-                    ...prev,
-                    opf: setFirstDc(prev.opf, 'dc:identifier', e.target.value),
-                  }))
+                  onMutateBook(
+                    (prev) => ({
+                      ...prev,
+                      opf: setFirstDc(prev.opf, 'dc:identifier', e.target.value),
+                    }),
+                    'dc:identifier',
+                  )
                 }
                 className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono border rounded-none ${inputClass}`}
               />
@@ -477,11 +490,15 @@ export function MetadataPanel({
                 type="text"
                 value={getFirstDc(book.opf, 'dc:date')}
                 placeholder="YYYY-MM-DD"
+                onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
-                  onMutateBook((prev) => ({
-                    ...prev,
-                    opf: setFirstDc(prev.opf, 'dc:date', e.target.value),
-                  }))
+                  onMutateBook(
+                    (prev) => ({
+                      ...prev,
+                      opf: setFirstDc(prev.opf, 'dc:date', e.target.value),
+                    }),
+                    'dc:date',
+                  )
                 }
                 className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono tabular-nums border rounded-none ${inputClass}`}
               />
@@ -494,11 +511,15 @@ export function MetadataPanel({
               <input
                 type="text"
                 value={getFirstDc(book.opf, 'dc:publisher')}
+                onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
-                  onMutateBook((prev) => ({
-                    ...prev,
-                    opf: setFirstDc(prev.opf, 'dc:publisher', e.target.value),
-                  }))
+                  onMutateBook(
+                    (prev) => ({
+                      ...prev,
+                      opf: setFirstDc(prev.opf, 'dc:publisher', e.target.value),
+                    }),
+                    'dc:publisher',
+                  )
                 }
                 className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
@@ -509,11 +530,15 @@ export function MetadataPanel({
               <input
                 type="text"
                 value={getFirstDc(book.opf, 'dc:rights')}
+                onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
-                  onMutateBook((prev) => ({
-                    ...prev,
-                    opf: setFirstDc(prev.opf, 'dc:rights', e.target.value),
-                  }))
+                  onMutateBook(
+                    (prev) => ({
+                      ...prev,
+                      opf: setFirstDc(prev.opf, 'dc:rights', e.target.value),
+                    }),
+                    'dc:rights',
+                  )
                 }
                 className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
@@ -526,11 +551,15 @@ export function MetadataPanel({
               <input
                 type="text"
                 value={series.name}
+                onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
-                  onMutateBook((prev) => ({
-                    ...prev,
-                    opf: setSeriesInfo(prev.opf, e.target.value, series.position),
-                  }))
+                  onMutateBook(
+                    (prev) => ({
+                      ...prev,
+                      opf: setSeriesInfo(prev.opf, e.target.value, series.position),
+                    }),
+                    'series:name',
+                  )
                 }
                 className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
               />
@@ -541,11 +570,15 @@ export function MetadataPanel({
               <input
                 type="text"
                 value={series.position}
+                onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
-                  onMutateBook((prev) => ({
-                    ...prev,
-                    opf: setSeriesInfo(prev.opf, series.name, e.target.value),
-                  }))
+                  onMutateBook(
+                    (prev) => ({
+                      ...prev,
+                      opf: setSeriesInfo(prev.opf, series.name, e.target.value),
+                    }),
+                    'series:position',
+                  )
                 }
                 className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono tabular-nums border rounded-none ${inputClass}`}
               />
@@ -565,32 +598,19 @@ export function MetadataPanel({
               }}
               onBlur={() => {
                 subjectsFocusedRef.current = false;
+                onCoalesceReset?.();
                 setSubjectsDraft(subjectsCsv);
               }}
               onChange={(e) => {
                 const raw = e.target.value;
                 setSubjectsDraft(raw);
-                const parts = raw
-                  .split(',')
-                  .map((s) => s.trim())
-                  .filter(Boolean);
-                onMutateBook((prev) => {
-                  let nextUid = prev.opf.nextUid;
-                  const kept = prev.opf.metadata.filter(
-                    (m) => !(m.kind === 'dc' && m.name === 'dc:subject'),
-                  );
-                  const added: MetaEntry[] = parts.map((val) => ({
-                    uid: nextUid++,
-                    kind: 'dc',
-                    name: 'dc:subject',
-                    value: val,
-                    attrs: {},
-                  }));
-                  return {
+                onMutateBook(
+                  (prev) => ({
                     ...prev,
-                    opf: { ...prev.opf, metadata: [...kept, ...added], nextUid },
-                  };
-                });
+                    opf: syncSubjectsInOpf(prev.opf, raw),
+                  }),
+                  'dc:subject',
+                );
               }}
               className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
             />
@@ -601,11 +621,15 @@ export function MetadataPanel({
             <textarea
               rows={3}
               value={getFirstDc(book.opf, 'dc:description')}
+              onBlur={() => onCoalesceReset?.()}
               onChange={(e) =>
-                onMutateBook((prev) => ({
-                  ...prev,
-                  opf: setFirstDc(prev.opf, 'dc:description', e.target.value),
-                }))
+                onMutateBook(
+                  (prev) => ({
+                    ...prev,
+                    opf: setFirstDc(prev.opf, 'dc:description', e.target.value),
+                  }),
+                  'dc:description',
+                )
               }
               className={`w-full px-3 py-2 text-sm border rounded-none resize-y leading-relaxed ${inputClass}`}
             />
@@ -706,6 +730,7 @@ export function MetadataPanel({
                 .filter(([k]) => k !== 'content')
                 .map(([k, v]) => `${k}="${v}"`)
                 .join(' ');
+              const rowLabel = attrSummary ? `${entry.name} (${attrSummary})` : entry.name;
               return (
                 <div
                   key={entry.uid}
@@ -721,22 +746,27 @@ export function MetadataPanel({
                   </div>
                   <input
                     type="text"
+                    aria-label={rowLabel}
                     value={isContentAttr ? entry.attrs.content ?? '' : entry.value}
+                    onBlur={() => onCoalesceReset?.()}
                     onChange={(e) => {
                       const val = e.target.value;
-                      onMutateBook((prev) => ({
-                        ...prev,
-                        opf: {
-                          ...prev.opf,
-                          metadata: prev.opf.metadata.map((m) =>
-                            m.uid === entry.uid
-                              ? isContentAttr
-                                ? { ...m, attrs: { ...m.attrs, content: val } }
-                                : { ...m, value: val }
-                              : m,
-                          ),
-                        },
-                      }));
+                      onMutateBook(
+                        (prev) => ({
+                          ...prev,
+                          opf: {
+                            ...prev.opf,
+                            metadata: prev.opf.metadata.map((m) =>
+                              m.uid === entry.uid
+                                ? isContentAttr
+                                  ? { ...m, attrs: { ...m.attrs, content: val } }
+                                  : { ...m, value: val }
+                                : m,
+                            ),
+                          },
+                        }),
+                        `tag:${entry.uid}`,
+                      );
                     }}
                     className={`flex-1 min-w-[160px] px-2.5 py-1.5 min-h-[36px] text-xs font-mono border rounded-none ${inputClass}`}
                   />
@@ -745,7 +775,7 @@ export function MetadataPanel({
                       type="button"
                       onClick={() => moveTag(idx, -1)}
                       disabled={idx === 0}
-                      aria-label={ui.moveUp}
+                      aria-label={`${ui.moveUp}: ${rowLabel}`}
                       className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
@@ -754,7 +784,7 @@ export function MetadataPanel({
                       type="button"
                       onClick={() => moveTag(idx, 1)}
                       disabled={idx === book.opf.metadata.length - 1}
-                      aria-label={ui.moveDown}
+                      aria-label={`${ui.moveDown}: ${rowLabel}`}
                       className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
@@ -770,7 +800,7 @@ export function MetadataPanel({
                           },
                         }))
                       }
-                      aria-label={tr.btn_remove_entry}
+                      aria-label={`${tr.btn_remove_entry}: ${rowLabel}`}
                       className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -799,6 +829,7 @@ export function MetadataPanel({
             <button
               type="button"
               onClick={handleCopyXml}
+              aria-live="polite"
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
             >
               {copiedXml ? (

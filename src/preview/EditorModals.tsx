@@ -1,5 +1,6 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import { normalizeSaveAsFilename } from './editorHelpers';
 import {
   type EpubBook,
   type ImageAsset,
@@ -38,6 +39,10 @@ export function SaveAsModal({
   onConfirm,
 }: SaveAsModalProps) {
   const dialogRef = useRef<HTMLFormElement | null>(null);
+  const [nameError, setNameError] = useState(false);
+  useEffect(() => {
+    if (open) setNameError(false);
+  }, [open]);
   useModalFocusTrap(open && Boolean(book), dialogRef, onCancel);
   if (!open || !book) return null;
   const { frameClass, dividerClass, inputClass, secondaryBtn, primaryBtn } = tokens;
@@ -57,7 +62,13 @@ export function SaveAsModal({
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          onConfirm(fileName.trim() || book.fileName);
+          const normalized = normalizeSaveAsFilename(fileName);
+          if (!normalized) {
+            setNameError(true);
+            return;
+          }
+          setNameError(false);
+          onConfirm(normalized);
         }}
       >
         <div className={`flex items-center justify-between pb-3 border-b ${dividerClass}`}>
@@ -78,10 +89,24 @@ export function SaveAsModal({
           <input
             type="text"
             data-autofocus
+            aria-invalid={nameError}
+            aria-describedby={nameError ? 'nufolio-save-as-error' : undefined}
             value={fileName}
-            onChange={(e) => onFileNameChange(e.target.value)}
+            onChange={(e) => {
+              onFileNameChange(e.target.value);
+              if (nameError) setNameError(false);
+            }}
             className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono border rounded-none ${inputClass}`}
           />
+          {nameError && (
+            <span
+              id="nufolio-save-as-error"
+              role="alert"
+              className="block text-xs font-bold text-red-700 dark:text-red-400"
+            >
+              {ui.saveAsEmptyError}
+            </span>
+          )}
         </label>
         <div className="flex items-center justify-end gap-3">
           <button
@@ -99,6 +124,76 @@ export function SaveAsModal({
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+interface SavingProgressModalProps {
+  open: boolean;
+  percent: number;
+  tokens: EInkTokens;
+  tr: Translations;
+  ui?: PreviewUiText;
+  onCancel: () => void;
+}
+
+export function SavingProgressModal({
+  open,
+  percent,
+  tokens,
+  tr,
+  ui = getPreviewUiText('en'),
+  onCancel,
+}: SavingProgressModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(open, dialogRef, onCancel);
+  if (!open) return null;
+  const clamped = Math.min(100, Math.max(0, Math.round(percent)));
+  const { frameClass, dividerClass, secondaryBtn, isDark } = tokens;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 ui-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="nufolio-saving-title"
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className={`border-[1.5px] max-w-sm w-full p-5 font-eink ui-modal-card ${frameClass}`}
+      >
+        <h2 id="nufolio-saving-title" className={`text-base font-bold pb-3 border-b ${dividerClass}`}>
+          {ui.saving}
+        </h2>
+        <div className="py-5 space-y-3">
+          <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+            <span>{tr.btn_save}</span>
+            <span>{clamped}%</span>
+          </div>
+          <div
+            role="progressbar"
+            aria-valuenow={clamped}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className={`w-full h-3 border ${isDark ? 'border-white' : 'border-black'}`}
+          >
+            <div
+              className={`h-full transition-[width] duration-150 ${isDark ? 'bg-white' : 'bg-black'}`}
+              style={{ width: `${clamped}%` }}
+            />
+          </div>
+        </div>
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            onClick={onCancel}
+            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
+          >
+            {tr.btn_cancel}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

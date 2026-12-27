@@ -13,9 +13,14 @@ import { CoverPanel } from './CoverPanel';
 import {
   RemoveImageModal,
   SaveAsModal,
+  SavingProgressModal,
   UnsavedChangesModal,
   ValidationSaveModal,
 } from './EditorModals';
+import {
+  applyCoalescedMutation,
+  resolveEditorShortcut,
+} from './editorHelpers';
 import { type EditorTab, MetadataPanel } from './MetadataPanel';
 import { triggerBlobDownload } from './download';
 import {
@@ -65,6 +70,7 @@ interface EInkEditorPreviewProps {
   prefs: Prefs;
   onPrefsChange: (next: Prefs) => void;
   externalNotice?: { id: number; kind?: LogKind; text: string } | null;
+  globalModalOpen?: boolean;
 }
 
 const MAX_UNDO_STEPS = 30;
@@ -73,6 +79,7 @@ export function EInkEditorPreview({
   prefs,
   onPrefsChange,
   externalNotice,
+  globalModalOpen = false,
 }: EInkEditorPreviewProps) {
   const [docState, setDocState] = useState<{ book: EpubBook | null; history: EpubBook[] }>({
     book: null,
@@ -101,6 +108,9 @@ export function EInkEditorPreview({
   const dragDepthRef = useRef(0);
   const logSeqRef = useRef(1);
   const justSavedTimerRef = useRef<number | null>(null);
+  const editCoalesceKeyRef = useRef<string | null>(null);
+  const saveCancelRef = useRef(false);
+  const saveEpochRef = useRef(0);
   const lastInventoryStructRef = useRef<{
     entries: Map<string, Uint8Array> | null;
     opfPath: string;
@@ -114,6 +124,8 @@ export function EInkEditorPreview({
   const isDark = prefs.theme === 'dark';
   const tr = getTranslations(prefs.language);
   const ui = getPreviewUiText(prefs.language);
+  const trRef = useRef(tr);
+  trRef.current = tr;
   const tokens = useMemo(() => getEInkTokens(isDark), [isDark]);
 
   useEffect(() => {
@@ -138,7 +150,7 @@ export function EInkEditorPreview({
         if (!active) return;
         pushLog(
           'error',
-          fillTemplate(tr.log_open_failed, {
+          fillTemplate(trRef.current.log_open_failed, {
             err: err instanceof Error ? err.message : String(err),
           }),
         );
@@ -219,7 +231,9 @@ export function EInkEditorPreview({
         if (cancelled) return;
         pushLog(
           'error',
-          `Failed to scan EPUB images: ${err instanceof Error ? err.message : String(err)}`,
+          fillTemplate(ui.imageScanFailed, {
+            err: err instanceof Error ? err.message : String(err),
+          }),
         );
       });
 
@@ -247,18 +261,32 @@ export function EInkEditorPreview({
   const opfXml = useMemo(() => (book ? serializeOpfXml(book.opf) : ''), [book]);
   const validationIssues = useMemo(() => (book ? validateOpf(book, tr) : []), [book, tr]);
 
-  const mutateBook = useCallback((fn: (prev: EpubBook) => EpubBook) => {
-    setDocState((prev) => {
-      if (!prev.book) return prev;
-      return {
-        book: { ...fn(prev.book), dirty: true },
-        history: [...prev.history.slice(-(MAX_UNDO_STEPS - 1)), prev.book],
-      };
-    });
+  const mutateBook = useCallback(
+    (fn: (prev: EpubBook) => EpubBook, coalesceKey: string | null = null) => {
+      saveEpochRef.current += 1;
+      setDocState((prev) => {
+        const result = applyCoalescedMutation(
+          prev,
+          fn,
+          MAX_UNDO_STEPS,
+          editCoalesceKeyRef.current,
+          coalesceKey,
+        );
+        editCoalesceKeyRef.current = result.coalesceKey;
+        return result.state;
+      });
+    },
+    [],
+  );
+
+  const handleCoalesceReset = useCallback(() => {
+    editCoalesceKeyRef.current = null;
   }, []);
 
   const handleUndo = useCallback(() => {
-    if (docState.history.length === 0) return;
+    if (saving || docState.history.length === 0) return;
+    editCoalesceKeyRef.current = null;
+    saveEpochRef.current += 1;
     setDocState((prev) => {
       if (prev.history.length === 0) return prev;
       const previous = prev.history[prev.history.length - 1];
@@ -268,7 +296,7 @@ export function EInkEditorPreview({
       };
     });
     pushLog('info', ui.revertedChange);
-  }, [docState.history.length, pushLog, ui.revertedChange]);
+  }, [docState.history.length, pushLog, saving, ui.revertedChange]);
 
   const handleOpenFile = useCallback(
     async (file: File) => {
@@ -281,6 +309,8 @@ export function EInkEditorPreview({
         const imageCount = opened.opf.manifest.filter((m) =>
           m.mediaType.toLowerCase().startsWith('image/'),
         ).length;
+        editCoalesceKeyRef.current = null;
+        saveEpochRef.current += 1;
         setDocState({ book: opened, history: [] });
         setActiveTab('metadata');
         pushLog(
@@ -313,6 +343,8 @@ export function EInkEditorPreview({
           epubInputRef.current?.click();
           break;
         case 'close':
+          editCoalesceKeyRef.current = null;
+          saveEpochRef.current += 1;
           setDocState({ book: null, history: [] });
           pushLog('info', tr.log_closed);
           break;
@@ -322,6 +354,8 @@ export function EInkEditorPreview({
             const imageCount = sample.opf.manifest.filter((m) =>
               m.mediaType.toLowerCase().startsWith('image/'),
             ).length;
+            editCoalesceKeyRef.current = null;
+            saveEpochRef.current += 1;
             setDocState({ book: sample, history: [] });
             setActiveTab('metadata');
             pushLog(
@@ -361,6 +395,8 @@ export function EInkEditorPreview({
   const executeSaveForced = useCallback(
     async (targetFileName: string): Promise<boolean> => {
       if (!book) return false;
+      const startEpoch = saveEpochRef.current;
+      saveCancelRef.current = false;
       setSaving(true);
       setSavePct(0);
       try {
@@ -368,23 +404,31 @@ export function EInkEditorPreview({
           ? targetFileName
           : `${targetFileName}.epub`;
         const result = await exportMaxCompressedEpub(book, normalizedName, prefs, (pct) => {
-          setSavePct(pct);
+          if (!saveCancelRef.current) setSavePct(pct);
         });
+        if (saveCancelRef.current) {
+          pushLog('info', ui.savingCancelled);
+          return false;
+        }
         triggerBlobDownload(result.blob, result.fileName);
-        setDocState((prev) =>
-          prev.book
-            ? {
-                ...prev,
-                book: {
-                  ...prev.book,
-                  fileName: result.fileName,
-                  originalSizeBytes: result.savedBytes,
-                  opf: result.opf,
-                  dirty: false,
-                },
-              }
-            : prev,
-        );
+        editCoalesceKeyRef.current = null;
+        setDocState((prev) => {
+          if (!prev.book) return prev;
+          // UX-01: never clobber edits if the document changed mid-flight.
+          if (saveEpochRef.current !== startEpoch) {
+            return prev;
+          }
+          return {
+            ...prev,
+            book: {
+              ...prev.book,
+              fileName: result.fileName,
+              originalSizeBytes: result.savedBytes,
+              opf: result.opf,
+              dirty: false,
+            },
+          };
+        });
         setJustSaved(true);
         if (justSavedTimerRef.current !== null) {
           window.clearTimeout(justSavedTimerRef.current);
@@ -406,19 +450,23 @@ export function EInkEditorPreview({
         );
         return true;
       } catch (err) {
-        pushLog(
-          'error',
-          fillTemplate(tr.log_save_failed, {
-            err: err instanceof Error ? err.message : String(err),
-          }),
-        );
+        if (saveCancelRef.current) {
+          pushLog('info', ui.savingCancelled);
+        } else {
+          pushLog(
+            'error',
+            fillTemplate(tr.log_save_failed, {
+              err: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        }
         return false;
       } finally {
         setSaving(false);
         setSavePct(0);
       }
     },
-    [book, prefs, pushLog, tr.log_save_failed, tr.log_saved],
+    [book, prefs, pushLog, tr.log_save_failed, tr.log_saved, ui.savingCancelled],
   );
 
   const requestSave = useCallback(
@@ -433,36 +481,45 @@ export function EInkEditorPreview({
     [book, validationIssues.length, executeSaveForced],
   );
 
+  const anyModalOpen =
+    globalModalOpen ||
+    showSaveAs ||
+    pendingRemove !== null ||
+    pendingAction !== null ||
+    pendingValidationSave !== null;
+
   // Keyboard shortcuts matching desktop app: Cmd/Ctrl+O open, S save, Shift+S save-as, Z undo
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const cmd = e.metaKey || e.ctrlKey;
-      if (!cmd) return;
-      const key = e.key.toLowerCase();
-      if (key === 'o') {
-        e.preventDefault();
+      const target = e.target as HTMLElement | null;
+      const shortcut = resolveEditorShortcut({
+        key: e.key,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+        shiftKey: e.shiftKey,
+        targetTagName: target?.tagName,
+        isContentEditable: Boolean(target?.isContentEditable),
+        hasBook: Boolean(book),
+        hasUndo: undoStack.length > 0,
+        saving,
+        modalOpen: anyModalOpen,
+      });
+      if (!shortcut) return;
+      e.preventDefault();
+      if (shortcut === 'open') {
         requestBookAction({ kind: 'pick-open' });
-      } else if (key === 's' && e.shiftKey) {
-        if (!book) return;
-        e.preventDefault();
+      } else if (shortcut === 'save-as' && book) {
         setSaveAsName(book.fileName);
         setShowSaveAs(true);
-      } else if (key === 's') {
-        if (!book) return;
-        e.preventDefault();
+      } else if (shortcut === 'save' && book) {
         void requestSave(book.fileName);
-      } else if (key === 'z' && !e.shiftKey) {
-        const tag = (e.target as HTMLElement | null)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-        if (undoStack.length > 0) {
-          e.preventDefault();
-          handleUndo();
-        }
+      } else if (shortcut === 'undo') {
+        handleUndo();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [book, undoStack.length, handleUndo, requestBookAction, requestSave]);
+  }, [anyModalOpen, book, undoStack.length, handleUndo, requestBookAction, requestSave, saving]);
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -727,6 +784,7 @@ export function EInkEditorPreview({
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
+              disabled={saving}
               onClick={() => requestBookAction({ kind: 'pick-open' })}
               className={`inline-flex items-center gap-2 px-3.5 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
             >
@@ -736,9 +794,9 @@ export function EInkEditorPreview({
 
             <button
               type="button"
-              disabled={undoStack.length === 0 || !book}
+              disabled={saving || undoStack.length === 0 || !book}
               onClick={handleUndo}
-              title="Undo (Ctrl/Cmd+Z)"
+              title={ui.undoShortcutTitle}
               className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
             >
               <Undo2 className="w-4 h-4 shrink-0" />
@@ -839,7 +897,11 @@ export function EInkEditorPreview({
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] lg:divide-x divide-black/15 dark:divide-white/20 items-stretch">
+          <fieldset
+            disabled={saving}
+            aria-busy={saving}
+            className="grid grid-cols-1 lg:grid-cols-[380px_1fr] lg:divide-x divide-black/15 dark:divide-white/20 items-stretch min-w-0 border-0 p-0 m-0"
+          >
             <CoverPanel
               images={images}
               selectedImage={selectedImage}
@@ -863,9 +925,10 @@ export function EInkEditorPreview({
               ui={ui}
               onTabChange={setActiveTab}
               onMutateBook={mutateBook}
+              onCoalesceReset={handleCoalesceReset}
               onCloseBook={() => requestBookAction({ kind: 'close' })}
             />
-          </div>
+          </fieldset>
         )}
 
         {/* Drag-and-drop subtle overlay */}
@@ -882,7 +945,13 @@ export function EInkEditorPreview({
         <div
           className={`px-5 py-2.5 border-t text-xs font-mono tabular-nums flex flex-wrap items-center justify-between gap-3 ${dividerClass}`}
         >
-          <span key={activeLogId} className={`ui-log-in ${logColor}`}>
+          <span
+            key={activeLogId}
+            role={activeLogKind === 'error' ? 'alert' : 'status'}
+            aria-live={activeLogKind === 'error' ? 'assertive' : 'polite'}
+            aria-atomic="true"
+            className={`ui-log-in ${logColor}`}
+          >
             {activeLogText}
           </span>
           <span className={`hidden sm:inline ${mutedClass}`}>
@@ -939,8 +1008,19 @@ export function EInkEditorPreview({
         onConfirm={confirmRemoveImage}
       />
 
+      <SavingProgressModal
+        open={saving}
+        percent={savePct}
+        tokens={tokens}
+        tr={tr}
+        ui={ui}
+        onCancel={() => {
+          saveCancelRef.current = true;
+        }}
+      />
+
       <UnsavedChangesModal
-        open={pendingAction !== null && pendingValidationSave === null}
+        open={pendingAction !== null && pendingValidationSave === null && !saving}
         tokens={tokens}
         tr={tr}
         onCancel={() => setPendingAction(null)}

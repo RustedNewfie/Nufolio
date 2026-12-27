@@ -1,10 +1,10 @@
 use crate::i18n;
 use eframe::egui;
 
-pub(super) fn paint_flag_icon(ui: &mut egui::Ui, lang: i18n::Language) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 12.0), egui::Sense::hover());
+pub(super) fn paint_flag_icon(ui: &mut egui::Ui, lang: i18n::Language) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 12.0), egui::Sense::click());
     if !ui.is_rect_visible(rect) {
-        return;
+        return response;
     }
     let p = ui.painter();
     let r = egui::CornerRadius::same(2);
@@ -413,4 +413,5 @@ pub(super) fn paint_flag_icon(ui: &mut egui::Ui, lang: i18n::Language) {
         egui::Stroke::new(0.6_f32, egui::Color32::from_gray(135)),
         egui::StrokeKind::Middle,
     );
+    response
 }
