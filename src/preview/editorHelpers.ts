@@ -184,13 +184,36 @@ export function syncSubjectsInOpf(opf: OpfDocument, rawCsv: string): OpfDocument
 }
 
 /**
- * Validates and normalizes Save As filename input (UX-25).
+ * Validates and normalizes Save As filename input (UX-25, UX2-04).
+ * Rejects empty/dot-only basenames (e.g. ".epub", "..epub") and cross-platform
+ * invalid filename characters.
  */
 export function normalizeSaveAsFilename(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (trimmed.includes('/') || trimmed.includes('\\')) return null;
-  return trimmed.toLowerCase().endsWith('.epub') ? trimmed : `${trimmed}.epub`;
+  if (/[<>:"/\\|?*\u0000-\u001f]/.test(trimmed)) return null;
+  const hasExt = trimmed.toLowerCase().endsWith('.epub');
+  const stem = hasExt ? trimmed.slice(0, -5).trim() : trimmed;
+  if (!stem || /^\.+$/.test(stem)) return null;
+  const ext = hasExt ? trimmed.slice(-5) : '.epub';
+  return `${stem}${ext}`;
+}
+
+/**
+ * Determines whether a drag/drop event should activate the EPUB drop target
+ * (UX2-02), ignoring text/element drags and blocking drops during saves or
+ * while any modal dialog is open.
+ */
+export function shouldAcceptDrop(
+  types: ArrayLike<string> | null | undefined,
+  saving: boolean,
+  modalOpen: boolean,
+): boolean {
+  if (saving || modalOpen || !types) return false;
+  for (let i = 0; i < types.length; i += 1) {
+    if (types[i] === 'Files') return true;
+  }
+  return false;
 }
 
 /**

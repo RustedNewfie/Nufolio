@@ -122,7 +122,7 @@ fn icon_widget(
 
 pub fn draw_icon(ui: &mut egui::Ui, tex: Option<&egui::TextureHandle>, size: f32) {
     if let Some(img) = icon_widget(tex, size, icon_tint(ui)) {
-        ui.add(img);
+        ui.add(img.alt_text(""));
     }
 }
 

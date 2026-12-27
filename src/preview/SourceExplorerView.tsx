@@ -178,7 +178,7 @@ export function SourceExplorerView({ isDark = false, lang = 'en' }: SourceExplor
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={ui.filterPlaceholder}
                 aria-label={ui.filterPlaceholder}
-                className={`w-full pl-9 ${query ? 'pr-9' : 'pr-3'} py-2 min-h-[38px] text-xs border rounded-none ${inputClass}`}
+                className={`w-full pl-9 ${query ? 'pr-10' : 'pr-3'} py-2 min-h-[38px] text-xs border rounded-none ${inputClass}`}
               />
               {query && (
                 <button
@@ -186,7 +186,7 @@ export function SourceExplorerView({ isDark = false, lang = 'en' }: SourceExplor
                   onClick={() => setQuery('')}
                   aria-label={ui.clearFilter}
                   title={ui.clearFilter}
-                  className={`absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-6 h-6 cursor-pointer ui-focus ${mutedClass}`}
+                  className={`absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-7 h-7 cursor-pointer ui-focus ${mutedClass}`}
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -217,7 +217,9 @@ export function SourceExplorerView({ isDark = false, lang = 'en' }: SourceExplor
                         : 'hover:bg-neutral-100 text-black'
                   }`}
                 >
-                  <div className="font-mono truncate">{file.path}</div>
+                  <div className="font-mono truncate" title={file.path}>
+                    {file.path}
+                  </div>
                   <div
                     className={`text-xs tabular-nums mt-0.5 ${
                       isSelected
@@ -246,38 +248,46 @@ export function SourceExplorerView({ isDark = false, lang = 'en' }: SourceExplor
               <div
                 className={`px-4 py-2.5 border-b flex items-center justify-between gap-4 ${dividerClass} ${subtleSurface}`}
               >
-                <div className="font-mono text-xs font-bold truncate">
+                <div className="font-mono text-xs font-bold truncate" title={activeFile.path}>
                   {activeFile.path}
                 </div>
                 <button
                   type="button"
                   onClick={handleCopy}
+                  aria-live="polite"
                   disabled={loadingFile || !activeContent}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50 ${secondaryBtn}`}
                 >
                   {copied ? (
                     <>
-                      <Check className="w-3.5 h-3.5 ui-pop" />
+                      <Check className="w-3.5 h-3.5 ui-pop" aria-hidden="true" />
                       <span>{ui.copied}</span>
                     </>
                   ) : copyError ? (
                     <span className="text-red-700 dark:text-red-400">{ui.copyFailed}</span>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" />
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>{ui.copy}</span>
                     </>
                   )}
                 </button>
               </div>
               {loadingFile ? (
-                <div className={`p-6 text-xs font-mono ${mutedClass}`}>{ui.loadingSource}</div>
+                <div role="status" aria-live="polite" className={`p-6 text-xs font-mono ${mutedClass}`}>
+                  {ui.loadingSource}
+                </div>
               ) : loadError ? (
-                <div className="p-6 text-xs text-red-700 dark:text-red-400">
+                <div role="alert" className="p-6 text-xs text-red-700 dark:text-red-400">
                   {fillTemplate(ui.sourceLoadFailed, { err: loadError })}
                 </div>
               ) : (
-                <pre className="p-4 text-xs leading-relaxed font-mono overflow-auto max-h-[550px]">
+                <pre
+                  tabIndex={0}
+                  role="region"
+                  aria-label={activeFile.path}
+                  className="p-4 text-xs leading-relaxed font-mono overflow-auto max-h-[550px] ui-focus"
+                >
                   <code>{activeContent}</code>
                 </pre>
               )}

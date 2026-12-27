@@ -7,6 +7,7 @@ import {
   normalizeSaveAsFilename,
   resolveEditorShortcut,
   setSubtitleInOpf,
+  shouldAcceptDrop,
   syncSubjectsInOpf,
 } from '../editorHelpers';
 import type { EpubBook, OpfDocument } from '../epubEngine';
@@ -236,19 +237,50 @@ describe('syncSubjectsInOpf (UX-20)', () => {
   });
 });
 
-describe('normalizeSaveAsFilename (UX-25)', () => {
+describe('normalizeSaveAsFilename (UX-25, UX2-04)', () => {
   it('trims and appends .epub when missing', () => {
     assert.equal(normalizeSaveAsFilename('my-book'), 'my-book.epub');
     assert.equal(normalizeSaveAsFilename('  novel.epub  '), 'novel.epub');
+    assert.equal(normalizeSaveAsFilename(' my-book .epub'), 'my-book.epub');
     assert.equal(normalizeSaveAsFilename('Archive.EPUB'), 'Archive.EPUB');
   });
 
-  it('rejects empty names and path separators', () => {
+  it('rejects empty names, dot-only stems, path separators, invalid chars, and control chars', () => {
     assert.equal(normalizeSaveAsFilename(''), null);
     assert.equal(normalizeSaveAsFilename('   '), null);
+    assert.equal(normalizeSaveAsFilename('.epub'), null);
+    assert.equal(normalizeSaveAsFilename('..epub'), null);
+    assert.equal(normalizeSaveAsFilename(' .epub'), null);
+    assert.equal(normalizeSaveAsFilename('...epub'), null);
     assert.equal(normalizeSaveAsFilename('../escape.epub'), null);
     assert.equal(normalizeSaveAsFilename('dir/book.epub'), null);
     assert.equal(normalizeSaveAsFilename('dir\\book.epub'), null);
+    assert.equal(normalizeSaveAsFilename('a:b.epub'), null);
+    assert.equal(normalizeSaveAsFilename('a*b'), null);
+    assert.equal(normalizeSaveAsFilename('a?b'), null);
+    assert.equal(normalizeSaveAsFilename('a<b'), null);
+    assert.equal(normalizeSaveAsFilename('a>b'), null);
+    assert.equal(normalizeSaveAsFilename('a|b'), null);
+    assert.equal(normalizeSaveAsFilename('a"b'), null);
+    assert.equal(normalizeSaveAsFilename('\x00.epub'), null);
+    assert.equal(normalizeSaveAsFilename('my\nbook.epub'), null);
+  });
+});
+
+describe('shouldAcceptDrop (UX2-02)', () => {
+  it('accepts file drags only when not saving and no modal is open', () => {
+    assert.equal(shouldAcceptDrop(['Files'], false, false), true);
+    assert.equal(shouldAcceptDrop(['text/plain', 'Files'], false, false), true);
+    assert.equal(shouldAcceptDrop(['Files'], true, false), false);
+    assert.equal(shouldAcceptDrop(['Files'], false, true), false);
+    assert.equal(shouldAcceptDrop(['Files'], true, true), false);
+  });
+
+  it('rejects non-file drags and missing type lists', () => {
+    assert.equal(shouldAcceptDrop(['text/plain'], false, false), false);
+    assert.equal(shouldAcceptDrop([], false, false), false);
+    assert.equal(shouldAcceptDrop(null, false, false), false);
+    assert.equal(shouldAcceptDrop(undefined, false, false), false);
   });
 });
 
@@ -313,6 +345,39 @@ describe('getPreviewUiText localized overrides (UX-14)', () => {
       assert.ok(ui.undoShortcutTitle.length > 0, `${code} undoShortcutTitle empty`);
       assert.ok(ui.clearFilter.length > 0, `${code} clearFilter empty`);
       assert.ok(ui.requiredField.length > 0, `${code} requiredField empty`);
+      assert.ok(ui.cancelling.length > 0, `${code} cancelling empty`);
+      assert.ok(ui.defaultsReset.length > 0, `${code} defaultsReset empty`);
+      assert.ok(ui.loadingEditor.length > 0, `${code} loadingEditor empty`);
+      assert.ok(ui.opensInNewTab.length > 0, `${code} opensInNewTab empty`);
+    }
+  });
+
+  it('provides localized Polish values for all PreviewUiText keys', () => {
+    const en = getPreviewUiText('en');
+    const pl = getPreviewUiText('pl');
+    for (const [key, value] of Object.entries(en)) {
+      if (key === 'groups') {
+        const enGroups = value as Record<string, string>;
+        const plGroups = pl.groups as Record<string, string>;
+        for (const groupKey of Object.keys(enGroups)) {
+          assert.ok(
+            typeof plGroups[groupKey] === 'string' && plGroups[groupKey].length > 0,
+            `pl.groups.${groupKey} missing or empty`,
+          );
+          assert.notEqual(
+            plGroups[groupKey],
+            enGroups[groupKey],
+            `pl.groups.${groupKey} fell back to English`,
+          );
+        }
+      } else {
+        const plValue = (pl as unknown as Record<string, string>)[key];
+        assert.ok(
+          typeof plValue === 'string' && plValue.length > 0,
+          `pl.${key} missing or empty`,
+        );
+        assert.notEqual(plValue, value, `pl.${key} fell back to English`);
+      }
     }
   });
 });

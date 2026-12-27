@@ -20,6 +20,7 @@ import {
 import {
   applyCoalescedMutation,
   resolveEditorShortcut,
+  shouldAcceptDrop,
 } from './editorHelpers';
 import { type EditorTab, MetadataPanel } from './MetadataPanel';
 import { triggerBlobDownload } from './download';
@@ -98,6 +99,7 @@ export function EInkEditorPreview({
   const [isDragging, setIsDragging] = useState(false);
   const [loadingSample, setLoadingSample] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [saveCancelling, setSaveCancelling] = useState(false);
   const [savePct, setSavePct] = useState(0);
   const [justSaved, setJustSaved] = useState(false);
   const [log, setLog] = useState<LogMessage | null>(null);
@@ -126,6 +128,8 @@ export function EInkEditorPreview({
   const ui = getPreviewUiText(prefs.language);
   const trRef = useRef(tr);
   trRef.current = tr;
+  const uiRef = useRef(ui);
+  uiRef.current = ui;
   const tokens = useMemo(() => getEInkTokens(isDark), [isDark]);
 
   useEffect(() => {
@@ -231,7 +235,7 @@ export function EInkEditorPreview({
         if (cancelled) return;
         pushLog(
           'error',
-          fillTemplate(ui.imageScanFailed, {
+          fillTemplate(uiRef.current.imageScanFailed, {
             err: err instanceof Error ? err.message : String(err),
           }),
         );
@@ -258,7 +262,10 @@ export function EInkEditorPreview({
     [images, selectedImgPath],
   );
 
-  const opfXml = useMemo(() => (book ? serializeOpfXml(book.opf) : ''), [book]);
+  const opfXml = useMemo(
+    () => (book && activeTab === 'xml' ? serializeOpfXml(book.opf) : ''),
+    [book, activeTab],
+  );
   const validationIssues = useMemo(() => (book ? validateOpf(book, tr) : []), [book, tr]);
 
   const mutateBook = useCallback(
@@ -324,7 +331,7 @@ export function EInkEditorPreview({
       } catch (err) {
         pushLog(
           'error',
-          fillTemplate(tr.log_open_failed, {
+          fillTemplate(trRef.current.log_open_failed, {
             err: err instanceof Error ? err.message : String(err),
           }),
         );
@@ -397,6 +404,7 @@ export function EInkEditorPreview({
       if (!book) return false;
       const startEpoch = saveEpochRef.current;
       saveCancelRef.current = false;
+      setSaveCancelling(false);
       setSaving(true);
       setSavePct(0);
       try {
@@ -463,6 +471,7 @@ export function EInkEditorPreview({
         return false;
       } finally {
         setSaving(false);
+        setSaveCancelling(false);
         setSavePct(0);
       }
     },
@@ -525,6 +534,7 @@ export function EInkEditorPreview({
     e.preventDefault();
     dragDepthRef.current = 0;
     setIsDragging(false);
+    if (!shouldAcceptDrop(e.dataTransfer.types, saving, anyModalOpen)) return;
     const file = e.dataTransfer.files?.[0];
     if (file) requestBookAction({ kind: 'open-file', file });
   };
@@ -730,7 +740,7 @@ export function EInkEditorPreview({
       <input
         ref={imageInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif"
+        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif,.svgz"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -741,14 +751,17 @@ export function EInkEditorPreview({
 
       <section
         onDragEnter={(e) => {
+          if (!shouldAcceptDrop(e.dataTransfer.types, saving, anyModalOpen)) return;
           e.preventDefault();
           dragDepthRef.current += 1;
           setIsDragging(true);
         }}
         onDragOver={(e) => {
+          if (!shouldAcceptDrop(e.dataTransfer.types, saving, anyModalOpen)) return;
           e.preventDefault();
         }}
         onDragLeave={(e) => {
+          if (dragDepthRef.current === 0) return;
           e.preventDefault();
           dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
           if (dragDepthRef.current === 0) setIsDragging(false);
@@ -762,16 +775,18 @@ export function EInkEditorPreview({
         <div
           className={`px-5 py-3 border-b flex flex-wrap items-center justify-between gap-4 ${dividerClass}`}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
             <BookOpen className="w-5 h-5 shrink-0" aria-hidden="true" />
             {book ? (
               <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <h1 className="text-base font-bold leading-tight truncate">{book.fileName}</h1>
+                <h1 className="text-base font-bold leading-tight truncate" title={book.fileName}>
+                  {book.fileName}
+                </h1>
                 <span className={`text-xs font-mono tabular-nums ${mutedClass}`}>
                   EPUB {book.opf.version} · {formatBytes(book.originalSizeBytes)}
                 </span>
                 {book.dirty && (
-                  <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
+                  <span className="text-xs font-bold text-amber-800 dark:text-amber-300">
                     · {tr.label_unsaved}
                   </span>
                 )}
@@ -788,7 +803,7 @@ export function EInkEditorPreview({
               onClick={() => requestBookAction({ kind: 'pick-open' })}
               className={`inline-flex items-center gap-2 px-3.5 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
             >
-              <FolderOpen className="w-4 h-4 shrink-0" />
+              <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{tr.btn_open_epub}</span>
             </button>
 
@@ -799,7 +814,7 @@ export function EInkEditorPreview({
               title={ui.undoShortcutTitle}
               className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
             >
-              <Undo2 className="w-4 h-4 shrink-0" />
+              <Undo2 className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{tr.btn_undo}</span>
             </button>
 
@@ -810,9 +825,9 @@ export function EInkEditorPreview({
               className={`inline-flex items-center gap-2 px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${primaryBtn}`}
             >
               {justSaved ? (
-                <Check className="w-4 h-4 shrink-0 ui-pop" />
+                <Check className="w-4 h-4 shrink-0 ui-pop" aria-hidden="true" />
               ) : (
-                <Save className="w-4 h-4 shrink-0" />
+                <Save className="w-4 h-4 shrink-0" aria-hidden="true" />
               )}
               <span>
                 {saving
@@ -835,7 +850,7 @@ export function EInkEditorPreview({
               }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
             >
-              <Upload className="w-4 h-4 rotate-180 shrink-0" />
+              <Upload className="w-4 h-4 rotate-180 shrink-0" aria-hidden="true" />
               <span>{tr.btn_save_as}</span>
             </button>
 
@@ -848,14 +863,19 @@ export function EInkEditorPreview({
               aria-label={isDark ? tr.theme_light_label : tr.theme_dark_label}
               className={`inline-flex items-center justify-center w-[38px] h-[38px] border rounded-none cursor-pointer shrink-0 ${secondaryBtn}`}
             >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {isDark ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
             </button>
           </div>
         </div>
 
         {/* Single-Elevation Split Workspace */}
         {loadingSample ? (
-          <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] lg:divide-x divide-black/15 dark:divide-white/20 min-h-[540px]">
+          <div
+            role="status"
+            aria-busy="true"
+            aria-label={ui.loadingEditor}
+            className="grid grid-cols-1 lg:grid-cols-[380px_1fr] lg:divide-x divide-black/15 dark:divide-white/20 min-h-[540px]"
+          >
             <div className="p-5 space-y-4">
               <div className="h-5 w-40 bg-black/10 dark:bg-white/10" />
               <div className="max-w-[260px] mx-auto aspect-[3/4] bg-black/5 dark:bg-white/5 border border-current/15" />
@@ -1011,11 +1031,13 @@ export function EInkEditorPreview({
       <SavingProgressModal
         open={saving}
         percent={savePct}
+        cancelling={saveCancelling}
         tokens={tokens}
         tr={tr}
         ui={ui}
         onCancel={() => {
           saveCancelRef.current = true;
+          setSaveCancelling(true);
         }}
       />
 

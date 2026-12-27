@@ -2,7 +2,19 @@ use crate::i18n;
 use eframe::egui;
 
 pub(super) fn paint_flag_icon(ui: &mut egui::Ui, lang: i18n::Language) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 12.0), egui::Sense::click());
+    paint_flag_icon_with_sense(ui, lang, egui::Sense::click())
+}
+
+pub(super) fn paint_flag_icon_static(ui: &mut egui::Ui, lang: i18n::Language) -> egui::Response {
+    paint_flag_icon_with_sense(ui, lang, egui::Sense::hover())
+}
+
+fn paint_flag_icon_with_sense(
+    ui: &mut egui::Ui,
+    lang: i18n::Language,
+    sense: egui::Sense,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 12.0), sense);
     if !ui.is_rect_visible(rect) {
         return response;
     }

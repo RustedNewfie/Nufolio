@@ -1,5 +1,6 @@
 use super::{
-    flags::paint_flag_icon,
+    console::{log_line_color, LogKind},
+    flags::{paint_flag_icon, paint_flag_icon_static},
     theme::{draw_icon, eink_visuals, primary_icon_button},
     App,
 };
@@ -17,15 +18,29 @@ pub fn made_with_layout_job(
     font_id: egui::FontId,
     text_color: egui::Color32,
 ) -> egui::text::LayoutJob {
+    made_with_layout_job_themed(label, font_id, text_color, false)
+}
+
+pub fn made_with_layout_job_themed(
+    label: &str,
+    font_id: egui::FontId,
+    text_color: egui::Color32,
+    is_dark: bool,
+) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     let normal_fmt = egui::TextFormat {
         font_id: font_id.clone(),
         color: text_color,
         ..Default::default()
     };
+    let heart_color = if is_dark {
+        log_line_color(LogKind::Error, true)
+    } else {
+        ABOUT_HEART_COLOR
+    };
     let heart_fmt = egui::TextFormat {
         font_id,
-        color: ABOUT_HEART_COLOR,
+        color: heart_color,
         ..Default::default()
     };
     let (token, found_idx) = if let Some(idx) = label.find("\u{2764}\u{FE0F}") {
@@ -55,7 +70,7 @@ pub fn made_with_layout_job(
 
 impl App {
     /// Exact Nuflow-style About dialog.
-    pub(super) fn render_about_window(&mut self, ctx: &egui::Context) {
+    pub(super) fn render_about_window(&mut self, ctx: &egui::Context, handle_escape: bool) {
         if !self.show_about {
             return;
         }
@@ -116,22 +131,24 @@ impl App {
                     .get(&egui::TextStyle::Body)
                     .cloned()
                     .unwrap_or_else(|| egui::FontId::new(13.0, egui::FontFamily::Proportional));
-                ui.label(made_with_layout_job(
+                ui.label(made_with_layout_job_themed(
                     tr.label_made_with,
                     body_font,
                     ui.visuals().text_color(),
+                    self.prefs.theme.is_dark(),
                 ));
                 ui.add_space(8.0);
                 if ui.button(tr.btn_close).clicked() {
                     close_clicked = true;
                 }
             });
-        let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let esc = handle_escape
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         self.show_about = open && !close_clicked && !esc;
     }
 
     /// Nuflow-style Settings dialog with 44-language picker, flags, 2 E-Ink themes, and Sigil options.
-    pub(super) fn render_settings_window(&mut self, ctx: &egui::Context) {
+    pub(super) fn render_settings_window(&mut self, ctx: &egui::Context, handle_escape: bool) {
         if !self.show_settings {
             self.settings_snapshot = None;
             return;
@@ -164,7 +181,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(tr.label_app_language)
                         .on_hover_text(tr.tooltip_app_language);
-                    paint_flag_icon(ui, self.lang).on_hover_text(self.lang.native_name());
+                    paint_flag_icon_static(ui, self.lang).on_hover_text(self.lang.native_name());
                     egui::ComboBox::from_id_salt("app_language_combo")
                         .width(210.0)
                         .height(260.0)
@@ -265,15 +282,23 @@ impl App {
                         self.lang = i18n::detect_system_language();
                         ctx.set_visuals(eink_visuals(self.prefs.theme));
                         let reset_tr = self.lang.tr();
-                        if let Err(err) = save_prefs(&self.prefs) {
-                            let localized = EpubError::io(err.to_string()).localize(reset_tr);
-                            self.push_log(
-                                super::console::LogKind::Warning,
-                                i18n::fill(
-                                    reset_tr.log_settings_reset_failed,
-                                    &[("err", &localized)],
-                                ),
-                            );
+                        match save_prefs(&self.prefs) {
+                            Ok(()) => {
+                                self.push_log(
+                                    super::console::LogKind::Success,
+                                    self.lang.defaults_reset_label(),
+                                );
+                            }
+                            Err(err) => {
+                                let localized = EpubError::io(err.to_string()).localize(reset_tr);
+                                self.push_log(
+                                    super::console::LogKind::Warning,
+                                    i18n::fill(
+                                        reset_tr.log_settings_reset_failed,
+                                        &[("err", &localized)],
+                                    ),
+                                );
+                            }
                         }
                         refresh_menu = true;
                     }
@@ -282,7 +307,8 @@ impl App {
                     }
                 });
             });
-        let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let esc = handle_escape
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let closing = !open || close_clicked || esc;
         if closing && !committed {
             if let Some((prefs, lang)) = self.settings_snapshot.take() {

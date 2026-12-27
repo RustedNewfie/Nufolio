@@ -4704,6 +4704,10 @@ export interface PreviewUiText {
   saveAsEmptyError: string;
   setCoverFor: string;
   savingCancelled: string;
+  cancelling: string;
+  defaultsReset: string;
+  loadingEditor: string;
+  opensInNewTab: string;
   groups: {
     All: string;
     'Rust App': string;
@@ -4772,6 +4776,10 @@ const PREVIEW_UI_EN: PreviewUiText = {
   saveAsEmptyError: 'Enter a valid EPUB filename without path separators.',
   setCoverFor: 'Set {name} as cover',
   savingCancelled: 'Save cancelled.',
+  cancelling: 'Cancelling…',
+  defaultsReset: 'Defaults restored.',
+  loadingEditor: 'Loading editor…',
+  opensInNewTab: '(opens in new tab)',
   groups: {
     All: 'All',
     'Rust App': 'Rust App',
@@ -4827,6 +4835,10 @@ const PREVIEW_UI_OVERRIDES: Partial<Record<LangCode, Partial<PreviewUiText>>> = 
     saveAsEmptyError: 'Introduce un nombre de archivo EPUB válido sin separadores de ruta.',
     setCoverFor: 'Establecer {name} como portada',
     savingCancelled: 'Guardado cancelado.',
+    cancelling: 'Cancelando…',
+    defaultsReset: 'Valores predeterminados restaurados.',
+    loadingEditor: 'Cargando editor…',
+    opensInNewTab: '(se abre en una pestaña nueva)',
   },
   fr: {
     tabEditor: 'Éditeur',
@@ -4872,6 +4884,10 @@ const PREVIEW_UI_OVERRIDES: Partial<Record<LangCode, Partial<PreviewUiText>>> = 
     saveAsEmptyError: 'Saisissez un nom de fichier EPUB valide sans séparateur de chemin.',
     setCoverFor: 'Définir {name} comme couverture',
     savingCancelled: 'Enregistrement annulé.',
+    cancelling: 'Annulation…',
+    defaultsReset: 'Paramètres par défaut restaurés.',
+    loadingEditor: 'Chargement de l’éditeur…',
+    opensInNewTab: '(s’ouvre dans un nouvel onglet)',
   },
   de: {
     tabEditor: 'Editor',
@@ -4917,6 +4933,10 @@ const PREVIEW_UI_OVERRIDES: Partial<Record<LangCode, Partial<PreviewUiText>>> = 
     saveAsEmptyError: 'Geben Sie einen gültigen EPUB-Dateinamen ohne Pfadtrenner ein.',
     setCoverFor: '{name} als Cover festlegen',
     savingCancelled: 'Speichern abgebrochen.',
+    cancelling: 'Wird abgebrochen…',
+    defaultsReset: 'Standardwerte wiederhergestellt.',
+    loadingEditor: 'Editor wird geladen…',
+    opensInNewTab: '(öffnet in neuem Tab)',
   },
   pl: {
     tabEditor: 'Edytor',
@@ -4927,20 +4947,43 @@ const PREVIEW_UI_OVERRIDES: Partial<Record<LangCode, Partial<PreviewUiText>>> = 
     saving: 'Zapisywanie…',
     saved: 'Zapisano',
     loadSample: 'Wczytaj przykładowy EPUB',
+    emptyHeroDesc:
+      'Edytuj metadane EPUB 2 i 3 w formacie Sigil, przeglądaj i wymieniaj okładki, dodawaj lub usuwaj osadzone obrazy i eksportuj z kompresją DEFLATE poziomu 9.',
+    shortcutsHint: 'Ctrl/Cmd+O Otwórz · Ctrl/Cmd+S Zapisz · Ctrl/Cmd+Z Cofnij',
+    revertedChange: 'Cofnięto ostatnią zmianę.',
+    invalidEpubExt: 'Wybierz prawidłowy plik .epub.',
     archiveImages: 'Obrazy w archiwum',
     totalCount: 'Łącznie: {count}',
     activeCover: 'Aktywna okładka',
     orphanImage: 'Osierocony obraz',
     embeddedImage: 'Osadzony obraz',
+    vector: 'wektorowy',
     previewUnavailable: 'Podgląd niedostępny',
+    opfEditorViews: 'Widoki edytora OPF',
     subtitle: 'Podtytuł',
+    marcRole: 'Rola MARC',
+    fileAs: 'Sortuj jako (File-As)',
+    seriesCollection: 'Seria / Kolekcja',
+    position: 'Pozycja',
+    commaSeparated: '(oddzielone przecinkami)',
+    addMeta: 'Dodaj <meta>',
     copyOpfXml: 'Kopiuj OPF XML',
     copied: 'Skopiowano',
     copyFailed: 'Błąd kopiowania',
     moveUp: 'W górę',
     moveDown: 'W dół',
+    modifiedNotSet: 'Nie ustawiono',
+    autoUpdateOn: 'Automatyczna aktualizacja UTC przy zapisie',
+    autoUpdateOff: 'Ręczny tryb znacznika czasu',
+    targetFilename: 'Docelowa nazwa pliku EPUB',
+    rustRepoTitle: 'Repozytorium Rust Nufolio',
+    filesCount: '{shown} / {total} plików',
+    sourceGroupsAria: 'Grupy plików źródłowych',
     copy: 'Kopiuj',
     filterPlaceholder: 'Filtruj ścieżki…',
+    noFilesMatch: 'Brak plików pasujących do „{query}”.',
+    loadingSource: 'Wczytywanie źródła…',
+    selectFile: 'Wybierz plik, aby podejrzeć kod.',
     sourceArchiveFailed: 'Nie udało się pobrać archiwum źródłowego: {err}',
     imageScanFailed: 'Nie udało się przeskanować obrazów EPUB: {err}',
     sourceLoadFailed: 'Nie udało się wczytać pliku źródłowego: {err}',
@@ -4954,6 +4997,17 @@ const PREVIEW_UI_OVERRIDES: Partial<Record<LangCode, Partial<PreviewUiText>>> = 
     saveAsEmptyError: 'Wprowadź prawidłową nazwę pliku EPUB bez separatorów ścieżki.',
     setCoverFor: 'Ustaw {name} jako okładkę',
     savingCancelled: 'Zapisywanie anulowane.',
+    cancelling: 'Anulowanie…',
+    defaultsReset: 'Przywrócono ustawienia domyślne.',
+    loadingEditor: 'Wczytywanie edytora…',
+    opensInNewTab: '(otwiera się w nowej karcie)',
+    groups: {
+      All: 'Wszystkie',
+      'Rust App': 'Aplikacja Rust',
+      Tests: 'Testy',
+      'Packaging & CI': 'Pakowanie i CI',
+      Docs: 'Dokumentacja',
+    },
   },
 };
 

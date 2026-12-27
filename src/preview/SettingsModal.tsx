@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Languages, Moon, SlidersHorizontal, Sun, X } from 'lucide-react';
 import { FlagIcon } from './FlagIcon';
 import { DEFAULT_PREFS, type Prefs } from './epubEngine';
-import { LANGUAGES, detectSystemLanguage, getTranslations } from './i18n';
+import { LANGUAGES, detectSystemLanguage, getPreviewUiText, getTranslations } from './i18n';
 import { useModalFocusTrap } from './modalA11y';
 import { getEInkTokens } from './themeTokens';
 
@@ -11,6 +11,7 @@ interface SettingsModalProps {
   prefs: Prefs;
   onChange: (next: Prefs) => void;
   onSaveDefault: (next: Prefs) => void;
+  onResetDefaults?: (next: Prefs) => void;
   onClose: () => void;
 }
 
@@ -19,13 +20,14 @@ export function SettingsModal({
   prefs,
   onChange,
   onSaveDefault,
+  onResetDefaults,
   onClose,
 }: SettingsModalProps) {
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [activeLangIdx, setActiveLangIdx] = useState(() =>
     Math.max(0, LANGUAGES.findIndex((l) => l.code === prefs.language)),
   );
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<'saved' | 'reset' | null>(null);
   const snapshotRef = useRef<Prefs | null>(null);
   const committedRef = useRef(false);
   const prevOpenRef = useRef(false);
@@ -37,6 +39,8 @@ export function SettingsModal({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const savedTimerRef = useRef<number | null>(null);
 
+  const langLabelId = useId();
+  const langBtnId = useId();
   const listboxId = useId();
   const autoModLabelId = useId();
   const coverFbLabelId = useId();
@@ -51,6 +55,11 @@ export function SettingsModal({
       snapshotRef.current = null;
       committedRef.current = false;
       setLangMenuOpen(false);
+      setSavedNotice(null);
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+        savedTimerRef.current = null;
+      }
     }
     prevOpenRef.current = open;
   }, [open, prefs]);
@@ -66,16 +75,16 @@ export function SettingsModal({
     };
   }, []);
 
-  // UX-06: close dropdown on outside click within the modal & scroll active item into view.
+  // UX-06 / UX2-05: close dropdown on outside pointerdown & scroll active item into view.
   useEffect(() => {
     if (!langMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (langBoxRef.current && !langBoxRef.current.contains(e.target as Node)) {
         setLangMenuOpen(false);
       }
     };
-    window.addEventListener('mousedown', onPointerDown);
-    return () => window.removeEventListener('mousedown', onPointerDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
   }, [langMenuOpen]);
 
   useEffect(() => {
@@ -119,6 +128,7 @@ export function SettingsModal({
 
   const isDark = prefs.theme === 'dark';
   const tr = getTranslations(prefs.language);
+  const ui = getPreviewUiText(prefs.language);
   const currentLang = LANGUAGES.find((l) => l.code === prefs.language) ?? LANGUAGES[0];
   const { frameClass, dividerClass, mutedClass, secondaryBtn, primaryBtn } =
     getEInkTokens(isDark);
@@ -178,10 +188,10 @@ export function SettingsModal({
     committedRef.current = true;
     snapshotRef.current = prefs;
     onSaveDefault(prefs);
-    setSavedNotice(true);
+    setSavedNotice('saved');
     if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
     savedTimerRef.current = window.setTimeout(() => {
-      setSavedNotice(false);
+      setSavedNotice(null);
       savedTimerRef.current = null;
     }, 1600);
   };
@@ -190,8 +200,19 @@ export function SettingsModal({
     const resetPrefs: Prefs = { ...DEFAULT_PREFS, language: detectSystemLanguage() };
     committedRef.current = true;
     snapshotRef.current = resetPrefs;
+    setActiveLangIdx(Math.max(0, LANGUAGES.findIndex((l) => l.code === resetPrefs.language)));
     onChange(resetPrefs);
-    onSaveDefault(resetPrefs);
+    if (onResetDefaults) {
+      onResetDefaults(resetPrefs);
+    } else {
+      onSaveDefault(resetPrefs);
+    }
+    setSavedNotice('reset');
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = window.setTimeout(() => {
+      setSavedNotice(null);
+      savedTimerRef.current = null;
+    }, 1600);
   };
 
   const activeOptionId = LANGUAGES[activeLangIdx]
@@ -236,11 +257,24 @@ export function SettingsModal({
             <p className={`text-xs leading-relaxed ${mutedClass}`}>{tr.settings_lang_desc}</p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1 relative">
-              <span className="text-xs font-bold whitespace-nowrap">
+              <label
+                id={langLabelId}
+                htmlFor={langBtnId}
+                className="text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
                 {tr.label_app_language}
-              </span>
-              <div ref={langBoxRef} className="relative">
+              </label>
+              <div
+                ref={langBoxRef}
+                className="relative"
+                onBlur={(e) => {
+                  if (langMenuOpen && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setLangMenuOpen(false);
+                  }
+                }}
+              >
                 <button
+                  id={langBtnId}
                   ref={langButtonRef}
                   type="button"
                   role="combobox"
@@ -249,7 +283,7 @@ export function SettingsModal({
                   aria-haspopup="listbox"
                   aria-controls={listboxId}
                   aria-activedescendant={langMenuOpen ? activeOptionId : undefined}
-                  aria-label={tr.label_app_language}
+                  aria-labelledby={langLabelId}
                   onKeyDown={handleLangKeyDown}
                   onClick={() => {
                     setLangMenuOpen((v) => {
@@ -462,15 +496,16 @@ export function SettingsModal({
                 onClick={handleSaveDefaultClick}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${primaryBtn}`}
               >
-                {savedNotice && <Check className="w-3.5 h-3.5 ui-pop" />}
-                <span>{savedNotice ? tr.msg_saved_defaults : tr.btn_save_default}</span>
+                {savedNotice === 'saved' && <Check className="w-3.5 h-3.5 ui-pop" aria-hidden="true" />}
+                <span>{savedNotice === 'saved' ? tr.msg_saved_defaults : tr.btn_save_default}</span>
               </button>
               <button
                 type="button"
                 onClick={handleResetDefaultsClick}
-                className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
               >
-                {tr.btn_reset_defaults}
+                {savedNotice === 'reset' && <Check className="w-3.5 h-3.5 ui-pop" aria-hidden="true" />}
+                <span>{savedNotice === 'reset' ? ui.defaultsReset : tr.btn_reset_defaults}</span>
               </button>
             </div>
             <button

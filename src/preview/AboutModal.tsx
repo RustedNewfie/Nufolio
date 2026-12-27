@@ -34,7 +34,7 @@ export function AboutModal({
     return (
       <>
         {before}
-        <span className="text-red-600" aria-label={ui.loveAria}>&#x2764;&#xFE0E;</span>
+        <span className="text-red-600 dark:text-red-400" aria-label={ui.loveAria}>&#x2764;&#xFE0E;</span>
         {rest.join(heart)}
       </>
     );
@@ -86,50 +86,53 @@ export function AboutModal({
           </div>
 
           <div className={`pt-4 border-t space-y-2.5 text-xs ${dividerClass}`}>
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <span className="font-bold">{tr.label_website}</span>
               <a
                 href="https://RustedNewfie.github.io"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 hover:underline ui-focus"
+                className="inline-flex items-center gap-1 hover:underline break-all ui-focus"
               >
                 <span>RustedNewfie.github.io</span>
-                <ExternalLink className="w-3.5 h-3.5" />
+                <span className="sr-only">{ui.opensInNewTab}</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               </a>
             </div>
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <span className="font-bold">{tr.label_email}</span>
               <a
                 href="mailto:RustedNewfie@iCloud.com"
-                className="inline-flex items-center gap-1 hover:underline ui-focus"
+                className="inline-flex items-center gap-1 hover:underline break-all ui-focus"
               >
                 <span>RustedNewfie@iCloud.com</span>
-                <Mail className="w-3.5 h-3.5" />
+                <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               </a>
             </div>
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <span className="font-bold">{tr.label_icons_credit}</span>
               <a
                 href="https://lucide.dev"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 hover:underline ui-focus"
+                className="inline-flex items-center gap-1 hover:underline break-all ui-focus"
               >
                 <span>Lucide Icons (ISC)</span>
-                <ExternalLink className="w-3.5 h-3.5" />
+                <span className="sr-only">{ui.opensInNewTab}</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               </a>
             </div>
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <span className="font-bold">{tr.about_spec_reference}</span>
               <a
                 href="https://github.com/Sigil-Ebook/Sigil"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 hover:underline ui-focus"
+                className="inline-flex items-center gap-1 hover:underline break-all ui-focus"
               >
                 <span>Sigil-Ebook/Sigil</span>
-                <ExternalLink className="w-3.5 h-3.5" />
+                <span className="sr-only">{ui.opensInNewTab}</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               </a>
             </div>
           </div>

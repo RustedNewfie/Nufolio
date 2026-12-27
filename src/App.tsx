@@ -197,7 +197,7 @@ export default function App() {
       <footer className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 pb-6 pt-2 flex flex-wrap items-center justify-between gap-4 text-xs text-neutral-600 dark:text-neutral-400 font-eink">
         <span>Nufolio v{__APP_VERSION__} · MIT License</span>
         <span>
-          Made with <span className="text-red-600" aria-label={ui.loveAria}>&#x2764;&#xFE0E;</span> by{' '}
+          Made with <span className="text-red-600 dark:text-red-400" aria-label={ui.loveAria}>&#x2764;&#xFE0E;</span> by{' '}
           RustedNewfie
         </span>
       </footer>
@@ -212,6 +212,14 @@ export default function App() {
             id: (prev?.id ?? 0) + 1,
             kind: 'success',
             text: getTranslations(next.language).msg_saved_defaults,
+          }));
+        }}
+        onResetDefaults={(next) => {
+          savePrefs(next);
+          setStatusNotice((prev) => ({
+            id: (prev?.id ?? 0) + 1,
+            kind: 'success',
+            text: getPreviewUiText(next.language).defaultsReset,
           }));
         }}
         onClose={() => setShowSettings(false)}

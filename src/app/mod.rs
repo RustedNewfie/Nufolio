@@ -4,7 +4,7 @@ mod flags;
 mod theme;
 
 pub use console::{log_line_color, LogKind, LogLine};
-pub use dialogs::{made_with_layout_job, ABOUT_HEART_COLOR};
+pub use dialogs::{made_with_layout_job, made_with_layout_job_themed, ABOUT_HEART_COLOR};
 pub use theme::{eink_visuals, load_app_icon_data, DEFAULT_APP_ICON_BYTES};
 
 #[cfg(target_os = "macos")]
@@ -47,6 +47,16 @@ enum PendingBookAction {
     PickOpen,
     CloseBook,
     CloseWindow,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TopModal {
+    Settings,
+    About,
+    RemoveImage,
+    Unsaved,
+    Validation,
+    Saving,
 }
 
 struct SaveProgress {
@@ -168,6 +178,7 @@ pub struct App {
     native_menu: Option<menu::NativeMenu>,
     pub(crate) log_expanded: bool,
     pub(crate) pending_validation_save: Option<bool>,
+    opf_xml_copied_at: Option<std::time::Instant>,
     text_edit_snapshot_taken: bool,
     text_edit_has_focus: bool,
 }
@@ -249,6 +260,7 @@ impl App {
             allow_close: false,
             log_expanded: false,
             pending_validation_save: None,
+            opf_xml_copied_at: None,
             text_edit_snapshot_taken: false,
             text_edit_has_focus: false,
             #[cfg(target_os = "macos")]
@@ -290,6 +302,27 @@ impl App {
     fn clear_pending_preview_decode(&mut self) {
         if let Some(pending) = self.pending_preview_decode.take() {
             pending.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn top_modal(&self) -> Option<TopModal> {
+        if self.show_settings {
+            Some(TopModal::Settings)
+        } else if self.show_about {
+            Some(TopModal::About)
+        } else if self.pending_remove_image.is_some() {
+            Some(TopModal::RemoveImage)
+        } else if self.pending_action.is_some()
+            && self.active_save.is_none()
+            && self.pending_validation_save.is_none()
+        {
+            Some(TopModal::Unsaved)
+        } else if self.pending_validation_save.is_some() {
+            Some(TopModal::Validation)
+        } else if self.active_save.is_some() {
+            Some(TopModal::Saving)
+        } else {
+            None
         }
     }
 
@@ -1033,11 +1066,32 @@ impl App {
                                 dims,
                                 format_bytes(asset.size_bytes as u64)
                             ));
-                            if !asset.is_cover && ui.small_button(tr.btn_set_cover).clicked() {
-                                set_cover_req =
-                                    Some((asset.id.clone(), asset.archive_path.clone()));
+                            if !asset.is_cover {
+                                let set_cover_resp = ui.small_button(tr.btn_set_cover);
+                                let set_cover_a11y =
+                                    format!("{}: {}", tr.btn_set_cover, asset.archive_path);
+                                set_cover_resp.widget_info(move || {
+                                    egui::WidgetInfo::labeled(
+                                        egui::accesskit::Role::Button,
+                                        true,
+                                        set_cover_a11y.clone(),
+                                    )
+                                });
+                                if set_cover_resp.clicked() {
+                                    set_cover_req =
+                                        Some((asset.id.clone(), asset.archive_path.clone()));
+                                }
                             }
-                            if ui.small_button(tr.btn_remove).clicked() {
+                            let remove_resp = ui.small_button(tr.btn_remove);
+                            let remove_a11y = format!("{}: {}", tr.btn_remove, asset.archive_path);
+                            remove_resp.widget_info(move || {
+                                egui::WidgetInfo::labeled(
+                                    egui::accesskit::Role::Button,
+                                    true,
+                                    remove_a11y.clone(),
+                                )
+                            });
+                            if remove_resp.clicked() {
                                 remove_req = Some(asset.archive_path.clone());
                             }
                         });
@@ -1237,15 +1291,20 @@ impl App {
                                                 [24.0, 24.0],
                                                 egui::Button::new("×"),
                                             );
-                                            remove_resp.widget_info(|| {
+                                            let remove_a11y =
+                                                format!("{}: {label}", tr.btn_remove_entry);
+                                            remove_resp.widget_info(move || {
                                                 egui::WidgetInfo::labeled(
                                                     egui::accesskit::Role::Button,
                                                     true,
-                                                    tr.btn_remove_entry,
+                                                    remove_a11y.clone(),
                                                 )
                                             });
                                             if remove_resp
-                                                .on_hover_text(tr.btn_remove_entry)
+                                                .on_hover_text(format!(
+                                                    "{}: {label}",
+                                                    tr.btn_remove_entry
+                                                ))
                                                 .clicked()
                                             {
                                                 remove_idx = Some(idx);
@@ -1333,13 +1392,15 @@ impl App {
                             for (idx, (uid, label, value, is_content)) in rows.iter().enumerate() {
                                 ui.push_id(*uid, |ui| {
                                     ui.horizontal(|ui| {
-                                        let label_resp = ui.add_sized(
-                                            [170.0, 20.0],
-                                            egui::Label::new(
-                                                egui::RichText::new(label.clone()).monospace(),
+                                        let label_resp = ui
+                                            .add_sized(
+                                                [170.0, 20.0],
+                                                egui::Label::new(
+                                                    egui::RichText::new(label.clone()).monospace(),
+                                                )
+                                                .truncate(),
                                             )
-                                            .truncate(),
-                                        );
+                                            .on_hover_text(label.as_str());
                                         let edit_w = (ui.available_width() - 40.0).max(120.0);
                                         let mut val = value.clone();
                                         let resp = ui
@@ -1357,14 +1418,21 @@ impl App {
                                             [24.0, 24.0],
                                             egui::Button::new("×"),
                                         );
-                                        remove_resp.widget_info(|| {
+                                        let remove_a11y =
+                                            format!("{}: {label}", tr.btn_remove_entry);
+                                        remove_resp.widget_info(move || {
                                             egui::WidgetInfo::labeled(
                                                 egui::accesskit::Role::Button,
                                                 true,
-                                                tr.btn_remove_entry,
+                                                remove_a11y.clone(),
                                             )
                                         });
-                                        if remove_resp.on_hover_text(tr.btn_remove_entry).clicked()
+                                        if remove_resp
+                                            .on_hover_text(format!(
+                                                "{}: {label}",
+                                                tr.btn_remove_entry
+                                            ))
+                                            .clicked()
                                         {
                                             remove_idx = Some(idx);
                                         }
@@ -1409,16 +1477,47 @@ impl App {
                 }
                 EditorTab::OpfXml => {
                     let opf_path = self.book.as_ref().map(|b| b.opf_path().to_string());
+                    let copied_active = self.opf_xml_copied_at.is_some_and(|t| {
+                        let elapsed = t.elapsed();
+                        if elapsed < Duration::from_millis(1500) {
+                            ui.ctx()
+                                .request_repaint_after(Duration::from_millis(1500) - elapsed);
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                    if !copied_active {
+                        self.opf_xml_copied_at = None;
+                    }
                     if let Some((_, xml)) = &self.cached_opf_xml {
                         ui.horizontal(|ui| {
+                            let copy_label = if copied_active {
+                                self.lang.copied_label()
+                            } else {
+                                self.lang.copy_label()
+                            };
                             if let Some(path) = opf_path.as_deref() {
-                                ui.small(egui::RichText::new(path).monospace());
+                                let max_path_w = (ui.available_width() - 96.0).max(60.0);
+                                ui.scope(|ui| {
+                                    ui.set_max_width(max_path_w);
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(path).small().monospace(),
+                                        )
+                                        .truncate(),
+                                    )
+                                    .on_hover_text(path);
+                                });
                             }
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if ui.small_button("Copy").clicked() {
+                                    if ui.small_button(copy_label).clicked() {
                                         ui.ctx().copy_text(xml.clone());
+                                        self.opf_xml_copied_at = Some(std::time::Instant::now());
+                                        ui.ctx()
+                                            .request_repaint_after(Duration::from_millis(1500));
                                     }
                                 },
                             );
@@ -1441,7 +1540,7 @@ impl App {
         }
     }
 
-    fn render_remove_image_dialog(&mut self, ctx: &egui::Context) {
+    fn render_remove_image_dialog(&mut self, ctx: &egui::Context, handle_escape: bool) {
         let Some(path_to_remove) = self.pending_remove_image.clone() else {
             return;
         };
@@ -1518,7 +1617,8 @@ impl App {
                     }
                 });
             });
-        let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let esc = handle_escape
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if esc {
             self.pending_remove_image = None;
         }
@@ -1554,7 +1654,7 @@ impl App {
         }
     }
 
-    fn render_validation_dialog(&mut self, ctx: &egui::Context) {
+    fn render_validation_dialog(&mut self, ctx: &egui::Context, handle_escape: bool) {
         let Some(save_as) = self.pending_validation_save else {
             return;
         };
@@ -1596,7 +1696,8 @@ impl App {
                     }
                 });
             });
-        let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let esc = handle_escape
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if cancel || esc {
             self.pending_validation_save = None;
             self.pending_action = None;
@@ -1613,6 +1714,7 @@ impl App {
         let tr = self.lang.tr();
         let done = active.progress.done.load(Ordering::Relaxed);
         let total = active.progress.total.load(Ordering::Relaxed).max(1);
+        let cancelling = active.progress.cancel.load(Ordering::Relaxed);
         let mut cancel_clicked = false;
         egui::Window::new(tr.btn_save)
             .collapsible(false)
@@ -1620,12 +1722,25 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
                 ui.set_min_width(260.0);
-                ui.label(format!("{}… ({done} / {total})", tr.btn_save));
+                let heading = if cancelling {
+                    format!("{}…", tr.btn_cancel)
+                } else {
+                    format!("{}… ({done} / {total})", tr.btn_save)
+                };
+                ui.label(heading);
                 ui.add(egui::ProgressBar::new(
                     (done as f32 / total as f32).clamp(0.0, 1.0),
                 ));
                 ui.add_space(6.0);
-                if ui.button(tr.btn_cancel).clicked() {
+                let cancel_label = if cancelling {
+                    format!("{}…", tr.btn_cancel)
+                } else {
+                    tr.btn_cancel.to_string()
+                };
+                if ui
+                    .add_enabled(!cancelling, egui::Button::new(cancel_label))
+                    .clicked()
+                {
                     cancel_clicked = true;
                 }
             });
@@ -1634,7 +1749,7 @@ impl App {
         }
     }
 
-    fn render_unsaved_dialog(&mut self, ctx: &egui::Context) {
+    fn render_unsaved_dialog(&mut self, ctx: &egui::Context, handle_escape: bool) {
         if self.active_save.is_some() || self.pending_validation_save.is_some() {
             return;
         }
@@ -1675,7 +1790,8 @@ impl App {
                 });
             });
 
-        let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let esc = handle_escape
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if cancel || esc {
             self.pending_action = None;
         } else if discard_and_continue {
@@ -1758,14 +1874,14 @@ impl eframe::App for App {
                 .unwrap_or_default();
             for action in actions {
                 match action {
-                    menu::MenuAction::About => self.show_about = true,
-                    menu::MenuAction::Settings => self.show_settings = true,
-                    menu::MenuAction::Open if !saving => {
+                    menu::MenuAction::About if !ui_blocked => self.show_about = true,
+                    menu::MenuAction::Settings if !ui_blocked => self.show_settings = true,
+                    menu::MenuAction::Open if !ui_blocked => {
                         self.request_action(PendingBookAction::PickOpen, &ctx);
                     }
-                    menu::MenuAction::Save if !saving => self.save_current(false, &ctx),
-                    menu::MenuAction::SaveAs if !saving => self.save_current(true, &ctx),
-                    menu::MenuAction::Undo if !saving && !undo_blocked => {
+                    menu::MenuAction::Save if !ui_blocked => self.save_current(false, &ctx),
+                    menu::MenuAction::SaveAs if !ui_blocked => self.save_current(true, &ctx),
+                    menu::MenuAction::Undo if !ui_blocked && !undo_blocked => {
                         self.perform_undo();
                     }
                     _ => {}
@@ -1813,10 +1929,15 @@ impl eframe::App for App {
                     .max_height(140.0)
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
+                        let is_dark = self.prefs.theme.is_dark();
                         for line in &self.log {
-                            ui.colored_label(
-                                log_line_color(line.kind, self.prefs.theme.is_dark()),
-                                &line.message,
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&line.message)
+                                        .color(log_line_color(line.kind, is_dark)),
+                                )
+                                .selectable(true)
+                                .wrap(),
                             );
                         }
                     });
@@ -1852,11 +1973,12 @@ impl eframe::App for App {
                 });
         }
 
+        let top_modal = self.top_modal();
         self.render_saving_dialog(&ctx);
-        self.render_validation_dialog(&ctx);
-        self.render_unsaved_dialog(&ctx);
-        self.render_remove_image_dialog(&ctx);
-        self.render_about_window(&ctx);
-        self.render_settings_window(&ctx);
+        self.render_validation_dialog(&ctx, top_modal == Some(TopModal::Validation));
+        self.render_unsaved_dialog(&ctx, top_modal == Some(TopModal::Unsaved));
+        self.render_remove_image_dialog(&ctx, top_modal == Some(TopModal::RemoveImage));
+        self.render_about_window(&ctx, top_modal == Some(TopModal::About));
+        self.render_settings_window(&ctx, top_modal == Some(TopModal::Settings));
     }
 }

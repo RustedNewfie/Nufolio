@@ -148,6 +148,8 @@ export function MetadataPanel({
   const [subjectsDraft, setSubjectsDraft] = useState(subjectsCsv);
   const subjectsFocusedRef = useRef(false);
   const copyTimerRef = useRef<number | null>(null);
+  const focusNewUidRef = useRef<number | null>(null);
+  const pendingMoveFocusRef = useRef<{ uid: number; preferred: 'up' | 'down' } | null>(null);
   const nestedWarnings = getNestedFlattenWarnings(book.opf);
   const modifiedStamp = getMetaProperty(book.opf, 'dcterms:modified');
 
@@ -165,13 +167,51 @@ export function MetadataPanel({
     };
   }, []);
 
+  useEffect(() => {
+    const newUid = focusNewUidRef.current;
+    if (newUid !== null) {
+      focusNewUidRef.current = null;
+      const input = document.querySelector<HTMLInputElement>(`[data-tag-uid="${newUid}"]`);
+      if (input) {
+        input.scrollIntoView({ block: 'nearest' });
+        input.focus();
+      }
+    }
+    const move = pendingMoveFocusRef.current;
+    if (move !== null) {
+      pendingMoveFocusRef.current = null;
+      const fallbackDir = move.preferred === 'up' ? 'down' : 'up';
+      const preferredBtn = document.querySelector<HTMLButtonElement>(
+        `[data-tag-move-${move.preferred}="${move.uid}"]`,
+      );
+      const fallbackBtn = document.querySelector<HTMLButtonElement>(
+        `[data-tag-move-${fallbackDir}="${move.uid}"]`,
+      );
+      const input = document.querySelector<HTMLInputElement>(`[data-tag-uid="${move.uid}"]`);
+      if (preferredBtn && !preferredBtn.disabled) {
+        preferredBtn.scrollIntoView({ block: 'nearest' });
+        preferredBtn.focus();
+      } else if (fallbackBtn && !fallbackBtn.disabled) {
+        fallbackBtn.scrollIntoView({ block: 'nearest' });
+        fallbackBtn.focus();
+      } else if (input) {
+        input.scrollIntoView({ block: 'nearest' });
+        input.focus();
+      }
+    }
+  }, [book.opf.metadata]);
+
   const moveTag = (index: number, delta: number) => {
     const target = index + delta;
     if (target < 0 || target >= book.opf.metadata.length) return;
+    const item = book.opf.metadata[index];
+    if (item) {
+      pendingMoveFocusRef.current = { uid: item.uid, preferred: delta < 0 ? 'up' : 'down' };
+    }
     onMutateBook((prev) => {
       const metadata = [...prev.opf.metadata];
-      const [item] = metadata.splice(index, 1);
-      metadata.splice(target, 0, item);
+      const [moved] = metadata.splice(index, 1);
+      metadata.splice(target, 0, moved);
       return { ...prev, opf: { ...prev.opf, metadata } };
     });
   };
@@ -336,6 +376,7 @@ export function MetadataPanel({
                 type="text"
                 aria-required="true"
                 aria-invalid={titleInvalid}
+                aria-describedby={titleInvalid ? 'nufolio-err-title' : undefined}
                 value={titleMainEntry?.value ?? ''}
                 onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
@@ -347,8 +388,18 @@ export function MetadataPanel({
                     'dc:title',
                   )
                 }
-                className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm border rounded-none ${inputClass} ${
+                  titleInvalid ? 'border-red-700 dark:border-red-400' : ''
+                }`}
               />
+              {titleInvalid && (
+                <span
+                  id="nufolio-err-title"
+                  className="block text-xs font-bold text-red-700 dark:text-red-400"
+                >
+                  {fillTemplate(tr.validation_empty_field, { field: tr.field_title })}
+                </span>
+              )}
             </label>
 
             <label className="block space-y-1.5">
@@ -444,6 +495,7 @@ export function MetadataPanel({
                 type="text"
                 aria-required="true"
                 aria-invalid={langInvalid}
+                aria-describedby={langInvalid ? 'nufolio-err-language' : undefined}
                 value={getFirstDc(book.opf, 'dc:language')}
                 onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
@@ -455,8 +507,18 @@ export function MetadataPanel({
                     'dc:language',
                   )
                 }
-                className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono border rounded-none ${inputClass} ${
+                  langInvalid ? 'border-red-700 dark:border-red-400' : ''
+                }`}
               />
+              {langInvalid && (
+                <span
+                  id="nufolio-err-language"
+                  className="block text-xs font-bold text-red-700 dark:text-red-400"
+                >
+                  {fillTemplate(tr.validation_empty_field, { field: tr.field_language })}
+                </span>
+              )}
             </label>
 
             <label className="block space-y-1.5">
@@ -469,6 +531,7 @@ export function MetadataPanel({
                 type="text"
                 aria-required="true"
                 aria-invalid={idInvalid}
+                aria-describedby={idInvalid ? 'nufolio-err-identifier' : undefined}
                 value={getFirstDc(book.opf, 'dc:identifier')}
                 onBlur={() => onCoalesceReset?.()}
                 onChange={(e) =>
@@ -480,8 +543,18 @@ export function MetadataPanel({
                     'dc:identifier',
                   )
                 }
-                className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono border rounded-none ${inputClass}`}
+                className={`w-full px-3 py-2 min-h-[40px] text-sm font-mono border rounded-none ${inputClass} ${
+                  idInvalid ? 'border-red-700 dark:border-red-400' : ''
+                }`}
               />
+              {idInvalid && (
+                <span
+                  id="nufolio-err-identifier"
+                  className="block text-xs font-bold text-red-700 dark:text-red-400"
+                >
+                  {fillTemplate(tr.validation_empty_field, { field: tr.field_identifier })}
+                </span>
+              )}
             </label>
 
             <label className="block space-y-1.5">
@@ -656,10 +729,11 @@ export function MetadataPanel({
           aria-labelledby="nufolio-editor-tab-tags"
           className="pt-4 flex flex-col min-h-0 flex-1 ui-panel-in"
         >
-          <div className="flex items-center gap-2 mb-3">
+          <div className="flex flex-wrap items-center gap-2 mb-3">
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                focusNewUidRef.current = book.opf.nextUid;
                 onMutateBook((prev) => ({
                   ...prev,
                   opf: {
@@ -676,16 +750,17 @@ export function MetadataPanel({
                       },
                     ],
                   },
-                }))
-              }
+                }));
+              }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{tr.btn_add_dc_entry}</span>
             </button>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                focusNewUidRef.current = book.opf.nextUid;
                 onMutateBook((prev) => ({
                   ...prev,
                   opf: {
@@ -710,11 +785,11 @@ export function MetadataPanel({
                           },
                     ],
                   },
-                }))
-              }
+                }));
+              }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{ui.addMeta}</span>
             </button>
           </div>
@@ -737,15 +812,18 @@ export function MetadataPanel({
                   className="p-2.5 flex flex-wrap sm:flex-nowrap items-center gap-2.5 text-xs"
                 >
                   <div className="w-40 shrink-0">
-                    <div className="font-mono font-bold truncate">{entry.name}</div>
+                    <div className="font-mono font-bold truncate" title={entry.name}>
+                      {entry.name}
+                    </div>
                     {attrSummary && (
-                      <div className={`font-mono text-xs truncate ${mutedClass}`}>
+                      <div className={`font-mono text-xs truncate ${mutedClass}`} title={attrSummary}>
                         {attrSummary}
                       </div>
                     )}
                   </div>
                   <input
                     type="text"
+                    data-tag-uid={entry.uid}
                     aria-label={rowLabel}
                     value={isContentAttr ? entry.attrs.content ?? '' : entry.value}
                     onBlur={() => onCoalesceReset?.()}
@@ -773,21 +851,23 @@ export function MetadataPanel({
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
+                      data-tag-move-up={entry.uid}
                       onClick={() => moveTag(idx, -1)}
                       disabled={idx === 0}
                       aria-label={`${ui.moveUp}: ${rowLabel}`}
                       className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
                     >
-                      <ArrowUp className="w-3.5 h-3.5" />
+                      <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
+                      data-tag-move-down={entry.uid}
                       onClick={() => moveTag(idx, 1)}
                       disabled={idx === book.opf.metadata.length - 1}
                       aria-label={`${ui.moveDown}: ${rowLabel}`}
                       className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
                     >
-                      <ArrowDown className="w-3.5 h-3.5" />
+                      <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
@@ -803,7 +883,7 @@ export function MetadataPanel({
                       aria-label={`${tr.btn_remove_entry}: ${rowLabel}`}
                       className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -821,34 +901,39 @@ export function MetadataPanel({
           aria-labelledby="nufolio-editor-tab-xml"
           className="pt-4 flex flex-col flex-1 min-h-0 ui-panel-in"
         >
-          <div className="flex items-center justify-between text-xs font-mono mb-2.5">
-            <span className={`inline-flex items-center gap-1.5 ${mutedClass}`}>
-              <Code2 className="w-4 h-4" />
-              <span>{book.opfPath}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono mb-2.5">
+            <span className={`inline-flex items-center gap-1.5 min-w-0 ${mutedClass}`}>
+              <Code2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate min-w-0" title={book.opfPath}>
+                {book.opfPath}
+              </span>
             </span>
             <button
               type="button"
               onClick={handleCopyXml}
               aria-live="polite"
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-bold border rounded-none cursor-pointer shrink-0 ${secondaryBtn}`}
             >
               {copiedXml ? (
                 <>
-                  <Check className="w-3.5 h-3.5 ui-pop" />
+                  <Check className="w-3.5 h-3.5 ui-pop" aria-hidden="true" />
                   <span>{ui.copied}</span>
                 </>
               ) : copyError ? (
                 <span className="text-red-700 dark:text-red-400">{ui.copyFailed}</span>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5" />
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{ui.copyOpfXml}</span>
                 </>
               )}
             </button>
           </div>
           <pre
-            className={`p-4 border font-mono text-xs leading-relaxed overflow-auto max-h-[540px] flex-1 ${
+            tabIndex={0}
+            role="region"
+            aria-label={`${tr.tab_opf_xml}: ${book.opfPath}`}
+            className={`p-4 border font-mono text-xs leading-relaxed overflow-auto max-h-[540px] flex-1 ui-focus ${
               isDark ? 'border-white/25' : 'border-black/20'
             } ${subtleSurface}`}
           >

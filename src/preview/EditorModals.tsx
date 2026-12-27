@@ -131,6 +131,7 @@ export function SaveAsModal({
 interface SavingProgressModalProps {
   open: boolean;
   percent: number;
+  cancelling?: boolean;
   tokens: EInkTokens;
   tr: Translations;
   ui?: PreviewUiText;
@@ -140,6 +141,7 @@ interface SavingProgressModalProps {
 export function SavingProgressModal({
   open,
   percent,
+  cancelling = false,
   tokens,
   tr,
   ui = getPreviewUiText('en'),
@@ -164,7 +166,7 @@ export function SavingProgressModal({
         className={`border-[1.5px] max-w-sm w-full p-5 font-eink ui-modal-card ${frameClass}`}
       >
         <h2 id="nufolio-saving-title" className={`text-base font-bold pb-3 border-b ${dividerClass}`}>
-          {ui.saving}
+          {cancelling ? ui.cancelling : ui.saving}
         </h2>
         <div className="py-5 space-y-3">
           <div className="flex items-center justify-between text-xs font-mono tabular-nums">
@@ -173,9 +175,11 @@ export function SavingProgressModal({
           </div>
           <div
             role="progressbar"
+            aria-labelledby="nufolio-saving-title"
             aria-valuenow={clamped}
             aria-valuemin={0}
             aria-valuemax={100}
+            aria-valuetext={`${clamped}%`}
             className={`w-full h-3 border ${isDark ? 'border-white' : 'border-black'}`}
           >
             <div
@@ -187,10 +191,11 @@ export function SavingProgressModal({
         <div className="flex items-center justify-end">
           <button
             type="button"
+            disabled={cancelling}
             onClick={onCancel}
-            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
+            className={`px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${secondaryBtn}`}
           >
-            {tr.btn_cancel}
+            {cancelling ? ui.cancelling : tr.btn_cancel}
           </button>
         </div>
       </div>
@@ -239,7 +244,7 @@ export function RemoveImageModal({
           {fillTemplate(tr.remove_image_prompt, { path: asset.archivePath })}
         </p>
         {asset.isCover && (
-          <p className="text-xs mt-3 font-bold text-amber-700 dark:text-amber-300">
+          <p className="text-xs mt-3 font-bold text-amber-800 dark:text-amber-300">
             {tr.warn_cover_remove}
           </p>
         )}

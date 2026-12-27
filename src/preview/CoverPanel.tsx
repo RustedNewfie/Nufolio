@@ -58,14 +58,14 @@ export function CoverPanel({
 
   return (
     <div className="p-5 flex flex-col min-w-0">
-      <div className={`flex items-center justify-between gap-3 pb-3 border-b ${dividerClass}`}>
-        <h2 className="text-base font-bold leading-snug">{tr.heading_cover_images}</h2>
+      <div className={`flex flex-wrap items-center justify-between gap-3 pb-3 border-b ${dividerClass}`}>
+        <h2 className="text-base font-bold leading-snug min-w-0">{tr.heading_cover_images}</h2>
         <button
           type="button"
           onClick={onAddImageClick}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ${secondaryBtn}`}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap shrink-0 ${secondaryBtn}`}
         >
-          <ImagePlus className="w-4 h-4 shrink-0" />
+          <ImagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>{tr.btn_add_image}</span>
         </button>
       </div>
@@ -159,7 +159,11 @@ export function CoverPanel({
                   className="flex-1 min-w-0 p-2.5 flex items-center gap-3 text-left cursor-pointer ui-focus"
                 >
                   {brokenUrls[asset.objectUrl] ? (
-                    <div className="w-9 h-11 border border-current flex items-center justify-center shrink-0 bg-white text-black">
+                    <div
+                      className={`w-9 h-11 border flex items-center justify-center shrink-0 bg-white text-black ${
+                        active && !isDark ? 'border-neutral-400' : 'border-black/60'
+                      }`}
+                    >
                       <FileImage className="w-4 h-4" aria-hidden="true" />
                     </div>
                   ) : (
@@ -174,7 +178,10 @@ export function CoverPanel({
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="font-mono text-xs font-bold truncate">
+                    <p
+                      className="font-mono text-xs font-bold truncate"
+                      title={asset.archivePath}
+                    >
                       {asset.href.split('/').pop()}
                     </p>
                     <p
@@ -240,7 +247,7 @@ export function CoverPanel({
                         : secondaryBtn
                     }`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               </div>
