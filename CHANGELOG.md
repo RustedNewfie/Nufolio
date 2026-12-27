@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.1.0] - Unreleased
 
 ### Changed
+- Updated `quick-xml` from 0.42 to 0.43 and adapted the OPF writer indent argument to the new `char` API (`Writer::new_with_indent`).
 - Bumped version from `0.0.9` to `0.1.0` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.1.0 (660×440) from scratch from the shared companion template.
 
 ## [0.0.9] - Unreleased
