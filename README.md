@@ -122,6 +122,8 @@ The codebase includes **68 standalone integration tests** across 10 per-module f
 - `tests/wave2_tests.rs` (10 tests): external-change/symlink/permission-safe save, unknown OPF section preservation, validation + undo, localized typed errors, shortcut dispatch, single-pass reference extraction, mimetype/rootfile/UTF-16/version handling, and single-resolver equivalence.
 - `tests/corpus_tests.rs` (4 tests): synthetic EPUB corpus round-trip with OCF and metadata invariants, adversarial corpus rejecting malformed and traversal archives cleanly, external real-world EPUB corpus round-tripping non-destructively, and the 8 bundled public-domain/CC0 fixtures in `tests/corpus/` (subset of Nuflow's corpus, see `tests/corpus/CORPUS.md`) opened, retitled, saved, and reopened. CI also runs a pinned EPUBCheck 5.4.0 job across all exported round-tripped bundled corpus EPUBs (`target/epubcheck-saved/*.epub`).
 
+The web preview adds **21 tests** in `src/preview/__tests__/editorHelpers.test.ts` (editor shortcuts, coalesced undo, subtitle/subject sync, Save-As filename validation, drop acceptance, modal stack, and localized preview strings), run with `npm test` in the Preview App (Web) CI job.
+
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. macOS jobs run on the `macos-15` runner. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
 
 Run checks locally before creating release `v0.0.9`:
@@ -193,6 +195,7 @@ Nufolio/
 │   ├── lib.rs                      # Library crate root exposing modules for binary & standalone tests
 │   ├── main.rs                     # Thin launcher delegating to app::run()
 │   ├── app/                        # Modularized egui GUI (mod.rs, console.rs, theme.rs, flags.rs, dialogs.rs)
+│   ├── preview/                    # Web preview UI (editorHelpers.ts + __tests__/editorHelpers.test.ts)
 │   ├── error.rs                    # Typed EpubError API with 44-language localized rendering (NO-08)
 │   ├── types.rs                    # AppTheme, Settings & cross-platform prefs persistence
 │   ├── menu.rs                     # Localized macOS native menu (About/Settings/Open/Save/Save As/Hide/Quit)

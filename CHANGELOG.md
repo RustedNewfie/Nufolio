@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - README i18n badge (`i18n | 44 languages`, shields.io flat-square), matching the companion apps.
+- Web preview editor helpers (`src/preview/editorHelpers.ts`) with 21 tests (`src/preview/__tests__/editorHelpers.test.ts`) covering editor shortcuts, coalesced undo, subtitle/subject sync, Save-As filename validation, drop acceptance, modal stack, and localized preview strings.
+- Copy/Copied and defaults-restored labels in all 44 Rust UI languages, plus additional localized web-preview strings (full overrides for Spanish, French, German, and Polish).
+
+### Fixed
+- UI responsiveness, dialog handling, and cancellation flows in the Rust app and web preview: top-modal Escape handling, background UI blocking while a modal or save is active, cancellable cover-preview decoding, save-cancellation state, and responsive/wrapping layouts.
+- `package-lock.json` root version regressed to `0.0.8`; restored to `0.0.9` to match `package.json` and `Cargo.toml`.
 
 ### Changed
 - Bumped version from `0.0.8` to `0.0.9` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.0.9 (660×440).

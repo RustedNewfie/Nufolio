@@ -1913,7 +1913,10 @@ impl eframe::App for App {
                             ui.add(
                                 egui::Label::new(
                                     egui::RichText::new(&last.message)
-                                        .color(log_line_color(last.kind, self.prefs.theme.is_dark())),
+                                        .color(log_line_color(
+                                            last.kind,
+                                            self.prefs.theme.is_dark(),
+                                        )),
                                 )
                                 .truncate(),
                             )
