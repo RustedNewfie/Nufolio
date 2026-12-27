@@ -4,6 +4,11 @@ All notable changes to **Nufolio - EPUB Metadata & Cover Editor** are documented
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.0] - Unreleased
+
+### Changed
+- Bumped version from `0.0.9` to `0.1.0` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.1.0 (660×440) from scratch from the shared companion template.
+
 ## [0.0.9] - Unreleased
 
 ### Added
