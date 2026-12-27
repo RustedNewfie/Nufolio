@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Copy/Copied and defaults-restored labels in all 44 Rust UI languages, plus additional localized web-preview strings (full overrides for Spanish, French, German, and Polish).
 
 ### Fixed
+- DMG background was broken: the v0.0.9 regeneration patched the subtitle over the v0.0.8 image, leaving a ghost "v0.0.8" line and a misaligned black bar. Regenerated from scratch from the shared companion template (660×440), and fixed the Finder window bounds in `scripts/build-universal.sh` from 660×440 to 660×468 (including title bar, matching Nuflow/Nuframe) so the background is not clipped.
 - Security Audit: added `.cargo/audit.toml` ignoring RUSTSEC-2026-0724 (zbus 5.19.0, medium) — zbus is transitive via eframe/accesskit_unix for Linux accessibility and the patched zbus >=6.9.0 is not yet reachable upstream; remove the ignore once it is.
 - UI responsiveness, dialog handling, and cancellation flows in the Rust app and web preview: top-modal Escape handling, background UI blocking while a modal or save is active, cancellable cover-preview decoding, save-cancellation state, and responsive/wrapping layouts.
 - `package-lock.json` root version regressed to `0.0.8`; restored to `0.0.9` to match `package.json` and `Cargo.toml`.
