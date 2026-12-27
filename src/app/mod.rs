@@ -1219,10 +1219,8 @@ impl App {
                         ];
                         egui::ScrollArea::vertical().show(ui, |ui| {
                             for (label, tag) in fields {
-                                let required = matches!(
-                                    tag,
-                                    "dc:title" | "dc:language" | "dc:identifier"
-                                );
+                                let required =
+                                    matches!(tag, "dc:title" | "dc:language" | "dc:identifier");
                                 let display_label = if required {
                                     format!("{label} *")
                                 } else {
@@ -1287,10 +1285,8 @@ impl App {
                                             }
                                             self.text_edit_has_focus |= resp.has_focus();
                                             lost_focus |= resp.lost_focus();
-                                            let remove_resp = ui.add_sized(
-                                                [24.0, 24.0],
-                                                egui::Button::new("×"),
-                                            );
+                                            let remove_resp =
+                                                ui.add_sized([24.0, 24.0], egui::Button::new("×"));
                                             let remove_a11y =
                                                 format!("{}: {label}", tr.btn_remove_entry);
                                             remove_resp.widget_info(move || {
@@ -1414,10 +1410,8 @@ impl App {
                                         }
                                         self.text_edit_has_focus |= resp.has_focus();
                                         lost_focus |= resp.lost_focus();
-                                        let remove_resp = ui.add_sized(
-                                            [24.0, 24.0],
-                                            egui::Button::new("×"),
-                                        );
+                                        let remove_resp =
+                                            ui.add_sized([24.0, 24.0], egui::Button::new("×"));
                                         let remove_a11y =
                                             format!("{}: {label}", tr.btn_remove_entry);
                                         remove_resp.widget_info(move || {
@@ -1516,18 +1510,15 @@ impl App {
                                     if ui.small_button(copy_label).clicked() {
                                         ui.ctx().copy_text(xml.clone());
                                         self.opf_xml_copied_at = Some(std::time::Instant::now());
-                                        ui.ctx()
-                                            .request_repaint_after(Duration::from_millis(1500));
+                                        ui.ctx().request_repaint_after(Duration::from_millis(1500));
                                     }
                                 },
                             );
                         });
                         egui::ScrollArea::both().show(ui, |ui| {
                             ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(xml.as_str()).monospace(),
-                                )
-                                .selectable(true),
+                                egui::Label::new(egui::RichText::new(xml.as_str()).monospace())
+                                    .selectable(true),
                             );
                         });
                     }
@@ -1912,8 +1903,10 @@ impl eframe::App for App {
                         if let Some(last) = self.log.last() {
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new(&last.message)
-                                        .color(log_line_color(last.kind, self.prefs.theme.is_dark())),
+                                    egui::RichText::new(&last.message).color(log_line_color(
+                                        last.kind,
+                                        self.prefs.theme.is_dark(),
+                                    )),
                                 )
                                 .truncate(),
                             )
@@ -1959,11 +1952,11 @@ impl eframe::App for App {
         });
 
         if !ui_blocked && ctx.input(|i| !i.raw.hovered_files.is_empty()) {
-            egui::Area::new(egui::Id::new("nufolio_drop_overlay"))
+            egui::Area::new(egui::Id::unique("nufolio_drop_overlay"))
                 .order(egui::Order::Foreground)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .interactable(false)
-                .show(ctx, |ui| {
+                .show(&ctx, |ui| {
                     eink_card_frame(ui).show(ui, |ui| {
                         ui.vertical_centered(|ui| {
                             ui.heading(tr.heading_drop_epub);
