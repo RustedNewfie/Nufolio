@@ -1,16 +1,16 @@
 ---
 name: "nufolio-epub-editor"
-description: "Architecture, conventions, EPUB 2/3 metadata semantics, E-Ink UI tokens, and cross-platform build rules for Nufolio v0.0.9."
+description: "Architecture, conventions, EPUB 2/3 metadata semantics, E-Ink UI tokens, and cross-platform build rules for Nufolio v0.1.0."
 ---
 
-# Nufolio Engineering Guide (`v0.0.9`)
+# Nufolio Engineering Guide (`v0.1.0`)
 
 Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typography, icon licensing, About dialog, and 3-DMG + Windows release pipeline of **`RustedNewfie/Nuflow`**.
 
 ## Core Modules
 
 - `src/types.rs` — `AppTheme` (`Paper (Light)` / `Inverted (Dark)`), `EpubVersion`, `MetaEntry`, `MetaKind`, `ManifestItem`, `ImageAsset`, `SaveReport`, `Prefs`, `settings.cfg` load/save, POSIX + Windows ZIP path-traversal guards (`is_safe_zip_path`), `resolve_opf_href`, `checked_resolve_opf_href` (rejects archive-root escapes), and `MARC_RELATORS`.
-- `src/metadata.rs` — Structure-preserving EPUB 2 & 3 OPF XML parser/serializer built on `quick-xml 0.42`. Enforces `<package>` as the sole root element and required `<spine>`, preserves `Event::CData`, unknown metadata elements, unknown/duplicate package sections and manifest children verbatim (NO-03), `<link>` as `MetaKind::Link`, namespaces, and untouched nested metadata XML (via private `nested_meta_xml`, with `nested_flatten_warnings()`); UTF-16 input is transcoded and the package version normalized (NO-11), and captures `<spine>`/`<guide>` via `quick-xml` `buffer_position()` byte spans (handling prefixes, closing-tag whitespace, and nesting). Handles `active_cover_id`, `set_cover_id` (with optional EPUB 2 fallback), and `dcterms:modified` UTC timestamps.
+- `src/metadata.rs` — Structure-preserving EPUB 2 & 3 OPF XML parser/serializer built on `quick-xml 0.43`. Enforces `<package>` as the sole root element and required `<spine>`, preserves `Event::CData`, unknown metadata elements, unknown/duplicate package sections and manifest children verbatim (NO-03), `<link>` as `MetaKind::Link`, namespaces, and untouched nested metadata XML (via private `nested_meta_xml`, with `nested_flatten_warnings()`); UTF-16 input is transcoded and the package version normalized (NO-11), and captures `<spine>`/`<guide>` via `quick-xml` `buffer_position()` byte spans (handling prefixes, closing-tag whitespace, and nesting). Handles `active_cover_id`, `set_cover_id` (with optional EPUB 2 fallback), and `dcterms:modified` UTC timestamps.
 - `src/cover.rs` — Scans both OPF manifest `image/*` items and orphan archive images, measures dimensions via header-only `image::ImageReader::with_guessed_format()?.into_dimensions()`, counts document references via single-pass `ReferenceIndex`/`ReferenceCache` extraction (NO-10), and computes collision-free manifest IDs and `href` paths.
 - `src/error.rs` — Typed `EpubError` for the whole library API (NO-08/NO-15; no `anyhow`), localized via `EpubError::localize(tr)`; `BookWarning`/`ValidationIssue` follow the same pattern.
 - `src/epub.rs` — `EpubBook` OCF container reader/writer. Enforces entry-count (`10,000`), per-entry (`64 MiB`), and total uncompressed (`256 MiB`) limits; rejects duplicate/case-colliding ZIP entries, non-canonical/duplicate `mimetype` variants, and root-escaping manifest `href`s. NO-04: open builds a lazy entry index over an immutable temp-file snapshot of the source archive (bytes on demand via `read_entry`, `materialized_entry_bytes` accounting; disk tradeoff, undo valid across saves); save streams entry-by-entry with progress/cancel (`save_to_with_progress`, cancel = `EpubError::Cancelled`, original intact), `mimetype` and pre-compressed media `Stored`, other entries `Deflated` level `9`; header sizes pre-checked, actual sizes re-verified on read/stream. Saves atomically via `tempfile::NamedTempFile` with external-change detection (fingerprint), symlink resolution, permission preservation, and Unix parent fsync (NO-01); fields are encapsulated with internal dirty/undo (NO-05/NO-15), and `validate()` backs the pre-save panel.
@@ -25,7 +25,7 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 - **Typography**: `BitterPro-Regular.ttf`, `BitterPro-Bold.ttf`, `DejaVuSans.ttf` fallback, monospace for XML/IDs/sizes.
 - **Icons**: Lucide monochrome icons (`assets/icons/`, ISC licensed) and 512×512 Newfoundland dog line-art icon (`assets/icon.png` / `assets/icon.ico`).
 
-## API Notes (egui 0.38 / zip 9.9 / quick-xml 0.42 / muda 0.22)
+## API Notes (egui 0.38 / zip 9.9 / quick-xml 0.43 / muda 0.22)
 
 - Panels use the unified `egui::Panel::top(id)` / `Panel::bottom(id)` with `.show(ui, ...)`; `TopBottomPanel` no longer exists and `show_inside` is deprecated (also on `CentralPanel`).
 - Dropped files: `DroppedFile::path()` is a method returning `&Path`.
@@ -34,6 +34,7 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 - muda 0.22: `MenuEvent::set_event_handler` takes `Option<Arc<dyn Fn(MenuEvent) + Send + Sync>>` and returns the previous handler.
 - `Cargo.lock` and `package-lock.json` are committed; CI preview uses `npm ci`. Preview translations are generated from `src/i18n/mod.rs` (`npm run generate:i18n`, drift gate `npm run check:i18n`, NO-14); pure preview editor logic lives in `src/preview/editorHelpers.ts` with tests in `src/preview/__tests__/editorHelpers.test.ts` (`npm test`); `proptest` properties + `fuzz/` targets cover parsers (NO-12).
 - quick-xml 0.42: `QName`/`LocalName`/attribute `key` `.as_ref()` returns `&str` (not `&[u8]`) and `xml10_content()` returns `Cow<str>` directly (not `Result`). Entity references in text are separate `Event::GeneralRef` events; `parse_opf_document` resolves them (and rejects unclosed/mismatched elements via an open-element stack), otherwise `&amp;`/`&lt;` in metadata values are silently dropped.
+- quick-xml 0.43: `Writer::new_with_indent` takes the indent as `char` (not `u8`); OPF serialization passes `' '`.
 - Dependabot opens weekly PRs for Cargo, npm, and GitHub Actions; review migrations one at a time, rebase to current `main` first, and regenerate lockfiles when a bump changes features.
 
 ## Release & Verification Commands

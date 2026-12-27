@@ -1,6 +1,6 @@
 [package]
 name = "nufolio-epub-editor"
-version = "0.0.9"
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.96"
 description = "Sigil-compatible EPUB 2 and EPUB 3 metadata and cover editor with E-Ink theme and lazy streaming entries, media stored, text DEFLATE level 9"
@@ -22,7 +22,7 @@ eframe = { version = "0.38", default-features = false, features = ["accesskit", 
 rfd = "0.18"
 zip = { version = "9.9", features = ["deflate"] }
 image = "0.25"
-quick-xml = "0.42"
+quick-xml = "0.43"
 tempfile = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
