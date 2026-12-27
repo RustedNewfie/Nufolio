@@ -191,11 +191,10 @@ impl App {
                                 let selected = self.lang == candidate;
                                 let clicked = ui
                                     .horizontal(|ui| {
-                                        let flag_clicked =
-                                            paint_flag_icon(ui, candidate).clicked();
-                                        let label_clicked =
-                                            ui.selectable_label(selected, candidate.native_name())
-                                                .clicked();
+                                        let flag_clicked = paint_flag_icon(ui, candidate).clicked();
+                                        let label_clicked = ui
+                                            .selectable_label(selected, candidate.native_name())
+                                            .clicked();
                                         flag_clicked || label_clicked
                                     })
                                     .inner;
