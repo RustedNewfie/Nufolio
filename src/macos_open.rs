@@ -10,8 +10,14 @@
 //! otherwise LaunchServices refuses the open before any event is sent.
 
 use eframe::egui;
-use objc2::{define_class, msg_send, rc::Retained, sel, AnyThread};
-use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventManager, NSObject};
+use objc2::{
+    define_class, ffi, msg_send, rc::Retained, runtime::AnyObject, sel, AnyClass, AnyThread, Bool,
+    Sel,
+};
+use objc2_foundation::{
+    NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter, NSObject,
+    NSString,
+};
 use std::{
     path::PathBuf,
     sync::{Mutex, OnceLock},
@@ -64,6 +70,18 @@ define_class!(
     struct OpenDocumentsHandler;
 
     impl OpenDocumentsHandler {
+        #[unsafe(method(willFinishLaunching:))]
+        fn will_finish_launching(&self, _notification: &NSNotification) {
+            // Cold launch: AppKit decides open-documents dispatch during
+            // finishLaunching, before App::new runs. Re-register the Apple
+            // Event handler now and give winit's delegate the
+            // application:openFiles:/openFile: methods it lacks, so the
+            // queued odoc event is claimed instead of showing
+            // "cannot open files in the ... format".
+            install_ae_handler();
+            inject_delegate_open_methods();
+        }
+
         #[unsafe(method(handleOpenDocuments:withReplyEvent:))]
         fn handle_open_documents(
             &self,
@@ -93,23 +111,101 @@ define_class!(
     }
 );
 
-/// Register the `kAEOpenDocuments` handler. Must be called after
-/// NSApplication has launched (e.g. from `App::new`): AppKit installs its
-/// own open-documents dispatch during launch and overwrites earlier
-/// registrations, which surfaces as "cannot open files in the ... format".
-pub fn install() {
+fn handler() -> &'static Retained<OpenDocumentsHandler> {
     static HANDLER: OnceLock<Retained<OpenDocumentsHandler>> = OnceLock::new();
-    let handler = HANDLER.get_or_init(|| unsafe { msg_send![OpenDocumentsHandler::alloc(), init] });
+    HANDLER.get_or_init(|| unsafe { msg_send![OpenDocumentsHandler::alloc(), init] })
+}
+
+fn install_ae_handler() {
     // SAFETY: the handler object lives for the whole process (OnceLock) and
     // implements `handleOpenDocuments:withReplyEvent:` with the signature
     // NSAppleEventManager expects.
     unsafe {
         NSAppleEventManager::sharedAppleEventManager()
             .setEventHandler_andSelector_forEventClass_andEventID(
-                handler,
+                handler(),
                 sel!(handleOpenDocuments:withReplyEvent:),
                 K_CORE_EVENT_CLASS,
                 K_AE_OPEN_DOCUMENTS,
             );
     }
+}
+
+/// `application:openFiles:` injected into winit's delegate class.
+extern "C" fn delegate_open_files(
+    _this: &AnyObject,
+    _sel: Sel,
+    _app: &AnyObject,
+    filenames: &AnyObject,
+) {
+    // SAFETY: AppKit passes an NSArray<NSString*> of paths.
+    unsafe {
+        let count: usize = msg_send![filenames, count];
+        for index in 0..count {
+            let item: &NSString = msg_send![filenames, objectAtIndex: index];
+            queue_path(PathBuf::from(item.to_string()));
+        }
+    }
+}
+
+/// `application:openFile:` injected into winit's delegate class.
+extern "C" fn delegate_open_file(
+    _this: &AnyObject,
+    _sel: Sel,
+    _app: &AnyObject,
+    filename: &NSString,
+) -> Bool {
+    queue_path(PathBuf::from(filename.to_string()));
+    Bool::YES
+}
+
+fn inject_delegate_open_methods() {
+    let Some(class) = AnyClass::get(c"WinitApplicationDelegate") else {
+        return;
+    };
+    // SAFETY: signatures match NSApplicationDelegate's optional
+    // application:openFiles: (v@:@@) and application:openFile: (B@:@@);
+    // class_addMethod is a no-op if the method already exists.
+    unsafe {
+        ffi::class_addMethod(
+            class as *const AnyClass as *mut AnyClass,
+            sel!(application:openFiles:),
+            std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, &AnyObject), ffi::Imp>(
+                delegate_open_files,
+            ),
+            c"v@:@@".as_ptr(),
+        );
+        ffi::class_addMethod(
+            class as *const AnyClass as *mut AnyClass,
+            sel!(application:openFile:),
+            std::mem::transmute::<
+                extern "C" fn(&AnyObject, Sel, &AnyObject, &NSString) -> Bool,
+                ffi::Imp,
+            >(delegate_open_file),
+            c"B@:@@".as_ptr(),
+        );
+    }
+}
+
+/// Register the `kAEOpenDocuments` handler. Called early (before
+/// `run_native`, so the WillFinishLaunching observer is in place for cold
+/// launch) and again from `App::new` (AppKit overwrites the registration
+/// during launch; re-registering after launch covers warm opens).
+pub fn install() {
+    install_ae_handler();
+    static OBSERVER: OnceLock<()> = OnceLock::new();
+    OBSERVER.get_or_init(|| {
+        // SAFETY: handler lives for the whole process and implements
+        // `willFinishLaunching:`.
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                handler(),
+                sel!(willFinishLaunching:),
+                Some(&NSString::from_str(
+                    "NSApplicationWillFinishLaunchingNotification",
+                )),
+                None,
+            );
+        }
+    });
 }
