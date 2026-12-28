@@ -1594,10 +1594,8 @@ impl App {
                                                     [24.0, 24.0],
                                                     egui::Button::new("×"),
                                                 );
-                                                let remove_a11y = format!(
-                                                    "{}: {attr_name}",
-                                                    tr.btn_remove_entry
-                                                );
+                                                let remove_a11y =
+                                                    format!("{}: {attr_name}", tr.btn_remove_entry);
                                                 remove_resp.widget_info(move || {
                                                     egui::WidgetInfo::labeled(
                                                         egui::accesskit::Role::Button,
@@ -1712,9 +1710,8 @@ impl App {
                                             ui.ctx().copy_text(xml.clone());
                                             self.opf_xml_copied_at =
                                                 Some(std::time::Instant::now());
-                                            ui.ctx().request_repaint_after(Duration::from_millis(
-                                                1500,
-                                            ));
+                                            ui.ctx()
+                                                .request_repaint_after(Duration::from_millis(1500));
                                         }
                                     },
                                 );

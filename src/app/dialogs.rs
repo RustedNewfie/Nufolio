@@ -367,11 +367,11 @@ impl App {
         let any_checked = self.add_meta_checked.iter().any(|&c| c);
         let custom_active = self.add_meta_checked[META_PICKER_CUSTOM]
             || (!any_checked && self.add_meta_selected == META_PICKER_CUSTOM);
-        let custom_raw = self.add_meta_custom.trim();
-        let custom_trimmed = custom_raw.trim_start_matches("dc:");
-        let custom_invalid = custom_active
+        let custom_raw = self.add_meta_custom.trim().to_owned();
+        let custom_trimmed = custom_raw.trim_start_matches("dc:").to_owned();
+        let mut custom_invalid = custom_active
             && !custom_raw.is_empty()
-            && (custom_trimmed.is_empty() || !is_valid_xml_ncname(custom_trimmed));
+            && (custom_trimmed.is_empty() || !is_valid_xml_ncname(&custom_trimmed));
         let mut custom_has_focus = false;
         egui::Window::new(tr.add_metadata_title)
             .collapsible(false)
@@ -447,13 +447,26 @@ impl App {
                     }
                     let ok_enabled = !custom_invalid;
                     if ui
-                        .add_enabled(ok_enabled, primary_icon_button(None, tr.btn_ok, ui, ok_enabled))
+                        .add_enabled(
+                            ok_enabled,
+                            primary_icon_button(None, tr.btn_ok, ui, ok_enabled),
+                        )
                         .clicked()
                     {
                         confirmed = true;
                     }
                 });
             });
+        // Re-validate against the text/selection as edited this frame, not
+        // the pre-render snapshot, before Enter/OK/double-click can commit.
+        let any_checked = self.add_meta_checked.iter().any(|&c| c);
+        let custom_active = self.add_meta_checked[META_PICKER_CUSTOM]
+            || (!any_checked && self.add_meta_selected == META_PICKER_CUSTOM);
+        let custom_raw = self.add_meta_custom.trim().to_owned();
+        let custom_trimmed = custom_raw.trim_start_matches("dc:").to_owned();
+        custom_invalid = custom_active
+            && !custom_raw.is_empty()
+            && (custom_trimmed.is_empty() || !is_valid_xml_ncname(&custom_trimmed));
         let esc = handle_escape
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if handle_escape && !custom_has_focus {
@@ -473,7 +486,7 @@ impl App {
         if let Some(idx) = double_clicked_idx {
             let idx_custom_invalid = idx == META_PICKER_CUSTOM
                 && !custom_raw.is_empty()
-                && (custom_trimmed.is_empty() || !is_valid_xml_ncname(custom_trimmed));
+                && (custom_trimmed.is_empty() || !is_valid_xml_ncname(&custom_trimmed));
             if !idx_custom_invalid {
                 let custom = self.add_meta_custom.clone();
                 if let Some(book) = self.book.as_mut() {
@@ -544,9 +557,9 @@ impl App {
         let any_checked = self.add_prop_checked.iter().any(|&c| c);
         let custom_active = self.add_prop_checked[PROP_PICKER_CUSTOM]
             || (!any_checked && self.add_prop_selected == PROP_PICKER_CUSTOM);
-        let custom_trimmed = self.add_prop_custom.trim();
-        let custom_invalid =
-            custom_active && !custom_trimmed.is_empty() && !is_valid_xml_qname(custom_trimmed);
+        let custom_trimmed = self.add_prop_custom.trim().to_owned();
+        let mut custom_invalid =
+            custom_active && !custom_trimmed.is_empty() && !is_valid_xml_qname(&custom_trimmed);
         let mut custom_has_focus = false;
         egui::Window::new(tr.add_property_title)
             .collapsible(false)
@@ -622,13 +635,24 @@ impl App {
                     }
                     let ok_enabled = !custom_invalid;
                     if ui
-                        .add_enabled(ok_enabled, primary_icon_button(None, tr.btn_ok, ui, ok_enabled))
+                        .add_enabled(
+                            ok_enabled,
+                            primary_icon_button(None, tr.btn_ok, ui, ok_enabled),
+                        )
                         .clicked()
                     {
                         confirmed = true;
                     }
                 });
             });
+        // Re-validate against the text/selection as edited this frame, not
+        // the pre-render snapshot, before Enter/OK/double-click can commit.
+        let any_checked = self.add_prop_checked.iter().any(|&c| c);
+        let custom_active = self.add_prop_checked[PROP_PICKER_CUSTOM]
+            || (!any_checked && self.add_prop_selected == PROP_PICKER_CUSTOM);
+        let custom_trimmed = self.add_prop_custom.trim().to_owned();
+        custom_invalid =
+            custom_active && !custom_trimmed.is_empty() && !is_valid_xml_qname(&custom_trimmed);
         let esc = handle_escape
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if handle_escape && !custom_has_focus {
@@ -648,7 +672,7 @@ impl App {
         if let Some(idx) = double_clicked_idx {
             if !(idx == PROP_PICKER_CUSTOM
                 && !custom_trimmed.is_empty()
-                && !is_valid_xml_qname(custom_trimmed))
+                && !is_valid_xml_qname(&custom_trimmed))
             {
                 let attr = property_attr_for_item(idx, &self.add_prop_custom);
                 if let (Some(book), Some(uid)) = (self.book.as_mut(), self.selected_entry_uid) {

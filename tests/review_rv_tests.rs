@@ -538,7 +538,8 @@ fn aud02_svg_allows_entity_literal_in_text_and_comment_but_rejects_dtd_entity() 
     let prose_svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><!-- <!ENTITY example> --><text>Literal &lt;!ENTITY</text></svg>"#;
     assert!(validate_imported_image("image/svg+xml", prose_svg).is_ok());
 
-    let dtd_entity_svg = br#"<!DOCTYPE svg [ <!ENTITY xxe "boom"> ]><svg xmlns="http://www.w3.org/2000/svg"/>"#;
+    let dtd_entity_svg =
+        br#"<!DOCTYPE svg [ <!ENTITY xxe "boom"> ]><svg xmlns="http://www.w3.org/2000/svg"/>"#;
     assert!(validate_imported_image("image/svg+xml", dtd_entity_svg).is_err());
 }
 

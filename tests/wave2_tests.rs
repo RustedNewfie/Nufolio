@@ -7,7 +7,10 @@ use nufolio_epub_editor::{
     error::EpubError,
     i18n::Language,
     metadata::{parse_opf_document, serialize_opf_document},
-    types::{checked_resolve_opf_href, resolve_archive_href, MetaKind, Prefs, ValidationIssue},
+    types::{
+        checked_resolve_opf_href, resolve_archive_href, EpubVersion, MetaKind, Prefs,
+        ValidationIssue,
+    },
 };
 use std::{collections::BTreeMap, fs, fs::File};
 use tempfile::tempdir;
@@ -335,7 +338,9 @@ fn no11_mimetype_rootfile_utf16_and_version() {
         .collect();
     let doc = parse_opf_document(&utf16).unwrap();
     assert_eq!(doc.first_dc("dc:title"), Some("Wave2"));
-    // Missing version normalizes to 3.0; 2.0.1 -> EPUB2; unknown rejects.
+    // Missing version normalizes to 3.0; 2.0.1 classifies as EPUB 2 while
+    // the raw version string is preserved for lossless round-trip
+    // (preserves_raw_version_and_updates_all_dcterms_modified); unknown rejects.
     let no_version = GOOD_OPF.replace(" version=\"3.0\"", "");
     let doc = parse_opf_document(no_version.as_bytes()).unwrap();
     assert_eq!(
@@ -344,9 +349,11 @@ fn no11_mimetype_rootfile_utf16_and_version() {
     );
     let v2 = GOOD_OPF.replace("version=\"3.0\"", "version=\"2.0.1\"");
     let doc = parse_opf_document(v2.as_bytes()).unwrap();
+    assert_eq!(doc.version, EpubVersion::V2);
+    assert_eq!(doc.raw_version, "2.0.1");
     assert_eq!(
         doc.package_attrs.get("version").map(String::as_str),
-        Some("2.0")
+        Some("2.0.1")
     );
     let v9 = GOOD_OPF.replace("version=\"3.0\"", "version=\"9.0\"");
     assert!(parse_opf_document(v9.as_bytes()).is_err());

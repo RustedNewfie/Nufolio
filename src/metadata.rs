@@ -299,12 +299,16 @@ pub fn decode_xml_text(xml_bytes: &[u8]) -> Result<String> {
         decoded.trim_start_matches('\u{feff}').to_string()
     };
     if let Some(enc) = xml_decl_encoding(&text) {
+        // The bytes as detected (BOM / leading-`<` pattern, then strict
+        // UTF-8/UTF-16 decoding above) are authoritative: real-world OPFs
+        // saved as UTF-16 often still declare `encoding="utf-8"`, and
+        // rejecting those makes a fixable book unopenable. Only reject
+        // declarations naming an encoding family we cannot decode at all.
         let lower = enc.to_ascii_lowercase();
-        let supported = if utf16.is_some() {
-            matches!(lower.as_str(), "utf-16" | "utf-16le" | "utf-16be")
-        } else {
-            matches!(lower.as_str(), "utf-8" | "utf8" | "us-ascii" | "ascii")
-        };
+        let supported = matches!(
+            lower.as_str(),
+            "utf-8" | "utf8" | "us-ascii" | "ascii" | "utf-16" | "utf-16le" | "utf-16be"
+        );
         if !supported {
             return Err(EpubError::invalid_opf(format!(
                 "unsupported XML encoding '{enc}' (expected UTF-8 or UTF-16)"
@@ -809,10 +813,7 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
                         item.id
                     )));
                 }
-                validate_xml10_text(
-                    &format!("attribute '{k}' on <item id=\"{}\">", item.id),
-                    v,
-                )?;
+                validate_xml10_text(&format!("attribute '{k}' on <item id=\"{}\">", item.id), v)?;
                 el.push_attribute((k.as_str(), v.as_str()));
             }
         }

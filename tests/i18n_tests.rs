@@ -84,7 +84,10 @@ fn dangling_unique_id_message_uses_localized_placeholders() {
             msg.contains(tr.prop_item_names[4]),
             "{lang:?} missing id_attr label"
         );
-        assert!(msg.contains(tr.validation_fix), "{lang:?} missing fix label");
+        assert!(
+            msg.contains(tr.validation_fix),
+            "{lang:?} missing fix label"
+        );
         assert!(!tr.validation_duplicate_meta_id.is_empty());
         assert!(!tr.validation_dangling_spine_idref.is_empty());
         assert!(!tr.validation_unsafe_href.is_empty());

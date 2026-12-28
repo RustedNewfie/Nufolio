@@ -469,7 +469,9 @@ impl EpubBook {
             .opf
             .metadata
             .iter()
-            .find(|m| m.kind == MetaKind::DublinCore && m.name == "dc:identifier" && m.id().is_none())
+            .find(|m| {
+                m.kind == MetaKind::DublinCore && m.name == "dc:identifier" && m.id().is_none()
+            })
             .or_else(|| {
                 self.opf.metadata.iter().find(|m| {
                     m.kind == MetaKind::DublinCore
@@ -1058,9 +1060,7 @@ impl EpubBook {
             }
         }
         let target_meta = fs::metadata(&resolved_target).ok();
-        let pre_save_meta = target_meta
-            .as_ref()
-            .map(|m| (m.len(), m.modified().ok()));
+        let pre_save_meta = target_meta.as_ref().map(|m| (m.len(), m.modified().ok()));
         let original_permissions = target_meta.map(|m| m.permissions());
 
         let mut staged_opf = self.opf.clone();
@@ -1463,8 +1463,8 @@ fn read_entry_capped<R: Read>(entry: R, name: &str) -> Result<Vec<u8>> {
 fn is_precompressed_media(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     [
-        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".jxl", ".heic", ".svgz", ".mp3", ".mp4",
-        ".m4a", ".m4v", ".flac", ".webm", ".ogg", ".opus", ".woff", ".woff2",
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".jxl", ".heic", ".svgz", ".mp3",
+        ".mp4", ".m4a", ".m4v", ".flac", ".webm", ".ogg", ".opus", ".woff", ".woff2",
     ]
     .iter()
     .any(|ext| lower.ends_with(ext))

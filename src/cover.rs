@@ -268,10 +268,8 @@ fn find_close_style_tag(rest_lower: &str, needle: &str) -> Option<usize> {
     let mut i = 0usize;
     while i < bytes.len() {
         if bytes[i..].starts_with(b"/*") {
-            match rest_lower[i + 2..].find("*/") {
-                Some(rel) => i += 2 + rel + 2,
-                None => return None,
-            }
+            let rel = rest_lower[i + 2..].find("*/")?;
+            i += 2 + rel + 2;
             continue;
         }
         if bytes[i] == b'"' || bytes[i] == b'\'' {
@@ -304,12 +302,7 @@ fn find_close_style_tag(rest_lower: &str, needle: &str) -> Option<usize> {
     None
 }
 
-fn push_resolved_ref(
-    doc_path: &str,
-    raw: &str,
-    out: &mut Vec<String>,
-    seen: &mut HashSet<String>,
-) {
+fn push_resolved_ref(doc_path: &str, raw: &str, out: &mut Vec<String>, seen: &mut HashSet<String>) {
     let unescaped = unescape_xml_ref_value(raw);
     let cleaned = unescaped.trim().trim_matches(|c| c == '"' || c == '\'');
     if cleaned.is_empty()
@@ -759,10 +752,8 @@ pub fn next_unique_image_location_paths(
         .and_then(|i| i.href.rsplit_once('/').map(|(d, _)| d.to_string()))
         .unwrap_or_else(|| "images".to_string());
 
-    let existing_lower: BTreeSet<String> = existing_paths
-        .iter()
-        .map(|k| k.to_lowercase())
-        .collect();
+    let existing_lower: BTreeSet<String> =
+        existing_paths.iter().map(|k| k.to_lowercase()).collect();
     let mut attempt = 0usize;
     loop {
         let candidate_name = if attempt == 0 {
@@ -955,14 +946,20 @@ pub(crate) fn has_valid_gzip_header(bytes: &[u8]) -> bool {
     }
     // FNAME (NUL-terminated)
     if flg & 0x08 != 0 {
-        let Some(rel) = bytes.get(pos..).and_then(|s| s.iter().position(|&b| b == 0)) else {
+        let Some(rel) = bytes
+            .get(pos..)
+            .and_then(|s| s.iter().position(|&b| b == 0))
+        else {
             return false;
         };
         pos = pos + rel + 1;
     }
     // FCOMMENT (NUL-terminated)
     if flg & 0x10 != 0 {
-        let Some(rel) = bytes.get(pos..).and_then(|s| s.iter().position(|&b| b == 0)) else {
+        let Some(rel) = bytes
+            .get(pos..)
+            .and_then(|s| s.iter().position(|&b| b == 0))
+        else {
             return false;
         };
         pos = pos + rel + 1;

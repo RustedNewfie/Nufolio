@@ -11,12 +11,7 @@ pub(super) fn paint_flag_icon(ui: &mut egui::Ui, lang: i18n::Language) -> egui::
 }
 
 pub(super) fn paint_flag_icon_static(ui: &mut egui::Ui, lang: i18n::Language) -> egui::Response {
-    paint_flag_icon_with_sense(
-        ui,
-        lang,
-        egui::Sense::hover(),
-        egui::accesskit::Role::Image,
-    )
+    paint_flag_icon_with_sense(ui, lang, egui::Sense::hover(), egui::accesskit::Role::Image)
 }
 
 fn paint_flag_icon_with_sense(
