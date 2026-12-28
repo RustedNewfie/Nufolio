@@ -73,6 +73,9 @@ jobs:
         run: cargo test --locked
       - name: Run Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Check fuzz targets compile
+        if: matrix.arch == 'x86_64'
+        run: cargo check --manifest-path fuzz/Cargo.toml
       - name: Validate AppImage script, desktop entry, and version sync
         run: |
           bash -n scripts/build-appimage.sh scripts/build-universal.sh scripts/check-version-sync.sh

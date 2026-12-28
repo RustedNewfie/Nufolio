@@ -285,3 +285,24 @@ fn new_uuid_v4_sets_rfc_version_and_variant_bits() {
     let handle = std::thread::spawn(new_uuid_v4);
     assert_ne!(new_uuid_v4(), handle.join().unwrap());
 }
+
+#[test]
+fn imp18_load_prefs_from_surfaces_warning_on_unreadable_or_invalid_utf8_file() {
+    use nufolio_epub_editor::types::load_prefs_from;
+    let dir = tempfile::tempdir().unwrap();
+
+    let missing = dir.path().join("does-not-exist.cfg");
+    let (prefs_missing, warn_missing) = load_prefs_from(&missing);
+    assert_eq!(prefs_missing, Prefs::default());
+    assert!(warn_missing.is_none());
+
+    let invalid_utf8 = dir.path().join("corrupt.cfg");
+    std::fs::write(&invalid_utf8, [0xFFu8, 0xFE, 0x00, 0x80]).unwrap();
+    let (prefs_bad, warn_bad) = load_prefs_from(&invalid_utf8);
+    assert_eq!(prefs_bad, Prefs::default());
+    assert!(
+        warn_bad.as_deref().is_some_and(|w| w.contains("corrupt.cfg")),
+        "expected warning with path, got {warn_bad:?}"
+    );
+}
+

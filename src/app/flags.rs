@@ -1,28 +1,12 @@
 use crate::i18n;
 use eframe::egui;
 
-pub(super) fn paint_flag_icon(ui: &mut egui::Ui, lang: i18n::Language) -> egui::Response {
-    paint_flag_icon_with_sense(
-        ui,
-        lang,
-        egui::Sense::click(),
-        egui::accesskit::Role::Button,
-    )
-}
-
 pub(super) fn paint_flag_icon_static(ui: &mut egui::Ui, lang: i18n::Language) -> egui::Response {
-    paint_flag_icon_with_sense(ui, lang, egui::Sense::hover(), egui::accesskit::Role::Image)
-}
-
-fn paint_flag_icon_with_sense(
-    ui: &mut egui::Ui,
-    lang: i18n::Language,
-    sense: egui::Sense,
-    role: egui::accesskit::Role,
-) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 12.0), sense);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 12.0), egui::Sense::hover());
     let label = lang.native_name().to_string();
-    response.widget_info(move || egui::WidgetInfo::labeled(role, true, label.clone()));
+    response.widget_info(move || {
+        egui::WidgetInfo::labeled(egui::accesskit::Role::Image, true, label.clone())
+    });
     if !ui.is_rect_visible(rect) {
         return response;
     }

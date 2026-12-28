@@ -538,21 +538,27 @@ pub fn serialize_prefs(prefs: &Prefs) -> String {
     )
 }
 
-pub fn load_saved_prefs() -> Prefs {
-    let Some(path) = prefs_path() else {
-        return Prefs::default();
-    };
-    match fs::read_to_string(&path) {
-        Ok(content) => parse_prefs(&content),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Prefs::default(),
+pub fn load_prefs_from(path: &Path) -> (Prefs, Option<String>) {
+    match fs::read_to_string(path) {
+        Ok(content) => (parse_prefs(&content), None),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => (Prefs::default(), None),
         Err(err) => {
-            eprintln!(
-                "nufolio: failed to read preferences from {}: {err}",
-                path.display()
-            );
-            Prefs::default()
+            let msg = format!("Failed to read preferences from {}: {err}", path.display());
+            eprintln!("nufolio: {msg}");
+            (Prefs::default(), Some(msg))
         }
     }
+}
+
+pub fn load_saved_prefs_with_warning() -> (Prefs, Option<String>) {
+    let Some(path) = prefs_path() else {
+        return (Prefs::default(), None);
+    };
+    load_prefs_from(&path)
+}
+
+pub fn load_saved_prefs() -> Prefs {
+    load_saved_prefs_with_warning().0
 }
 
 pub fn save_prefs(prefs: &Prefs) -> std::io::Result<()> {

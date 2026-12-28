@@ -5,7 +5,7 @@ use nufolio_epub_editor::{
         extract_document_references, next_unique_image_location_paths, sniff_image_media_type,
         validate_imported_image,
     },
-    epub::{write_max_compressed_epub, EpubBook},
+    epub::{write_max_compressed_epub, BookWarning, EpubBook},
     error::EpubError,
     metadata::{decode_xml_text, parse_opf_document, serialize_opf_document},
     types::{percent_decode_path, resolve_archive_href, Prefs, ValidationIssue},
@@ -403,3 +403,91 @@ fn rst20_decode_xml_text_bomless_utf16_and_unsupported_encoding() {
     let latin1 = br#"<?xml version="1.0" encoding="ISO-8859-1"?><package/>"#;
     assert!(decode_xml_text(latin1).is_err());
 }
+
+#[test]
+fn imp24_large_archive_500_chapters_inventory_and_dangling_references() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("large_500.epub");
+    let mut manifest = String::new();
+    let mut spine = String::new();
+    let mut entries = BTreeMap::new();
+    entries.insert(
+        "META-INF/container.xml".into(),
+        br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_vec(),
+    );
+
+    for i in 1..=500usize {
+        manifest.push_str(&format!(
+            "    <item id=\"ch{i}\" href=\"text/ch{i:03}.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
+        ));
+        spine.push_str(&format!("    <itemref idref=\"ch{i}\"/>\n"));
+        let body = match i {
+            250 => "<html><body><img src=\"../images/img5.jpg\"/></body></html>",
+            499 => "<html><body><img src=\"../images/orphan.png\"/></body></html>",
+            _ => "<html><body><p>Chapter text</p></body></html>",
+        };
+        entries.insert(
+            format!("OEBPS/text/ch{i:03}.xhtml"),
+            body.as_bytes().to_vec(),
+        );
+    }
+
+    for i in 0..10usize {
+        let cover_attr = if i == 0 {
+            " properties=\"cover-image\""
+        } else {
+            ""
+        };
+        manifest.push_str(&format!(
+            "    <item id=\"img{i}\" href=\"images/img{i}.jpg\" media-type=\"image/jpeg\"{cover_attr}/>\n"
+        ));
+        entries.insert(
+            format!("OEBPS/images/img{i}.jpg"),
+            vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F'],
+        );
+    }
+    entries.insert(
+        "OEBPS/images/orphan.png".into(),
+        vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A],
+    );
+
+    let opf = format!(
+        r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:imp24-500</dc:identifier>
+    <dc:title>Large 500</dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+{manifest}  </manifest>
+  <spine>
+{spine}  </spine>
+</package>"#
+    );
+    entries.insert("OEBPS/content.opf".into(), opf.into_bytes());
+
+    let mut file = File::create(&path).unwrap();
+    write_max_compressed_epub(&mut file, &entries).unwrap();
+    drop(file);
+
+    let mut book = EpubBook::open(&path).unwrap();
+    assert_eq!(book.materialized_entry_bytes(), 0);
+    assert_eq!(book.entry_index().len(), 513);
+    assert!(book.validate().is_empty());
+
+    let images = book.list_images();
+    assert_eq!(images.len(), 11);
+    assert_eq!(
+        images.iter().filter(|img| !img.in_manifest).count(),
+        1,
+        "expected one orphan image: {images:?}"
+    );
+
+    let warnings = book.remove_image("OEBPS/images/img5.jpg").unwrap();
+    assert!(warnings.contains(&BookWarning::DanglingReference {
+        path: "OEBPS/text/ch250.xhtml".into(),
+        image: "OEBPS/images/img5.jpg".into(),
+    }));
+}
+

@@ -14,12 +14,20 @@ type NestedMetaXml = (String, BTreeMap<String, String>, String);
 
 const MAX_OPF_NESTING_DEPTH: usize = 128;
 const MAX_OPF_ITEMS: usize = 20_000;
+const MAX_OPF_ATTRS_PER_ELEMENT: usize = 256;
+const MAX_OPF_RAW_SECTION_BYTES: usize = 16 * 1024 * 1024;
+const OPF_NS: &str = "http://www.idpf.org/2007/opf";
+const DC_NS: &str = "http://purl.org/dc/elements/1.1/";
 
 fn is_valid_xml10_char(c: char) -> bool {
     matches!(
         c as u32,
         0x09 | 0x0A | 0x0D | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x10000..=0x10FFFF
     )
+}
+
+pub(crate) fn has_invalid_xml10_char(value: &str) -> bool {
+    value.chars().any(|c| !is_valid_xml10_char(c))
 }
 
 fn validate_xml10_text(context: &str, value: &str) -> Result<()> {
@@ -351,7 +359,21 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
     let mut saw_metadata = false;
     let mut saw_manifest = false;
     let mut open_elements: Vec<String> = Vec::new();
+    let mut ns_scopes: Vec<BTreeMap<Option<String>, String>> = Vec::new();
+    let mut raw_section_bytes = 0usize;
     let mut buf = Vec::new();
+
+    let track_raw_bytes = |acc: &mut usize, slice: &str, what: &str| -> Result<()> {
+        *acc = acc
+            .checked_add(slice.len())
+            .filter(|&total| total <= MAX_OPF_RAW_SECTION_BYTES)
+            .ok_or_else(|| {
+                EpubError::invalid_opf(format!(
+                    "OPF raw {what} exceeds limit ({MAX_OPF_RAW_SECTION_BYTES} bytes)"
+                ))
+            })?;
+        Ok(())
+    };
 
     loop {
         let pos_before = reader.buffer_position() as usize;
@@ -359,46 +381,52 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
             Ok(Event::Start(e)) => {
                 let qname = e.name().as_ref().to_owned();
                 let local = local_name(&qname).to_owned();
-                if open_elements.is_empty() {
-                    if saw_package_root {
-                        return Err(EpubError::invalid_opf(format!(
-                            "OPF XML parse error: multiple root elements found (<{qname}>)"
-                        )));
-                    }
-                    if local != "package" {
-                        return Err(EpubError::invalid_opf(format!(
-                            "OPF XML parse error: expected <package> root element, found <{qname}>"
-                        )));
-                    }
-                    saw_package_root = true;
-                }
                 let parent_depth = open_elements.len();
                 if parent_depth >= MAX_OPF_NESTING_DEPTH {
                     return Err(EpubError::invalid_opf(format!(
                         "OPF XML nesting depth exceeds limit ({MAX_OPF_NESTING_DEPTH})"
                     )));
                 }
-                open_elements.push(qname.clone());
                 let attrs = read_attrs(&e)?;
+                ns_scopes.push(extract_ns_scope(&attrs));
+                let elem_ns = resolve_element_ns(&ns_scopes, &qname).map(str::to_owned);
+                let is_opf_ns = is_opf_or_undeclared(elem_ns.as_deref());
+
+                if open_elements.is_empty() {
+                    if saw_package_root {
+                        return Err(EpubError::invalid_opf(format!(
+                            "OPF XML parse error: multiple root elements found (<{qname}>)"
+                        )));
+                    }
+                    if local != "package" || !is_opf_ns {
+                        return Err(EpubError::invalid_opf(format!(
+                            "OPF XML parse error: expected <package> root element, found <{qname}>"
+                        )));
+                    }
+                    saw_package_root = true;
+                }
+                open_elements.push(qname.clone());
 
                 if parent_depth == 0 && local == "package" {
                     package_attrs = attrs;
-                } else if parent_depth == 1 && local == "metadata" && !saw_metadata {
+                } else if parent_depth == 1 && local == "metadata" && is_opf_ns && !saw_metadata {
                     saw_metadata = true;
                     in_metadata = true;
                     metadata_depth = 0;
                     metadata_attrs = attrs;
-                } else if parent_depth == 1 && local == "manifest" && !saw_manifest {
+                } else if parent_depth == 1 && local == "manifest" && is_opf_ns && !saw_manifest {
                     saw_manifest = true;
                     in_manifest = true;
                 } else if parent_depth == 1
                     && local == "spine"
+                    && is_opf_ns
                     && spine_raw.is_none()
                     && spine_span.is_none()
                 {
                     spine_span = Some((pos_before, open_elements.len()));
                 } else if parent_depth == 1
                     && local == "guide"
+                    && is_opf_ns
                     && guide_raw.is_none()
                     && guide_span.is_none()
                 {
@@ -409,7 +437,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     extra_section_span = Some((pos_before, open_elements.len()));
                 } else if in_manifest
                     && parent_depth == 2
-                    && local != "item"
+                    && !(local == "item" && is_opf_ns)
                     && manifest_unknown_span.is_none()
                 {
                     manifest_unknown_span = Some((pos_before, open_elements.len()));
@@ -420,7 +448,13 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                                 "OPF metadata entry count exceeds limit ({MAX_OPF_ITEMS})"
                             )));
                         }
-                        active_entry = Some(make_meta_entry(&mut next_uid, qname, &local, attrs));
+                        active_entry = Some(make_meta_entry(
+                            &mut next_uid,
+                            qname,
+                            &local,
+                            elem_ns.as_deref(),
+                            attrs,
+                        ));
                         active_entry_start = Some(pos_before);
                         active_entry_has_nested = false;
                     } else {
@@ -435,7 +469,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         }
                     }
                     metadata_depth += 1;
-                } else if in_manifest && local == "item" && parent_depth == 2 {
+                } else if in_manifest && local == "item" && is_opf_ns && parent_depth == 2 {
                     if manifest.len() >= MAX_OPF_ITEMS {
                         return Err(EpubError::invalid_opf(format!(
                             "OPF manifest item count exceeds limit ({MAX_OPF_ITEMS})"
@@ -458,48 +492,61 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                 let pos_after = reader.buffer_position() as usize;
                 let qname = e.name().as_ref().to_owned();
                 let local = local_name(&qname).to_owned();
+                let attrs = read_attrs(&e)?;
+                let temp_scope = extract_ns_scope(&attrs);
+                ns_scopes.push(temp_scope);
+                let elem_ns = resolve_element_ns(&ns_scopes, &qname).map(str::to_owned);
+                ns_scopes.pop();
+                let is_opf_ns = is_opf_or_undeclared(elem_ns.as_deref());
+
                 if open_elements.is_empty() {
                     if saw_package_root {
                         return Err(EpubError::invalid_opf(format!(
                             "OPF XML parse error: multiple root elements found (<{qname}>)"
                         )));
                     }
-                    if local != "package" {
+                    if local != "package" || !is_opf_ns {
                         return Err(EpubError::invalid_opf(format!(
                             "OPF XML parse error: expected <package> root element, found <{qname}>"
                         )));
                     }
                     saw_package_root = true;
-                    package_attrs = read_attrs(&e)?;
+                    package_attrs = attrs;
                 } else if open_elements.len() == 1
                     && local == "spine"
+                    && is_opf_ns
                     && spine_raw.is_none()
                     && spine_span.is_none()
                 {
                     if let Some(slice) = raw_xml.get(pos_before..pos_after) {
-                        spine_raw =
-                            Some(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
+                        let trimmed = format!("  {}", slice.trim_start_matches('\u{feff}').trim());
+                        track_raw_bytes(&mut raw_section_bytes, &trimmed, "spine section")?;
+                        spine_raw = Some(trimmed);
                     }
                 } else if open_elements.len() == 1
                     && local == "guide"
+                    && is_opf_ns
                     && guide_raw.is_none()
                     && guide_span.is_none()
                 {
                     if let Some(slice) = raw_xml.get(pos_before..pos_after) {
-                        guide_raw =
-                            Some(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
+                        let trimmed = format!("  {}", slice.trim_start_matches('\u{feff}').trim());
+                        track_raw_bytes(&mut raw_section_bytes, &trimmed, "guide section")?;
+                        guide_raw = Some(trimmed);
                     }
                 } else if open_elements.len() == 1 && extra_section_span.is_none() {
                     if let Some(slice) = raw_xml.get(pos_before..pos_after) {
-                        extra_sections_raw
-                            .push(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
+                        let trimmed = format!("  {}", slice.trim_start_matches('\u{feff}').trim());
+                        track_raw_bytes(&mut raw_section_bytes, &trimmed, "extra section")?;
+                        extra_sections_raw.push(trimmed);
                     }
-                } else if in_manifest && open_elements.len() == 2 && local != "item" {
+                } else if in_manifest && open_elements.len() == 2 && !(local == "item" && is_opf_ns)
+                {
                     if let Some(slice) = raw_xml.get(pos_before..pos_after) {
-                        manifest_unknown_raw.push(format!(
-                            "    {}",
-                            slice.trim_start_matches('\u{feff}').trim()
-                        ));
+                        let trimmed =
+                            format!("    {}", slice.trim_start_matches('\u{feff}').trim());
+                        track_raw_bytes(&mut raw_section_bytes, &trimmed, "manifest element")?;
+                        manifest_unknown_raw.push(trimmed);
                     }
                 } else if in_metadata && metadata_depth == 0 {
                     if metadata.len() >= MAX_OPF_ITEMS {
@@ -507,8 +554,13 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                             "OPF metadata entry count exceeds limit ({MAX_OPF_ITEMS})"
                         )));
                     }
-                    let attrs = read_attrs(&e)?;
-                    metadata.push(make_meta_entry(&mut next_uid, qname, &local, attrs));
+                    metadata.push(make_meta_entry(
+                        &mut next_uid,
+                        qname,
+                        &local,
+                        elem_ns.as_deref(),
+                        attrs,
+                    ));
                 } else if in_metadata && metadata_depth > 0 {
                     active_entry_has_nested = true;
                     if let Some(entry) = active_entry.as_mut() {
@@ -518,13 +570,12 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                             entry.value.push(' ');
                         }
                     }
-                } else if in_manifest && local == "item" && open_elements.len() == 2 {
+                } else if in_manifest && local == "item" && is_opf_ns && open_elements.len() == 2 {
                     if manifest.len() >= MAX_OPF_ITEMS {
                         return Err(EpubError::invalid_opf(format!(
                             "OPF manifest item count exceeds limit ({MAX_OPF_ITEMS})"
                         )));
                     }
-                    let attrs = read_attrs(&e)?;
                     let (item, extras) = item_from_attrs(attrs);
                     if !item.id.is_empty() {
                         let occ = *manifest_id_counts
@@ -571,14 +622,21 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         )))
                     }
                 }
+                let closed_ns = ns_scopes
+                    .last()
+                    .and_then(|_| resolve_element_ns(&ns_scopes, &qname).map(str::to_owned));
+                ns_scopes.pop();
+                let is_opf_ns = is_opf_or_undeclared(closed_ns.as_deref());
                 let closed_depth = open_elements.len() + 1;
                 let local = local_name(&qname);
                 if let Some((start, target_depth)) = spine_span {
                     if closed_depth == target_depth {
                         spine_span = None;
                         if let Some(slice) = raw_xml.get(start..pos_after) {
-                            spine_raw =
-                                Some(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
+                            let trimmed =
+                                format!("  {}", slice.trim_start_matches('\u{feff}').trim());
+                            track_raw_bytes(&mut raw_section_bytes, &trimmed, "spine section")?;
+                            spine_raw = Some(trimmed);
                         }
                     }
                 }
@@ -586,8 +644,10 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     if closed_depth == target_depth {
                         guide_span = None;
                         if let Some(slice) = raw_xml.get(start..pos_after) {
-                            guide_raw =
-                                Some(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
+                            let trimmed =
+                                format!("  {}", slice.trim_start_matches('\u{feff}').trim());
+                            track_raw_bytes(&mut raw_section_bytes, &trimmed, "guide section")?;
+                            guide_raw = Some(trimmed);
                         }
                     }
                 }
@@ -595,8 +655,10 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     if closed_depth == target_depth {
                         extra_section_span = None;
                         if let Some(slice) = raw_xml.get(start..pos_after) {
-                            extra_sections_raw
-                                .push(format!("  {}", slice.trim_start_matches('\u{feff}').trim()));
+                            let trimmed =
+                                format!("  {}", slice.trim_start_matches('\u{feff}').trim());
+                            track_raw_bytes(&mut raw_section_bytes, &trimmed, "extra section")?;
+                            extra_sections_raw.push(trimmed);
                         }
                     }
                 }
@@ -604,14 +666,18 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     if closed_depth == target_depth {
                         manifest_unknown_span = None;
                         if let Some(slice) = raw_xml.get(start..pos_after) {
-                            manifest_unknown_raw.push(format!(
-                                "    {}",
-                                slice.trim_start_matches('\u{feff}').trim()
-                            ));
+                            let trimmed =
+                                format!("    {}", slice.trim_start_matches('\u{feff}').trim());
+                            track_raw_bytes(
+                                &mut raw_section_bytes,
+                                &trimmed,
+                                "manifest element",
+                            )?;
+                            manifest_unknown_raw.push(trimmed);
                         }
                     }
                 }
-                if local == "metadata" && in_metadata && closed_depth == 2 {
+                if local == "metadata" && is_opf_ns && in_metadata && closed_depth == 2 {
                     if let Some(mut entry) = active_entry.take() {
                         entry.value = entry.value.trim().to_string();
                         metadata.push(entry);
@@ -620,7 +686,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     active_entry_start = None;
                     active_entry_has_nested = false;
                     in_metadata = false;
-                } else if local == "manifest" && in_manifest && closed_depth == 2 {
+                } else if local == "manifest" && is_opf_ns && in_manifest && closed_depth == 2 {
                     in_manifest = false;
                 } else if in_metadata && metadata_depth > 0 {
                     metadata_depth -= 1;
@@ -631,15 +697,21 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                                 if let Some(raw_el) =
                                     active_entry_start.and_then(|s| raw_xml.get(s..pos_after))
                                 {
+                                    let trimmed = raw_el
+                                        .trim_start_matches('\u{feff}')
+                                        .trim()
+                                        .to_string();
+                                    track_raw_bytes(
+                                        &mut raw_section_bytes,
+                                        &trimmed,
+                                        "nested metadata element",
+                                    )?;
                                     nested_meta_xml.insert(
                                         entry.uid,
                                         (
                                             entry.value.clone(),
                                             entry.attrs.clone(),
-                                            raw_el
-                                                .trim_start_matches('\u{feff}')
-                                                .trim()
-                                                .to_string(),
+                                            trimmed,
                                         ),
                                     );
                                 }
@@ -751,6 +823,7 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
     for entry in &doc.metadata {
         if let Some((orig_val, orig_attrs, raw_el)) = doc.nested_meta_xml.get(&entry.uid) {
             if entry.value == *orig_val && entry.attrs == *orig_attrs {
+                validate_xml10_text(&format!("nested metadata <{}>", entry.name), raw_el)?;
                 writer.get_mut().write_all(b"\n    ")?;
                 writer.get_mut().write_all(raw_el.as_bytes())?;
                 continue;
@@ -820,20 +893,24 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
         writer.write_event(Event::Empty(el))?;
     }
     for raw in &doc.manifest_unknown_raw {
+        validate_xml10_text("raw manifest element", raw)?;
         writer.get_mut().write_all(b"\n")?;
         writer.get_mut().write_all(raw.as_bytes())?;
     }
     writer.write_event(Event::End(BytesEnd::new("manifest")))?;
 
+    validate_xml10_text("raw <spine>", &doc.spine_raw)?;
     let mut out = String::from_utf8(writer.into_inner().into_inner())?;
     out.push('\n');
     out.push_str(&doc.spine_raw);
     out.push('\n');
     if let Some(guide) = &doc.guide_raw {
+        validate_xml10_text("raw <guide>", guide)?;
         out.push_str(guide);
         out.push('\n');
     }
     for section in &doc.extra_sections_raw {
+        validate_xml10_text("raw package section", section)?;
         out.push_str(section);
         out.push('\n');
     }
@@ -846,6 +923,11 @@ fn read_attrs(e: &BytesStart<'_>) -> Result<BTreeMap<String, String>> {
     // of silently dropping the attribute.
     let mut map = BTreeMap::new();
     for attr in e.attributes() {
+        if map.len() >= MAX_OPF_ATTRS_PER_ELEMENT {
+            return Err(EpubError::invalid_opf(format!(
+                "OPF XML attribute count exceeds limit ({MAX_OPF_ATTRS_PER_ELEMENT})"
+            )));
+        }
         let attr =
             attr.map_err(|err| EpubError::invalid_opf(format!("OPF XML attribute error: {err}")))?;
         let key = attr.key.as_ref().to_owned();
@@ -861,6 +943,37 @@ fn read_attrs(e: &BytesStart<'_>) -> Result<BTreeMap<String, String>> {
         }
     }
     Ok(map)
+}
+
+fn extract_ns_scope(attrs: &BTreeMap<String, String>) -> BTreeMap<Option<String>, String> {
+    let mut scope = BTreeMap::new();
+    for (k, v) in attrs {
+        if k == "xmlns" {
+            scope.insert(None, v.trim().to_string());
+        } else if let Some(prefix) = k.strip_prefix("xmlns:") {
+            if !prefix.is_empty() {
+                scope.insert(Some(prefix.to_string()), v.trim().to_string());
+            }
+        }
+    }
+    scope
+}
+
+fn resolve_element_ns<'a>(
+    scopes: &'a [BTreeMap<Option<String>, String>],
+    qname: &str,
+) -> Option<&'a str> {
+    let key = qname.split_once(':').map(|(p, _)| p.to_string());
+    for scope in scopes.iter().rev() {
+        if let Some(uri) = scope.get(&key) {
+            return (!uri.is_empty()).then_some(uri.as_str());
+        }
+    }
+    None
+}
+
+fn is_opf_or_undeclared(ns: Option<&str>) -> bool {
+    ns.is_none_or(|uri| uri == OPF_NS)
 }
 
 fn item_from_attrs(
@@ -883,16 +996,17 @@ fn make_meta_entry(
     next_uid: &mut u64,
     name: String,
     local: &str,
+    ns: Option<&str>,
     attrs: BTreeMap<String, String>,
 ) -> MetaEntry {
     let uid = *next_uid;
     *next_uid += 1;
-    let kind = if local == "meta" {
-        MetaKind::Meta
-    } else if local == "link" {
-        MetaKind::Link
-    } else if name.starts_with("dc:") {
+    let kind = if ns == Some(DC_NS) || (ns.is_none() && name.starts_with("dc:")) {
         MetaKind::DublinCore
+    } else if local == "meta" && is_opf_or_undeclared(ns) {
+        MetaKind::Meta
+    } else if local == "link" && is_opf_or_undeclared(ns) {
+        MetaKind::Link
     } else {
         MetaKind::Other
     };

@@ -260,21 +260,49 @@ pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
 }
 
 /// Finds the matching closing `</style` (or `</prefix:style`) tag while
-/// skipping CSS comments and quoted strings so literal `</style>` inside
-/// them cannot prematurely terminate the style block.
+/// skipping closed CSS comments and closed quoted strings so literal `</style>`
+/// inside them cannot prematurely terminate the style block. Unclosed comments
+/// or quotes fall back to the first closing tag boundary so trailing XHTML
+/// `<img src>` references are never dropped.
 fn find_close_style_tag(rest_lower: &str, needle: &str) -> Option<usize> {
+    fn find_needle_boundary(haystack: &str, needle_bytes: &[u8]) -> Option<usize> {
+        let bytes = haystack.as_bytes();
+        let mut pos = 0usize;
+        while let Some(rel) = haystack[pos..].find(std::str::from_utf8(needle_bytes).ok()?) {
+            let idx = pos + rel;
+            let after = idx + needle_bytes.len();
+            if bytes
+                .get(after)
+                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>')
+            {
+                return Some(idx);
+            }
+            pos = idx + 1;
+        }
+        None
+    }
+
     let bytes = rest_lower.as_bytes();
     let needle_bytes = needle.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
         if bytes[i..].starts_with(b"/*") {
-            let rel = rest_lower[i + 2..].find("*/")?;
-            i += 2 + rel + 2;
-            continue;
+            match rest_lower[i + 2..].find("*/") {
+                Some(rel) => {
+                    i += 2 + rel + 2;
+                    continue;
+                }
+                None => {
+                    return find_needle_boundary(&rest_lower[i + 2..], needle_bytes)
+                        .map(|rel| i + 2 + rel);
+                }
+            }
         }
         if bytes[i] == b'"' || bytes[i] == b'\'' {
             let q = bytes[i];
-            i += 1;
+            let quote_body_start = i + 1;
+            i = quote_body_start;
+            let mut closed = false;
             while i < bytes.len() {
                 if bytes[i] == b'\\' && i + 1 < bytes.len() {
                     i += 2;
@@ -282,9 +310,14 @@ fn find_close_style_tag(rest_lower: &str, needle: &str) -> Option<usize> {
                 }
                 if bytes[i] == q {
                     i += 1;
+                    closed = true;
                     break;
                 }
                 i += 1;
+            }
+            if !closed {
+                return find_needle_boundary(&rest_lower[quote_body_start..], needle_bytes)
+                    .map(|rel| quote_body_start + rel);
             }
             continue;
         }

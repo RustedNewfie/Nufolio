@@ -1,6 +1,6 @@
 use super::{
     console::{log_line_color, LogKind},
-    flags::{paint_flag_icon, paint_flag_icon_static},
+    flags::paint_flag_icon_static,
     theme::{draw_icon, eink_visuals, primary_icon_button},
     App,
 };
@@ -200,20 +200,18 @@ impl App {
                                 let clicked = ui
                                     .horizontal(|ui| {
                                         ui.set_min_width(row_width);
-                                        let flag_clicked = paint_flag_icon(ui, candidate).clicked();
+                                        paint_flag_icon_static(ui, candidate);
                                         let label_width =
                                             (row_width - 18.0 - ui.spacing().item_spacing.x)
                                                 .max(0.0);
-                                        let label_clicked = ui
-                                            .add_sized(
-                                                [label_width, ui.spacing().interact_size.y],
-                                                egui::Button::selectable(
-                                                    selected,
-                                                    candidate.native_name(),
-                                                ),
-                                            )
-                                            .clicked();
-                                        flag_clicked || label_clicked
+                                        ui.add_sized(
+                                            [label_width, ui.spacing().interact_size.y],
+                                            egui::Button::selectable(
+                                                selected,
+                                                candidate.native_name(),
+                                            ),
+                                        )
+                                        .clicked()
                                     })
                                     .inner;
                                 if clicked && self.lang != candidate {
@@ -294,13 +292,13 @@ impl App {
                         refresh_menu = true;
                     }
                     if ui.button(tr.btn_reset_defaults).clicked() {
-                        committed = true;
                         self.prefs = Prefs::default();
                         self.lang = i18n::detect_system_language();
                         ctx.set_visuals(eink_visuals(self.prefs.theme));
                         let reset_tr = self.lang.tr();
                         match save_prefs(&self.prefs) {
                             Ok(()) => {
+                                committed = true;
                                 self.push_log(
                                     super::console::LogKind::Success,
                                     self.lang.defaults_reset_label(),
@@ -373,6 +371,10 @@ impl App {
             && !custom_raw.is_empty()
             && (custom_trimmed.is_empty() || !is_valid_xml_ncname(&custom_trimmed));
         let mut custom_has_focus = false;
+        let mut any_checkbox_has_focus = false;
+        let mut cancel_has_focus = false;
+        let mut ok_has_focus = false;
+        let scroll_to_sel = std::mem::take(&mut self.scroll_meta_to_selected);
         egui::Window::new(tr.add_metadata_title)
             .collapsible(false)
             .resizable(false)
@@ -380,40 +382,16 @@ impl App {
             .open(&mut open)
             .show(ctx, |ui| {
                 ui.set_min_width(420.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("add_metadata_list")
-                    .max_height(320.0)
-                    .show(ui, |ui| {
-                        let row_width = ui.available_width();
-                        let row_h = ui.spacing().interact_size.y;
-                        for (idx, name) in tr.meta_item_names.iter().enumerate() {
-                            ui.horizontal(|ui| {
-                                let cb = ui.checkbox(&mut self.add_meta_checked[idx], "");
-                                let cb_label = (*name).to_string();
-                                cb.widget_info(move || {
-                                    egui::WidgetInfo::labeled(
-                                        egui::accesskit::Role::CheckBox,
-                                        true,
-                                        cb_label.clone(),
-                                    )
-                                });
-                                if cb.changed() {
-                                    self.add_meta_selected = idx;
-                                }
-                                let resp = ui.add_sized(
-                                    [(row_width - 30.0).max(120.0), row_h],
-                                    egui::Button::selectable(self.add_meta_selected == idx, *name),
-                                );
-                                if resp.clicked() {
-                                    self.add_meta_selected = idx;
-                                }
-                                if resp.double_clicked() {
-                                    self.add_meta_selected = idx;
-                                    double_clicked_idx = Some(idx);
-                                }
-                            });
-                        }
-                    });
+                let outcome = render_picker_list(
+                    ui,
+                    "add_metadata_list",
+                    &tr.meta_item_names,
+                    &mut self.add_meta_checked,
+                    &mut self.add_meta_selected,
+                    scroll_to_sel,
+                );
+                double_clicked_idx = outcome.double_clicked;
+                any_checkbox_has_focus = outcome.any_checkbox_has_focus;
                 ui.add_space(6.0);
                 ui.label(
                     tr.meta_item_descs
@@ -442,17 +420,18 @@ impl App {
                 }
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if ui.button(tr.btn_cancel).clicked() {
+                    let cancel_resp = ui.button(tr.btn_cancel);
+                    cancel_has_focus = cancel_resp.has_focus();
+                    if cancel_resp.clicked() {
                         cancelled = true;
                     }
                     let ok_enabled = !custom_invalid;
-                    if ui
-                        .add_enabled(
-                            ok_enabled,
-                            primary_icon_button(None, tr.btn_ok, ui, ok_enabled),
-                        )
-                        .clicked()
-                    {
+                    let ok_resp = ui.add_enabled(
+                        ok_enabled,
+                        primary_icon_button(None, tr.btn_ok, ui, ok_enabled),
+                    );
+                    ok_has_focus = ok_resp.has_focus();
+                    if ok_resp.clicked() {
                         confirmed = true;
                     }
                 });
@@ -471,14 +450,26 @@ impl App {
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if handle_escape && !custom_has_focus {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)) {
-                self.add_meta_selected =
-                    (self.add_meta_selected + 1).min(crate::types::META_PICKER_ITEMS - 1);
+                let next = (self.add_meta_selected + 1).min(crate::types::META_PICKER_ITEMS - 1);
+                if next != self.add_meta_selected {
+                    self.add_meta_selected = next;
+                    self.scroll_meta_to_selected = true;
+                }
             } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)) {
-                self.add_meta_selected = self.add_meta_selected.saturating_sub(1);
+                let prev = self.add_meta_selected.saturating_sub(1);
+                if prev != self.add_meta_selected {
+                    self.add_meta_selected = prev;
+                    self.scroll_meta_to_selected = true;
+                }
             }
         }
         if handle_escape
             && !custom_invalid
+            && !cancelled
+            && !confirmed
+            && !cancel_has_focus
+            && !ok_has_focus
+            && !any_checkbox_has_focus
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
         {
             confirmed = true;
@@ -534,6 +525,7 @@ impl App {
         self.add_meta_selected = 0;
         self.add_meta_checked = [false; crate::types::META_PICKER_ITEMS];
         self.add_meta_custom.clear();
+        self.scroll_meta_to_selected = false;
     }
 
     fn reset_add_property_dialog(&mut self) {
@@ -541,6 +533,7 @@ impl App {
         self.add_prop_selected = 0;
         self.add_prop_checked = [false; crate::types::PROP_PICKER_ITEMS];
         self.add_prop_custom.clear();
+        self.scroll_prop_to_selected = false;
     }
 
     /// Sigil-style "Add Property" picker for the selected All Tags entry.
@@ -561,6 +554,10 @@ impl App {
         let mut custom_invalid =
             custom_active && !custom_trimmed.is_empty() && !is_valid_xml_qname(&custom_trimmed);
         let mut custom_has_focus = false;
+        let mut any_checkbox_has_focus = false;
+        let mut cancel_has_focus = false;
+        let mut ok_has_focus = false;
+        let scroll_to_sel = std::mem::take(&mut self.scroll_prop_to_selected);
         egui::Window::new(tr.add_property_title)
             .collapsible(false)
             .resizable(false)
@@ -568,40 +565,16 @@ impl App {
             .open(&mut open)
             .show(ctx, |ui| {
                 ui.set_min_width(420.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("add_property_list")
-                    .max_height(320.0)
-                    .show(ui, |ui| {
-                        let row_width = ui.available_width();
-                        let row_h = ui.spacing().interact_size.y;
-                        for (idx, name) in tr.prop_item_names.iter().enumerate() {
-                            ui.horizontal(|ui| {
-                                let cb = ui.checkbox(&mut self.add_prop_checked[idx], "");
-                                let cb_label = (*name).to_string();
-                                cb.widget_info(move || {
-                                    egui::WidgetInfo::labeled(
-                                        egui::accesskit::Role::CheckBox,
-                                        true,
-                                        cb_label.clone(),
-                                    )
-                                });
-                                if cb.changed() {
-                                    self.add_prop_selected = idx;
-                                }
-                                let resp = ui.add_sized(
-                                    [(row_width - 30.0).max(120.0), row_h],
-                                    egui::Button::selectable(self.add_prop_selected == idx, *name),
-                                );
-                                if resp.clicked() {
-                                    self.add_prop_selected = idx;
-                                }
-                                if resp.double_clicked() {
-                                    self.add_prop_selected = idx;
-                                    double_clicked_idx = Some(idx);
-                                }
-                            });
-                        }
-                    });
+                let outcome = render_picker_list(
+                    ui,
+                    "add_property_list",
+                    &tr.prop_item_names,
+                    &mut self.add_prop_checked,
+                    &mut self.add_prop_selected,
+                    scroll_to_sel,
+                );
+                double_clicked_idx = outcome.double_clicked;
+                any_checkbox_has_focus = outcome.any_checkbox_has_focus;
                 ui.add_space(6.0);
                 ui.label(
                     tr.prop_item_descs
@@ -630,17 +603,18 @@ impl App {
                 }
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if ui.button(tr.btn_cancel).clicked() {
+                    let cancel_resp = ui.button(tr.btn_cancel);
+                    cancel_has_focus = cancel_resp.has_focus();
+                    if cancel_resp.clicked() {
                         cancelled = true;
                     }
                     let ok_enabled = !custom_invalid;
-                    if ui
-                        .add_enabled(
-                            ok_enabled,
-                            primary_icon_button(None, tr.btn_ok, ui, ok_enabled),
-                        )
-                        .clicked()
-                    {
+                    let ok_resp = ui.add_enabled(
+                        ok_enabled,
+                        primary_icon_button(None, tr.btn_ok, ui, ok_enabled),
+                    );
+                    ok_has_focus = ok_resp.has_focus();
+                    if ok_resp.clicked() {
                         confirmed = true;
                     }
                 });
@@ -657,14 +631,26 @@ impl App {
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if handle_escape && !custom_has_focus {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)) {
-                self.add_prop_selected =
-                    (self.add_prop_selected + 1).min(crate::types::PROP_PICKER_ITEMS - 1);
+                let next = (self.add_prop_selected + 1).min(crate::types::PROP_PICKER_ITEMS - 1);
+                if next != self.add_prop_selected {
+                    self.add_prop_selected = next;
+                    self.scroll_prop_to_selected = true;
+                }
             } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)) {
-                self.add_prop_selected = self.add_prop_selected.saturating_sub(1);
+                let prev = self.add_prop_selected.saturating_sub(1);
+                if prev != self.add_prop_selected {
+                    self.add_prop_selected = prev;
+                    self.scroll_prop_to_selected = true;
+                }
             }
         }
         if handle_escape
             && !custom_invalid
+            && !cancelled
+            && !confirmed
+            && !cancel_has_focus
+            && !ok_has_focus
+            && !any_checkbox_has_focus
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
         {
             confirmed = true;
@@ -712,5 +698,64 @@ impl App {
         } else if cancelled || esc || !open {
             self.reset_add_property_dialog();
         }
+    }
+}
+
+struct PickerListOutcome {
+    double_clicked: Option<usize>,
+    any_checkbox_has_focus: bool,
+}
+
+fn render_picker_list(
+    ui: &mut egui::Ui,
+    scroll_id: &str,
+    names: &[&'static str],
+    checked: &mut [bool],
+    selected: &mut usize,
+    scroll_to_selected: bool,
+) -> PickerListOutcome {
+    let mut double_clicked = None;
+    let mut any_checkbox_has_focus = false;
+    egui::ScrollArea::vertical()
+        .id_salt(scroll_id)
+        .max_height(320.0)
+        .show(ui, |ui| {
+            let row_width = ui.available_width();
+            let row_h = ui.spacing().interact_size.y;
+            for (idx, name) in names.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    let cb = ui.checkbox(&mut checked[idx], "");
+                    let cb_label = (*name).to_string();
+                    cb.widget_info(move || {
+                        egui::WidgetInfo::labeled(
+                            egui::accesskit::Role::CheckBox,
+                            true,
+                            cb_label.clone(),
+                        )
+                    });
+                    any_checkbox_has_focus |= cb.has_focus();
+                    if cb.changed() {
+                        *selected = idx;
+                    }
+                    let resp = ui.add_sized(
+                        [(row_width - 30.0).max(120.0), row_h],
+                        egui::Button::selectable(*selected == idx, *name),
+                    );
+                    if scroll_to_selected && *selected == idx {
+                        resp.scroll_to_me(Some(egui::Align::Center));
+                    }
+                    if resp.clicked() {
+                        *selected = idx;
+                    }
+                    if resp.double_clicked() {
+                        *selected = idx;
+                        double_clicked = Some(idx);
+                    }
+                });
+            }
+        });
+    PickerListOutcome {
+        double_clicked,
+        any_checkbox_has_focus,
     }
 }

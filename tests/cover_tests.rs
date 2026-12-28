@@ -248,3 +248,21 @@ fn rev13_matches_shared_parity_contract_vectors() {
         }
     }
 }
+
+#[test]
+fn imp10_extract_document_references_recovers_from_unclosed_style_comment_or_quote() {
+    let unclosed_comment = concat!(
+        r#"<html><head><style>/* unclosed comment"#,
+        r#"</style></head><body><img src="../images/cover.png"/></body></html>"#,
+    );
+    let refs_comment = extract_document_references("OEBPS/text/ch1.xhtml", unclosed_comment);
+    assert_eq!(refs_comment, vec!["OEBPS/images/cover.png".to_string()]);
+
+    let unclosed_quote = concat!(
+        r#"<html><head><style>.x { content: "unclosed; }"#,
+        r#"</style></head><body><img src="../images/cover.png"/></body></html>"#,
+    );
+    let refs_quote = extract_document_references("OEBPS/text/ch1.xhtml", unclosed_quote);
+    assert_eq!(refs_quote, vec!["OEBPS/images/cover.png".to_string()]);
+}
+

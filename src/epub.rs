@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{Read, Seek, SeekFrom, Write},
+    io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -273,7 +273,7 @@ impl EpubBook {
     /// Internal reader that reuses a single open `ZipArchive` across loops (RV-03).
     fn read_entry_with_archive(
         &self,
-        archive: &mut Option<ZipArchive<File>>,
+        archive: &mut Option<ZipArchive<BufReader<File>>>,
         path: &str,
     ) -> Result<Option<Vec<u8>>> {
         match self.entries.get(path) {
@@ -289,7 +289,7 @@ impl EpubBook {
             }
         }
     }
-    fn open_source_archive(&self) -> Result<ZipArchive<File>> {
+    fn open_source_archive(&self) -> Result<ZipArchive<BufReader<File>>> {
         let path = match &self.backing {
             Some(backing) => backing.path().to_path_buf(),
             None => self.source_path.clone(),
@@ -297,7 +297,7 @@ impl EpubBook {
         let file = File::open(&path).map_err(|e| {
             EpubError::io(format!("Unable to open EPUB file {}: {e}", path.display()))
         })?;
-        ZipArchive::new(file).map_err(|e| EpubError::InvalidArchive {
+        ZipArchive::new(BufReader::new(file)).map_err(|e| EpubError::InvalidArchive {
             detail: format!("{}: {e}", path.display()),
         })
     }
@@ -401,22 +401,21 @@ impl EpubBook {
                 });
             }
             let href = item.href.trim();
-            if href.contains("://") {
-                let lower = href.to_ascii_lowercase();
-                if lower.starts_with("http://") || lower.starts_with("https://") {
+            if href.starts_with('#') {
+                continue;
+            }
+            if let Some(scheme) = uri_scheme(href) {
+                if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
                     if !item.has_property("remote-resources") {
                         issues.push(ValidationIssue::MissingRemoteResourcesProperty {
                             id: item.id.clone(),
                         });
                     }
-                } else {
+                } else if !scheme.eq_ignore_ascii_case("data") {
                     issues.push(ValidationIssue::UnsafeManifestHref {
                         path: item.href.clone(),
                     });
                 }
-                continue;
-            }
-            if href.starts_with("data:") || href.starts_with('#') {
                 continue;
             }
             match checked_resolve_opf_href(&self.opf_path, href) {
@@ -514,7 +513,7 @@ impl EpubBook {
         let mut backing = NamedTempFile::new().map_err(|e| EpubError::io(e.to_string()))?;
         let (copied_bytes, hash) = {
             let mut hasher = Digest128::new();
-            let mut buf = [0u8; 16 * 1024];
+            let mut buf = [0u8; 64 * 1024];
             let mut total = 0u64;
             let dst = backing.as_file_mut();
             loop {
@@ -549,9 +548,10 @@ impl EpubBook {
         let file = File::open(backing.path()).map_err(|e| {
             EpubError::io(format!("Unable to open EPUB file {}: {e}", path.display()))
         })?;
-        let mut archive = ZipArchive::new(file).map_err(|e| EpubError::InvalidArchive {
-            detail: format!("{}: {e}", path.display()),
-        })?;
+        let mut archive =
+            ZipArchive::new(BufReader::new(file)).map_err(|e| EpubError::InvalidArchive {
+                detail: format!("{}: {e}", path.display()),
+            })?;
 
         if archive.len() > MAX_ARCHIVE_ENTRIES {
             return Err(EpubError::TooLarge {
@@ -604,26 +604,7 @@ impl EpubBook {
                 return Err(EpubError::DuplicateEntry { path: name });
             }
             let entry_len = entry.size();
-            if entry_len > MAX_ENTRY_UNCOMPRESSED_BYTES {
-                return Err(EpubError::TooLarge {
-                    detail: format!(
-                        "ZIP entry '{name}' exceeds maximum allowed uncompressed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
-                    ),
-                });
-            }
-            total_bytes =
-                total_bytes
-                    .checked_add(entry_len)
-                    .ok_or_else(|| EpubError::TooLarge {
-                        detail: "EPUB total uncompressed size overflowed".to_string(),
-                    })?;
-            if total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
-                return Err(EpubError::TooLarge {
-                    detail: format!(
-                        "EPUB archive exceeds maximum allowed total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
-                    ),
-                });
-            }
+            track_zip_entry_bytes(&name, entry_len, &mut total_bytes)?;
             if name == "META-INF/container.xml" {
                 container_idx = Some(idx);
             }
@@ -661,7 +642,7 @@ impl EpubBook {
         let opf = parse_opf_document(&opf_bytes)?;
         for item in &opf.manifest {
             let href = item.href.trim();
-            if href.contains("://") || href.starts_with("data:") || href.starts_with('#') {
+            if href.starts_with('#') || uri_scheme(href).is_some() {
                 continue;
             }
             if checked_resolve_opf_href(&opf_path, href).is_none() {
@@ -1168,7 +1149,7 @@ impl EpubBook {
         opf_bytes: &[u8],
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<usize> {
-        let mut zip = ZipWriter::new(writer);
+        let mut zip = ZipWriter::new(BufWriter::new(writer));
         let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         zip.start_file("mimetype", stored)?;
         zip.write_all(MIMETYPE_BYTES)?;
@@ -1177,24 +1158,12 @@ impl EpubBook {
         let mut seen_lower: BTreeSet<String> = BTreeSet::new();
         let mut total_bytes = 0u64;
         let mut count = 1usize;
-        let mut archive: Option<ZipArchive<File>> = None;
+        let mut archive: Option<ZipArchive<BufReader<File>>> = None;
         for (done, (path, data)) in self.entries.iter().enumerate() {
             if path == "mimetype" {
                 continue;
             }
-            if path.eq_ignore_ascii_case("mimetype") || !is_safe_zip_path(path) {
-                return Err(EpubError::UnsafePath { path: path.clone() });
-            }
-            if !seen_lower.insert(path.to_lowercase()) {
-                return Err(EpubError::DuplicateEntry { path: path.clone() });
-            }
-            if count >= MAX_ARCHIVE_ENTRIES {
-                return Err(EpubError::TooLarge {
-                    detail: format!(
-                        "EPUB archive contains too many entries (max {MAX_ARCHIVE_ENTRIES})"
-                    ),
-                });
-            }
+            validate_zip_entry_header(path, count, &mut seen_lower)?;
             zip.start_file(path, entry_options(path))?;
             let written = if path == &self.opf_path {
                 zip.write_all(opf_bytes)?;
@@ -1216,31 +1185,14 @@ impl EpubBook {
                     }
                 }
             };
-            if written > MAX_ENTRY_UNCOMPRESSED_BYTES {
-                return Err(EpubError::TooLarge {
-                    detail: format!(
-                        "ZIP entry '{path}' exceeds maximum allowed uncompressed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
-                    ),
-                });
-            }
-            total_bytes = total_bytes
-                .checked_add(written)
-                .ok_or_else(|| EpubError::TooLarge {
-                    detail: "EPUB total uncompressed size overflowed".to_string(),
-                })?;
-            if total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
-                return Err(EpubError::TooLarge {
-                    detail: format!(
-                        "EPUB archive exceeds maximum allowed total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
-                    ),
-                });
-            }
+            track_zip_entry_bytes(path, written, &mut total_bytes)?;
             count += 1;
             if !progress(done + 1, total) {
                 return Err(EpubError::Cancelled);
             }
         }
-        zip.finish()?;
+        let mut buf = zip.finish()?;
+        buf.flush()?;
         Ok(count)
     }
 
@@ -1332,12 +1284,78 @@ pub fn write_max_compressed_epub<W: Write + std::io::Seek>(
     write_max_compressed_epub_with_override(writer, entries, None)
 }
 
+fn validate_zip_entry_header(
+    path: &str,
+    count: usize,
+    seen_lower: &mut BTreeSet<String>,
+) -> Result<()> {
+    if path.eq_ignore_ascii_case("mimetype") || !is_safe_zip_path(path) {
+        return Err(EpubError::UnsafePath {
+            path: path.to_string(),
+        });
+    }
+    if !seen_lower.insert(path.to_lowercase()) {
+        return Err(EpubError::DuplicateEntry {
+            path: path.to_string(),
+        });
+    }
+    if count >= MAX_ARCHIVE_ENTRIES {
+        return Err(EpubError::TooLarge {
+            detail: format!("EPUB archive contains too many entries (max {MAX_ARCHIVE_ENTRIES})"),
+        });
+    }
+    Ok(())
+}
+
+fn track_zip_entry_bytes(path: &str, len: u64, total_bytes: &mut u64) -> Result<()> {
+    if len > MAX_ENTRY_UNCOMPRESSED_BYTES {
+        return Err(EpubError::TooLarge {
+            detail: format!(
+                "ZIP entry '{path}' exceeds maximum allowed uncompressed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
+            ),
+        });
+    }
+    *total_bytes = total_bytes
+        .checked_add(len)
+        .ok_or_else(|| EpubError::TooLarge {
+            detail: "EPUB total uncompressed size overflowed".to_string(),
+        })?;
+    if *total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
+        return Err(EpubError::TooLarge {
+            detail: format!(
+                "EPUB archive exceeds maximum allowed total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// Returns the URI scheme (RFC 3986, >= 2 chars so Windows drive letters such
+/// as `C:\` still go through path validation) before any `/`, `\`, `?`, or `#`.
+fn uri_scheme(href: &str) -> Option<&str> {
+    let colon = href.find(':')?;
+    let candidate = &href[..colon];
+    if candidate.len() < 2 || candidate.contains(['/', '\\', '?', '#']) {
+        return None;
+    }
+    let mut bytes = candidate.bytes();
+    let first = bytes.next()?;
+    if !first.is_ascii_alphabetic() {
+        return None;
+    }
+    if bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')) {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
 fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
     writer: W,
     entries: &BTreeMap<String, Vec<u8>>,
     override_entry: Option<(&str, &[u8])>,
 ) -> Result<usize> {
-    let mut zip = ZipWriter::new(writer);
+    let mut zip = ZipWriter::new(BufWriter::new(writer));
 
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     zip.start_file("mimetype", stored)?;
@@ -1348,7 +1366,7 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
     let mut total_bytes = 0u64;
     let mut count = 1usize;
 
-    let write_one = |zip: &mut ZipWriter<W>,
+    let write_one = |zip: &mut ZipWriter<BufWriter<W>>,
                      seen_lower: &mut BTreeSet<String>,
                      total_bytes: &mut u64,
                      count: &mut usize,
@@ -1358,48 +1376,8 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
         if path == "mimetype" {
             return Ok(());
         }
-        if path.eq_ignore_ascii_case("mimetype") {
-            return Err(EpubError::UnsafePath {
-                path: path.to_string(),
-            });
-        }
-        if !is_safe_zip_path(path) {
-            return Err(EpubError::UnsafePath {
-                path: path.to_string(),
-            });
-        }
-        if !seen_lower.insert(path.to_lowercase()) {
-            return Err(EpubError::DuplicateEntry {
-                path: path.to_string(),
-            });
-        }
-        if *count >= MAX_ARCHIVE_ENTRIES {
-            return Err(EpubError::TooLarge {
-                detail: format!(
-                    "EPUB archive contains too many entries (max {MAX_ARCHIVE_ENTRIES})"
-                ),
-            });
-        }
-        let len = data.len() as u64;
-        if len > MAX_ENTRY_UNCOMPRESSED_BYTES {
-            return Err(EpubError::TooLarge {
-                detail: format!(
-                    "ZIP entry '{path}' exceeds maximum allowed uncompressed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
-                ),
-            });
-        }
-        *total_bytes = total_bytes
-            .checked_add(len)
-            .ok_or_else(|| EpubError::TooLarge {
-                detail: "EPUB total uncompressed size overflowed".to_string(),
-            })?;
-        if *total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
-            return Err(EpubError::TooLarge {
-                detail: format!(
-                    "EPUB archive exceeds maximum allowed total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
-                ),
-            });
-        }
+        validate_zip_entry_header(path, *count, seen_lower)?;
+        track_zip_entry_bytes(path, data.len() as u64, total_bytes)?;
         zip.start_file(path, entry_options(path))?;
         zip.write_all(data)?;
         *count += 1;
@@ -1437,7 +1415,8 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
         }
     }
 
-    zip.finish()?;
+    let mut buf = zip.finish()?;
+    buf.flush()?;
     Ok(count)
 }
 

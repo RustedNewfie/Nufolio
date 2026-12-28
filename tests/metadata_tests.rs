@@ -269,3 +269,43 @@ fn preserves_raw_version_and_updates_all_dcterms_modified() {
     assert!(out.contains(r#"version="3.2""#), "got: {out}");
     assert_eq!(out.matches("2026-12-28T12:00:00Z").count(), 2);
 }
+
+#[test]
+fn imp17_resolves_custom_dc_prefix_and_foreign_namespace_elements() {
+    let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dublin="http://purl.org/dc/elements/1.1/" xmlns:ext="https://example.com/ext">
+    <dublin:identifier id="uid">urn:uuid:ns-test</dublin:identifier>
+    <dublin:title>Custom Prefix Book</dublin:title>
+    <dublin:language>en</dublin:language>
+    <ext:meta>foreign meta</ext:meta>
+    <ext:link href="https://example.com"/>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#;
+    let doc = parse_opf_document(xml.as_bytes()).unwrap();
+    assert_eq!(doc.metadata[1].kind, MetaKind::DublinCore);
+    assert_eq!(doc.metadata[1].value, "Custom Prefix Book");
+    assert_eq!(doc.metadata[3].kind, MetaKind::Other);
+    assert_eq!(doc.metadata[4].kind, MetaKind::Other);
+}
+
+#[test]
+fn imp16_rejects_excessive_opf_attributes_and_invalid_raw_section_chars() {
+    let mut attrs = String::new();
+    for i in 0..260 {
+        attrs.push_str(&format!(" a{i}=\"v\""));
+    }
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata><dc:title xmlns:dc="http://purl.org/dc/elements/1.1/"{attrs}>T</dc:title></metadata><manifest/><spine/></package>"#
+    );
+    assert!(parse_opf_document(xml.as_bytes()).is_err());
+
+    let mut doc = parse_opf_document(SAMPLE_OPF_3.as_bytes()).unwrap();
+    doc.spine_raw = "<spine><itemref idref=\"ch1\"/>\u{0007}</spine>".to_string();
+    assert!(serialize_opf_document(&doc).is_err());
+}
+
