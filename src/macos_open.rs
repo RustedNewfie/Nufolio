@@ -35,10 +35,11 @@ static REPAINT_CTX: OnceLock<egui::Context> = OnceLock::new();
 
 /// Paths received from Finder since the last call.
 pub fn take_pending() -> Vec<PathBuf> {
-    PENDING
-        .lock()
-        .map(|mut queue| std::mem::take(&mut *queue))
-        .unwrap_or_default()
+    let mut queue = PENDING.lock().unwrap_or_else(|e| {
+        eprintln!("nufolio: macOS open queue mutex was poisoned; recovering");
+        e.into_inner()
+    });
+    std::mem::take(&mut *queue)
 }
 
 /// Remember the egui context so the Apple Event handler can wake the UI.
@@ -46,8 +47,25 @@ pub fn set_repaint_ctx(ctx: egui::Context) {
     let _ = REPAINT_CTX.set(ctx);
 }
 
+fn is_epub_path(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
+}
+
 fn queue_path(path: PathBuf) {
-    if let Ok(mut queue) = PENDING.lock() {
+    if !is_epub_path(&path) {
+        eprintln!(
+            "nufolio: ignoring non-EPUB file from macOS open event: {}",
+            path.display()
+        );
+        return;
+    }
+    {
+        let mut queue = PENDING.lock().unwrap_or_else(|e| {
+            eprintln!("nufolio: macOS open queue mutex was poisoned; recovering");
+            e.into_inner()
+        });
         queue.push(path);
     }
     if let Some(ctx) = REPAINT_CTX.get() {
@@ -138,14 +156,36 @@ extern "C" fn delegate_open_files(
     _this: &AnyObject,
     _sel: Sel,
     _app: &AnyObject,
-    filenames: &AnyObject,
+    filenames: *const AnyObject,
 ) {
-    // SAFETY: AppKit passes an NSArray<NSString*> of paths.
+    if filenames.is_null() {
+        return;
+    }
+    let (Some(ns_array_cls), Some(ns_string_cls)) =
+        (AnyClass::get(c"NSArray"), AnyClass::get(c"NSString"))
+    else {
+        return;
+    };
+    // SAFETY: checked non-null and verified class membership via isKindOfClass:
+    // before reading count/elements or dereferencing as NSString.
     unsafe {
+        let is_array: Bool = msg_send![filenames, isKindOfClass: ns_array_cls];
+        if !is_array.as_bool() {
+            eprintln!("nufolio: application:openFiles: received non-NSArray payload");
+            return;
+        }
         let count: usize = msg_send![filenames, count];
         for index in 0..count {
-            let item: &NSString = msg_send![filenames, objectAtIndex: index];
-            queue_path(PathBuf::from(item.to_string()));
+            let item: *const AnyObject = msg_send![filenames, objectAtIndex: index];
+            if item.is_null() {
+                continue;
+            }
+            let is_string: Bool = msg_send![item, isKindOfClass: ns_string_cls];
+            if !is_string.as_bool() {
+                continue;
+            }
+            let ns_str: &NSString = &*(item as *const NSString);
+            queue_path(PathBuf::from(ns_str.to_string()));
         }
     }
 }
@@ -155,36 +195,62 @@ extern "C" fn delegate_open_file(
     _this: &AnyObject,
     _sel: Sel,
     _app: &AnyObject,
-    filename: &NSString,
+    filename: *const AnyObject,
 ) -> Bool {
-    queue_path(PathBuf::from(filename.to_string()));
+    if filename.is_null() {
+        return Bool::NO;
+    }
+    let Some(ns_string_cls) = AnyClass::get(c"NSString") else {
+        return Bool::NO;
+    };
+    // SAFETY: checked non-null and verified NSString class membership.
+    unsafe {
+        let is_string: Bool = msg_send![filename, isKindOfClass: ns_string_cls];
+        if !is_string.as_bool() {
+            return Bool::NO;
+        }
+        let ns_str: &NSString = &*(filename as *const NSString);
+        let path = PathBuf::from(ns_str.to_string());
+        if !is_epub_path(&path) {
+            return Bool::NO;
+        }
+        queue_path(path);
+    }
     Bool::YES
 }
 
 fn inject_delegate_open_methods() {
     let Some(class) = AnyClass::get(c"WinitApplicationDelegate") else {
+        eprintln!("nufolio: WinitApplicationDelegate class not found; Finder open hooks skipped");
         return;
     };
     // SAFETY: signatures match NSApplicationDelegate's optional
     // application:openFiles: (v@:@@) and application:openFile: (B@:@@);
-    // class_addMethod is a no-op if the method already exists.
+    // class_addMethod returns false if the method already exists.
     unsafe {
-        ffi::class_addMethod(
+        let added_files = ffi::class_addMethod(
             class as *const AnyClass as *mut AnyClass,
             sel!(application:openFiles:),
-            std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, &AnyObject), Imp>(
+            std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, *const AnyObject), Imp>(
                 delegate_open_files,
             ),
             c"v@:@@".as_ptr(),
         );
-        ffi::class_addMethod(
+        if !added_files.as_bool() {
+            eprintln!("nufolio: application:openFiles: already present on delegate");
+        }
+        let added_file = ffi::class_addMethod(
             class as *const AnyClass as *mut AnyClass,
             sel!(application:openFile:),
-            std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, &NSString) -> Bool, Imp>(
-                delegate_open_file,
-            ),
+            std::mem::transmute::<
+                extern "C" fn(&AnyObject, Sel, &AnyObject, *const AnyObject) -> Bool,
+                Imp,
+            >(delegate_open_file),
             c"B@:@@".as_ptr(),
         );
+        if !added_file.as_bool() {
+            eprintln!("nufolio: application:openFile: already present on delegate");
+        }
     }
 }
 

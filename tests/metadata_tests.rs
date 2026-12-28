@@ -234,3 +234,38 @@ fn preserves_extra_manifest_attrs_bindings_and_nested_collections() {
     assert!(out2.contains("<bindings>"));
     assert!(out2.contains("<collection role=\"sub-set\">"));
 }
+
+#[test]
+fn rejects_invalid_xml_qnames_on_serialize() {
+    let mut doc = parse_opf_document(SAMPLE_OPF_3.as_bytes()).unwrap();
+    let uid = doc.alloc_uid();
+    doc.metadata.push(MetaEntry::new_dc(uid, "dc:bad tag", "x"));
+    assert!(serialize_opf_document(&doc).is_err());
+
+    doc.metadata.pop();
+    doc.metadata[0]
+        .attrs
+        .insert("bad=attr".to_string(), "val".to_string());
+    assert!(serialize_opf_document(&doc).is_err());
+}
+
+#[test]
+fn preserves_raw_version_and_updates_all_dcterms_modified() {
+    let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.2" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:v32</dc:identifier>
+    <dc:title>Version 3.2</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2020-01-01T00:00:00Z</meta>
+    <meta property="dcterms:modified">2021-01-01T00:00:00Z</meta>
+  </metadata>
+  <manifest/>
+  <spine/>
+</package>"#;
+    let mut doc = parse_opf_document(xml.as_bytes()).unwrap();
+    doc.set_modified_timestamp("2026-12-28T12:00:00Z");
+    let out = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
+    assert!(out.contains(r#"version="3.2""#), "got: {out}");
+    assert_eq!(out.matches("2026-12-28T12:00:00Z").count(), 2);
+}

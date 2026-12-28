@@ -4,7 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
-bundle_version="${BUNDLE_VERSION:-1}"
+numeric_version="${version%%-*}"
+bundle_version="${BUNDLE_VERSION:-${GITHUB_RUN_NUMBER:-$numeric_version}}"
 dist_dir="dist"
 stage_root="$(mktemp -d "${TMPDIR:-/tmp}/nufolio-dmg.XXXXXX")"
 attached_dev=""

@@ -135,14 +135,17 @@ impl OpfDocument {
         &self.extra_sections_raw
     }
 
-    /// Updates or inserts EPUB 3 `dcterms:modified` in strict UTC `YYYY-MM-DDThh:mm:ssZ` format.
+    /// Updates all EPUB 3 `dcterms:modified` entries (or inserts one if absent)
+    /// in strict UTC `YYYY-MM-DDThh:mm:ssZ` format.
     pub fn set_modified_timestamp(&mut self, iso_utc: &str) {
-        if let Some(entry) = self
-            .metadata
-            .iter_mut()
-            .find(|m| m.kind == MetaKind::Meta && m.property() == Some("dcterms:modified"))
-        {
-            entry.value = iso_utc.to_string();
+        let mut updated = false;
+        for entry in &mut self.metadata {
+            if entry.kind == MetaKind::Meta && entry.property() == Some("dcterms:modified") {
+                entry.value = iso_utc.to_string();
+                updated = true;
+            }
+        }
+        if updated {
             return;
         }
         if self.version == EpubVersion::V3 {
@@ -555,7 +558,8 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
         EpubError::invalid_opf("OPF XML parse error: missing required <spine> element")
     })?;
 
-    // NO-11: normalize version; missing becomes 3.0, unknown majors reject.
+    // NO-11 / AUD-13: parse and validate version; preserve original version
+    // string (e.g. "3.2", "2.0.1") for lossless round-trip. Missing becomes "3.0".
     let raw_version = package_attrs
         .get("version")
         .cloned()
@@ -563,7 +567,9 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
     let version = EpubVersion::parse_opf_version(&raw_version).ok_or_else(|| {
         EpubError::invalid_opf(format!("unsupported OPF version '{raw_version}'"))
     })?;
-    package_attrs.insert("version".into(), version.as_str().into());
+    package_attrs
+        .entry("version".into())
+        .or_insert_with(|| version.as_str().into());
 
     if !package_attrs.contains_key("xmlns") {
         package_attrs.insert("xmlns".into(), "http://www.idpf.org/2007/opf".into());
@@ -616,8 +622,20 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
                 continue;
             }
         }
+        if !crate::types::is_valid_xml_qname(&entry.name) {
+            return Err(EpubError::invalid_opf(format!(
+                "Invalid XML element name '{}'",
+                entry.name
+            )));
+        }
         let mut el = BytesStart::new(entry.name.as_str());
         for (k, v) in &entry.attrs {
+            if !crate::types::is_valid_xml_qname(k) {
+                return Err(EpubError::invalid_opf(format!(
+                    "Invalid XML attribute name '{k}' on <{}>",
+                    entry.name
+                )));
+            }
             el.push_attribute((k.as_str(), v.as_str()));
         }
         if entry.value.is_empty() && entry.kind != MetaKind::DublinCore {

@@ -17,6 +17,7 @@ if (-not $versionLine) {
   throw "Failed to read version from Cargo.toml"
 }
 $Version = $versionLine.Matches[0].Groups[1].Value
+$NumericVersion = ($Version -split '-', 2)[0]
 
 Write-Host "Building Nufolio v$Version for $Target..."
 
@@ -78,7 +79,7 @@ if (-not $Iscc) {
 }
 
 $IssPath = Join-Path $RepoRoot "installer\windows\nufolio.iss"
-& $Iscc "/DAppVersion=$Version" "/DExePath=$ExePath" $IssPath
+& $Iscc "/DAppVersion=$Version" "/DNumericVersion=$NumericVersion" "/DExePath=$ExePath" $IssPath
 if ($LASTEXITCODE -ne 0) {
   throw "ISCC.exe failed with exit code $LASTEXITCODE"
 }

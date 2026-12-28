@@ -236,3 +236,52 @@ fn meta_picker_items_create_sigil_entries() {
         "opf:custom-thing"
     );
 }
+
+#[test]
+fn xml_name_validators_reject_invalid_markup_chars() {
+    use nufolio_epub_editor::types::{is_valid_xml_ncname, is_valid_xml_qname};
+    assert!(is_valid_xml_ncname("rating"));
+    assert!(is_valid_xml_ncname("_custom-1.2"));
+    assert!(is_valid_xml_ncname("bücher"));
+    assert!(!is_valid_xml_ncname(""));
+    assert!(!is_valid_xml_ncname("1bad"));
+    assert!(!is_valid_xml_ncname("foo bar"));
+    assert!(!is_valid_xml_ncname("a<b"));
+    assert!(!is_valid_xml_ncname("a=b"));
+    assert!(!is_valid_xml_ncname("dc:title"));
+
+    assert!(is_valid_xml_qname("id"));
+    assert!(is_valid_xml_qname("opf:scheme"));
+    assert!(is_valid_xml_qname("xml:lang"));
+    assert!(!is_valid_xml_qname(""));
+    assert!(!is_valid_xml_qname(":local"));
+    assert!(!is_valid_xml_qname("prefix:"));
+    assert!(!is_valid_xml_qname("a:b:c"));
+    assert!(!is_valid_xml_qname("opf:bad attr"));
+}
+
+#[test]
+fn is_safe_zip_path_rejects_control_chars_dot_segments_and_trailing_slash() {
+    assert!(!is_safe_zip_path("OEBPS/bad\nname.xhtml"));
+    assert!(!is_safe_zip_path("OEBPS/bad\rname.xhtml"));
+    assert!(!is_safe_zip_path("OEBPS/bad\tname.xhtml"));
+    assert!(!is_safe_zip_path("./OEBPS/content.opf"));
+    assert!(!is_safe_zip_path("OEBPS/./content.opf"));
+    assert!(!is_safe_zip_path("OEBPS/images/"));
+}
+
+#[test]
+fn new_uuid_v4_sets_rfc_version_and_variant_bits() {
+    use nufolio_epub_editor::types::new_uuid_v4;
+    for _ in 0..16 {
+        let u = new_uuid_v4();
+        assert_eq!(u.len(), 36);
+        assert_eq!(u.as_bytes()[14], b'4', "version nibble: {u}");
+        assert!(
+            matches!(u.as_bytes()[19], b'8' | b'9' | b'a' | b'b'),
+            "variant nibble: {u}"
+        );
+    }
+    let handle = std::thread::spawn(new_uuid_v4);
+    assert_ne!(new_uuid_v4(), handle.join().unwrap());
+}

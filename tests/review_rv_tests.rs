@@ -532,3 +532,43 @@ fn rev08_nested_empty_inline_element_adds_word_separator() {
     assert_eq!(opf.first_dc("dc:description"), Some("One Two"));
     assert!(opf.nested_flatten_warnings().is_empty());
 }
+
+#[test]
+fn aud02_svg_allows_entity_literal_in_text_and_comment_but_rejects_dtd_entity() {
+    let prose_svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><!-- <!ENTITY example> --><text>Literal &lt;!ENTITY</text></svg>"#;
+    assert!(validate_imported_image("image/svg+xml", prose_svg).is_ok());
+
+    let dtd_entity_svg = br#"<!DOCTYPE svg [ <!ENTITY xxe "boom"> ]><svg xmlns="http://www.w3.org/2000/svg"/>"#;
+    assert!(validate_imported_image("image/svg+xml", dtd_entity_svg).is_err());
+}
+
+#[test]
+fn aud18_extract_refs_handles_srcset_css_import_and_style_boundary() {
+    let xhtml = r#"
+    <style>
+      @import "../styles/theme.css";
+      /* fake close </stylefoo> */
+      .hero { background: url("../images/after-fake.png"); }
+    </style>
+    <img srcset="../images/small.png 1x, ../images/large.png 2x"/>
+    "#;
+    let refs = extract_document_references("OEBPS/text/ch1.xhtml", xhtml);
+    assert!(refs.contains(&"OEBPS/styles/theme.css".to_string()));
+    assert!(refs.contains(&"OEBPS/images/after-fake.png".to_string()));
+    assert!(refs.contains(&"OEBPS/images/small.png".to_string()));
+    assert!(refs.contains(&"OEBPS/images/large.png".to_string()));
+}
+
+#[test]
+fn aud11_reference_index_decodes_utf16le_xhtml() {
+    use nufolio_epub_editor::cover::ReferenceIndex;
+    let xhtml = r#"<html><body><img src="../images/utf16.png"/></body></html>"#;
+    let mut bytes = vec![0xFF, 0xFE];
+    for unit in xhtml.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    let mut entries = BTreeMap::new();
+    entries.insert("OEBPS/text/ch1.xhtml".to_string(), bytes);
+    let idx = ReferenceIndex::build(&entries);
+    assert_eq!(idx.count_for("OEBPS/images/utf16.png"), 1);
+}

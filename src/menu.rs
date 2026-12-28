@@ -23,6 +23,8 @@ pub struct NativeMenu {
     edit_submenu: Option<muda::Submenu>,
     about_item: muda::MenuItem,
     settings_item: muda::MenuItem,
+    hide_item: muda::PredefinedMenuItem,
+    quit_item: muda::PredefinedMenuItem,
     open_item: muda::MenuItem,
     save_item: muda::MenuItem,
     save_as_item: muda::MenuItem,
@@ -63,6 +65,8 @@ impl NativeMenu {
     pub fn update_labels(&self, tr: &crate::i18n::Translations) {
         self.about_item.set_text(tr.about_title);
         self.settings_item.set_text(tr.menu_settings);
+        self.hide_item.set_text(tr.menu_hide);
+        self.quit_item.set_text(tr.menu_quit);
         self.file_submenu.set_text(tr.menu_file);
         self.open_item.set_text(format!("{}…", tr.btn_open_epub));
         self.save_item.set_text(tr.btn_save);
@@ -89,6 +93,8 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
     let settings_item = MenuItem::new(tr.menu_settings, true, None);
     let settings_id = settings_item.id().clone();
 
+    let hide_item = PredefinedMenuItem::hide(Some(tr.menu_hide));
+    let quit_item = PredefinedMenuItem::quit(Some(tr.menu_quit));
     let app_items: [&dyn muda::IsMenuItem; 11] = [
         &about_item,
         &PredefinedMenuItem::separator(),
@@ -96,11 +102,11 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::services(None),
         &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::hide(Some(tr.menu_hide)),
+        &hide_item,
         &PredefinedMenuItem::hide_others(None),
         &PredefinedMenuItem::show_all(None),
         &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::quit(Some(tr.menu_quit)),
+        &quit_item,
     ];
     for item in app_items {
         if let Err(err) = app_submenu.append(item) {
@@ -172,6 +178,8 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
         edit_submenu,
         about_item,
         settings_item,
+        hide_item,
+        quit_item,
         open_item,
         save_item,
         save_as_item,

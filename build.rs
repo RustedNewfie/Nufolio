@@ -27,7 +27,10 @@ fn embed_windows_resources() -> Result<(), String> {
     let major = env::var("CARGO_PKG_VERSION_MAJOR").unwrap_or_else(|_| "0".into());
     let minor = env::var("CARGO_PKG_VERSION_MINOR").unwrap_or_else(|_| "0".into());
     let patch = env::var("CARGO_PKG_VERSION_PATCH").unwrap_or_else(|_| "0".into());
-    let icon_rc = icon_path.to_string_lossy().replace('\\', "/");
+    let icon_rc = icon_path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .replace('"', "\\\"");
 
     let rc_content = format!(
         r#"1 ICON "{icon_rc}"
@@ -47,7 +50,7 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "RustedNewfie\0"
             VALUE "FileDescription", "Nufolio - EPUB Metadata & Cover Editor\0"
-            VALUE "FileVersion", "{version}.0\0"
+            VALUE "FileVersion", "{major}.{minor}.{patch}.0\0"
             VALUE "InternalName", "nufolio-epub-editor\0"
             VALUE "LegalCopyright", "MIT License - RustedNewfie\0"
             VALUE "OriginalFilename", "nufolio-epub-editor.exe\0"

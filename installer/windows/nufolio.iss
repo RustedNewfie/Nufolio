@@ -4,6 +4,9 @@
 #ifndef AppVersion
   #define AppVersion "0.1.0"
 #endif
+#ifndef NumericVersion
+  #define NumericVersion AppVersion
+#endif
 #ifndef ExePath
   #define ExePath "..\..\target\x86_64-pc-windows-msvc\release\nufolio-epub-editor.exe"
 #endif
@@ -23,7 +26,7 @@ AppPublisher={#AppPublisher}
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}
 AppUpdatesURL=https://github.com/RustedNewfie/Nufolio/releases
-VersionInfoVersion={#AppVersion}.0
+VersionInfoVersion={#NumericVersion}.0
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} Installer
 VersionInfoCompany={#AppPublisher}

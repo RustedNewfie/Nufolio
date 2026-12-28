@@ -239,8 +239,58 @@ pub fn meta_entry_for_item(uid: u64, index: usize, custom_name: &str) -> MetaEnt
     }
 }
 
+/// Validates an XML 1.0 `NCName` (a non-colonized identifier such as a local
+/// element name after `dc:`). Rejects whitespace, markup delimiters, leading
+/// digits/punctuation, and colons.
+pub fn is_valid_xml_ncname(name: &str) -> bool {
+    fn is_name_start(c: char) -> bool {
+        c.is_ascii_alphabetic()
+            || c == '_'
+            || matches!(
+                c as u32,
+                0xC0..=0xD6
+                    | 0xD8..=0xF6
+                    | 0xF8..=0x2FF
+                    | 0x370..=0x37D
+                    | 0x37F..=0x1FFF
+                    | 0x200C..=0x200D
+                    | 0x2070..=0x218F
+                    | 0x2C00..=0x2FEF
+                    | 0x3001..=0xD7FF
+                    | 0xF900..=0xFDCF
+                    | 0xFDF0..=0xFFFD
+                    | 0x10000..=0xEFFFF
+            )
+    }
+    fn is_name_char(c: char) -> bool {
+        is_name_start(c)
+            || c.is_ascii_digit()
+            || c == '-'
+            || c == '.'
+            || matches!(c as u32, 0xB7 | 0x0300..=0x036F | 0x203F..=0x2040)
+    }
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    is_name_start(first) && chars.all(is_name_char)
+}
+
+/// Validates an XML 1.0 qualified name (`NCName` or `prefix:NCName`) suitable
+/// for OPF metadata element and attribute names.
+pub fn is_valid_xml_qname(name: &str) -> bool {
+    match name.split_once(':') {
+        Some((prefix, local)) => {
+            !local.contains(':') && is_valid_xml_ncname(prefix) && is_valid_xml_ncname(local)
+        }
+        None => is_valid_xml_ncname(name),
+    }
+}
+
 /// Attribute name set by "Add Property" picker item `index` (Sigil order).
 /// `custom_name` is only used for the Custom Attribute item.
+/// Note: both index 1 ("Custom Scheme") and index 6 ("Scheme") intentionally
+/// map to `opf:scheme` to preserve Sigil picker parity and 44-locale array layout.
 pub fn property_attr_for_item(index: usize, custom_name: &str) -> String {
     match index {
         0 => {
@@ -261,18 +311,33 @@ pub fn property_attr_for_item(index: usize, custom_name: &str) -> String {
     }
 }
 
-/// Random UUID v4 without an extra dependency (time + pid + counter hashed
-/// with a splitmix64-style mixer; uniqueness is what matters here).
+/// Random UUID v4 without an extra dependency: mixes OS-seeded `RandomState`
+/// entropy with time + pid + atomic counter via splitmix64.
 pub fn new_uuid_v4() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);
-    let mut state = nanos
-        ^ (std::process::id() as u64).rotate_left(32)
-        ^ COUNTER.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let seed_a = {
+        let mut h = RandomState::new().build_hasher();
+        h.write_u64(nanos);
+        h.write_u64(seq);
+        h.finish()
+    };
+    let seed_b = {
+        let mut h = RandomState::new().build_hasher();
+        h.write_u32(std::process::id());
+        h.write_u64(nanos.rotate_left(17));
+        h.finish()
+    };
+    let mut state = seed_a
+        ^ seed_b.rotate_left(13)
+        ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let mut next = move || {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = state;
@@ -280,19 +345,15 @@ pub fn new_uuid_v4() -> String {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     };
-    let mut bytes = [0u8; 16];
-    bytes[..8].copy_from_slice(&next().to_be_bytes());
-    bytes[8..].copy_from_slice(&next().to_be_bytes());
-    bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
-    bytes[8] = (bytes[8] & 0x3f) | 0x80; // variant 10xx
-    let h: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let mut b = [0u8; 16];
+    b[..8].copy_from_slice(&next().to_be_bytes());
+    b[8..].copy_from_slice(&next().to_be_bytes());
+    b[6] = (b[6] & 0x0f) | 0x40; // version 4
+    b[8] = (b[8] & 0x3f) | 0x80; // variant 10xx
     format!(
-        "{}-{}-{}-{}-{}",
-        h[0..4].join(""),
-        h[4..6].join(""),
-        h[6..8].join(""),
-        h[8..10].join(""),
-        h[10..16].join("")
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+        b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
     )
 }
 
@@ -487,7 +548,10 @@ pub fn load_saved_prefs() -> Prefs {
 
 pub fn save_prefs(prefs: &Prefs) -> std::io::Result<()> {
     let Some(path) = prefs_path() else {
-        return Ok(());
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "Unable to determine preferences directory",
+        ));
     };
     save_prefs_to(&path, prefs)
 }
@@ -511,7 +575,10 @@ pub fn save_prefs_to(path: &Path, prefs: &Prefs) -> std::io::Result<()> {
 
 /// Guards against POSIX and Windows backslash/drive-letter ZIP path traversal (carried over from Nuflow).
 pub fn is_safe_zip_path(raw: &str) -> bool {
-    if raw.is_empty() || raw.contains('\0') || raw.contains('\\') {
+    if raw.is_empty() || raw.contains('\\') || raw.ends_with('/') {
+        return false;
+    }
+    if raw.bytes().any(|b| b < 0x20 || b == 0x7F) {
         return false;
     }
     if raw.starts_with('/') {
@@ -521,7 +588,7 @@ pub fn is_safe_zip_path(raw: &str) -> bool {
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return false;
     }
-    !raw.split('/').any(|seg| seg == "..")
+    !raw.split('/').any(|seg| seg == ".." || seg == ".")
 }
 
 fn hex_val(byte: u8) -> Option<u8> {
@@ -734,9 +801,16 @@ impl ValidationIssue {
                 fill(tr.validation_missing_file, &[("path", path)])
             }
             Self::DanglingCover { id } => fill(tr.validation_dangling_cover, &[("id", id)]),
-            Self::DanglingUniqueIdentifier { uid } => {
-                fill(tr.validation_dangling_unique_id, &[("uid", uid)])
-            }
+            Self::DanglingUniqueIdentifier { uid } => fill(
+                tr.validation_dangling_unique_id,
+                &[
+                    ("uid", uid),
+                    ("tab", tr.tab_all_tags),
+                    ("add_prop", tr.btn_add_property),
+                    ("id_attr", tr.prop_item_names[4]),
+                    ("fix", tr.validation_fix),
+                ],
+            ),
         }
     }
 }

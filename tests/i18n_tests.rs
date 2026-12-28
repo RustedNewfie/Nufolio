@@ -49,3 +49,26 @@ fn parses_macos_apple_languages_plist_output() {
         Some(Language::Fr)
     );
 }
+
+#[test]
+fn dangling_unique_id_message_uses_localized_placeholders() {
+    use nufolio_epub_editor::types::ValidationIssue;
+    let issue = ValidationIssue::DanglingUniqueIdentifier {
+        uid: "bookid".into(),
+    };
+    for lang in Language::ALL {
+        let tr = lang.tr();
+        assert!(
+            !tr.validation_dangling_unique_id.contains("All Tags"),
+            "{lang:?} still hardcodes All Tags"
+        );
+        assert!(
+            !tr.validation_dangling_unique_id
+                .contains("Add Property -> Id Attribute"),
+            "{lang:?} still hardcodes Add Property -> Id Attribute"
+        );
+        let msg = issue.localize(tr);
+        assert!(msg.contains("bookid"), "{lang:?} dropped uid");
+        assert!(msg.contains(tr.tab_all_tags), "{lang:?} missing tab label");
+    }
+}

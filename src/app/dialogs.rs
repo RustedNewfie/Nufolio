@@ -8,8 +8,9 @@ use crate::{
     error::EpubError,
     i18n,
     types::{
-        meta_entry_for_item, property_attr_for_item, save_prefs, AppTheme, Prefs, APP_NAME,
-        AUTHOR_EMAIL, AUTHOR_WEBSITE, META_PICKER_CUSTOM, PROP_PICKER_CUSTOM,
+        is_valid_xml_ncname, is_valid_xml_qname, meta_entry_for_item, property_attr_for_item,
+        save_prefs, AppTheme, Prefs, APP_NAME, AUTHOR_EMAIL, AUTHOR_WEBSITE, META_PICKER_CUSTOM,
+        PROP_PICKER_CUSTOM,
     },
 };
 use eframe::egui;
@@ -358,9 +359,17 @@ impl App {
             return;
         }
         let tr = self.lang.tr();
+        let is_dark = self.prefs.theme.is_dark();
         let mut open = true;
         let mut confirmed = false;
+        let mut double_clicked_idx: Option<usize> = None;
         let mut cancelled = false;
+        let any_checked = self.add_meta_checked.iter().any(|&c| c);
+        let custom_active = self.add_meta_checked[META_PICKER_CUSTOM]
+            || (!any_checked && self.add_meta_selected == META_PICKER_CUSTOM);
+        let custom_trimmed = self.add_meta_custom.trim().trim_start_matches("dc:");
+        let custom_invalid =
+            custom_active && !custom_trimmed.is_empty() && !is_valid_xml_ncname(custom_trimmed);
         egui::Window::new(tr.add_metadata_title)
             .collapsible(false)
             .resizable(false)
@@ -373,49 +382,67 @@ impl App {
                     .max_height(320.0)
                     .show(ui, |ui| {
                         let row_width = ui.available_width();
+                        let row_h = ui.spacing().interact_size.y;
                         for (idx, name) in tr.meta_item_names.iter().enumerate() {
-                            let label = if self.add_meta_checked[idx] {
-                                format!("[x] {name}")
-                            } else {
-                                format!("[ ] {name}")
-                            };
-                            let resp = ui.add_sized(
-                                [row_width, ui.spacing().interact_size.y],
-                                egui::Button::selectable(
-                                    self.add_meta_checked[idx] || self.add_meta_selected == idx,
-                                    label,
-                                ),
-                            );
-                            if resp.clicked() {
-                                self.add_meta_selected = idx;
-                                self.add_meta_checked[idx] = !self.add_meta_checked[idx];
-                            }
-                            if resp.double_clicked() {
-                                self.add_meta_selected = idx;
-                                self.add_meta_checked[idx] = true;
-                                confirmed = true;
-                            }
+                            ui.horizontal(|ui| {
+                                let cb = ui.checkbox(&mut self.add_meta_checked[idx], "");
+                                let cb_label = (*name).to_string();
+                                cb.widget_info(move || {
+                                    egui::WidgetInfo::labeled(
+                                        egui::accesskit::Role::CheckBox,
+                                        true,
+                                        cb_label.clone(),
+                                    )
+                                });
+                                if cb.changed() {
+                                    self.add_meta_selected = idx;
+                                }
+                                let resp = ui.add_sized(
+                                    [(row_width - 30.0).max(120.0), row_h],
+                                    egui::Button::selectable(self.add_meta_selected == idx, *name),
+                                );
+                                if resp.clicked() {
+                                    self.add_meta_selected = idx;
+                                }
+                                if resp.double_clicked() {
+                                    self.add_meta_selected = idx;
+                                    double_clicked_idx = Some(idx);
+                                }
+                            });
                         }
                     });
                 ui.add_space(6.0);
-                ui.label(tr.meta_item_descs[self.add_meta_selected]);
-                if self.add_meta_checked[META_PICKER_CUSTOM] {
+                ui.label(
+                    tr.meta_item_descs
+                        .get(self.add_meta_selected)
+                        .copied()
+                        .unwrap_or(""),
+                );
+                if custom_active {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.label(tr.label_custom_name);
+                        let label_resp = ui.label(tr.label_custom_name);
                         ui.add(
                             egui::TextEdit::singleline(&mut self.add_meta_custom)
                                 .hint_text("custom"),
-                        );
+                        )
+                        .labelled_by(label_resp.id);
                     });
+                    if custom_invalid {
+                        ui.colored_label(
+                            log_line_color(LogKind::Error, is_dark),
+                            "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+                        );
+                    }
                 }
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     if ui.button(tr.btn_cancel).clicked() {
                         cancelled = true;
                     }
+                    let ok_enabled = !custom_invalid;
                     if ui
-                        .add(primary_icon_button(None, tr.btn_ok, ui, true))
+                        .add_enabled(ok_enabled, primary_icon_button(None, tr.btn_ok, ui, ok_enabled))
                         .clicked()
                     {
                         confirmed = true;
@@ -424,7 +451,27 @@ impl App {
             });
         let esc = handle_escape
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if confirmed {
+        if let Some(idx) = double_clicked_idx {
+            if !(idx == META_PICKER_CUSTOM
+                && !custom_trimmed.is_empty()
+                && !is_valid_xml_ncname(custom_trimmed))
+            {
+                let custom = self.add_meta_custom.clone();
+                if let Some(book) = self.book.as_mut() {
+                    let mut new_uid = None;
+                    book.edit_opf(|opf| {
+                        let uid = opf.alloc_uid();
+                        new_uid = Some(uid);
+                        opf.metadata.push(meta_entry_for_item(uid, idx, &custom));
+                    });
+                    self.selected_entry_uid = new_uid;
+                }
+                self.show_add_metadata = false;
+                self.add_meta_selected = 0;
+                self.add_meta_checked = [false; crate::types::META_PICKER_ITEMS];
+                self.add_meta_custom.clear();
+            }
+        } else if confirmed && !custom_invalid {
             let mut items: Vec<usize> = self
                 .add_meta_checked
                 .iter()
@@ -448,8 +495,14 @@ impl App {
                 self.selected_entry_uid = new_uid;
             }
             self.show_add_metadata = false;
+            self.add_meta_selected = 0;
+            self.add_meta_checked = [false; crate::types::META_PICKER_ITEMS];
+            self.add_meta_custom.clear();
         } else if cancelled || esc || !open {
             self.show_add_metadata = false;
+            self.add_meta_selected = 0;
+            self.add_meta_checked = [false; crate::types::META_PICKER_ITEMS];
+            self.add_meta_custom.clear();
         }
     }
 
@@ -459,9 +512,17 @@ impl App {
             return;
         }
         let tr = self.lang.tr();
+        let is_dark = self.prefs.theme.is_dark();
         let mut open = true;
         let mut confirmed = false;
+        let mut double_clicked_idx: Option<usize> = None;
         let mut cancelled = false;
+        let any_checked = self.add_prop_checked.iter().any(|&c| c);
+        let custom_active = self.add_prop_checked[PROP_PICKER_CUSTOM]
+            || (!any_checked && self.add_prop_selected == PROP_PICKER_CUSTOM);
+        let custom_trimmed = self.add_prop_custom.trim();
+        let custom_invalid =
+            custom_active && !custom_trimmed.is_empty() && !is_valid_xml_qname(custom_trimmed);
         egui::Window::new(tr.add_property_title)
             .collapsible(false)
             .resizable(false)
@@ -474,49 +535,67 @@ impl App {
                     .max_height(320.0)
                     .show(ui, |ui| {
                         let row_width = ui.available_width();
+                        let row_h = ui.spacing().interact_size.y;
                         for (idx, name) in tr.prop_item_names.iter().enumerate() {
-                            let label = if self.add_prop_checked[idx] {
-                                format!("[x] {name}")
-                            } else {
-                                format!("[ ] {name}")
-                            };
-                            let resp = ui.add_sized(
-                                [row_width, ui.spacing().interact_size.y],
-                                egui::Button::selectable(
-                                    self.add_prop_checked[idx] || self.add_prop_selected == idx,
-                                    label,
-                                ),
-                            );
-                            if resp.clicked() {
-                                self.add_prop_selected = idx;
-                                self.add_prop_checked[idx] = !self.add_prop_checked[idx];
-                            }
-                            if resp.double_clicked() {
-                                self.add_prop_selected = idx;
-                                self.add_prop_checked[idx] = true;
-                                confirmed = true;
-                            }
+                            ui.horizontal(|ui| {
+                                let cb = ui.checkbox(&mut self.add_prop_checked[idx], "");
+                                let cb_label = (*name).to_string();
+                                cb.widget_info(move || {
+                                    egui::WidgetInfo::labeled(
+                                        egui::accesskit::Role::CheckBox,
+                                        true,
+                                        cb_label.clone(),
+                                    )
+                                });
+                                if cb.changed() {
+                                    self.add_prop_selected = idx;
+                                }
+                                let resp = ui.add_sized(
+                                    [(row_width - 30.0).max(120.0), row_h],
+                                    egui::Button::selectable(self.add_prop_selected == idx, *name),
+                                );
+                                if resp.clicked() {
+                                    self.add_prop_selected = idx;
+                                }
+                                if resp.double_clicked() {
+                                    self.add_prop_selected = idx;
+                                    double_clicked_idx = Some(idx);
+                                }
+                            });
                         }
                     });
                 ui.add_space(6.0);
-                ui.label(tr.prop_item_descs[self.add_prop_selected]);
-                if self.add_prop_checked[PROP_PICKER_CUSTOM] {
+                ui.label(
+                    tr.prop_item_descs
+                        .get(self.add_prop_selected)
+                        .copied()
+                        .unwrap_or(""),
+                );
+                if custom_active {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.label(tr.label_custom_name);
+                        let label_resp = ui.label(tr.label_custom_name);
                         ui.add(
                             egui::TextEdit::singleline(&mut self.add_prop_custom)
                                 .hint_text("custom"),
-                        );
+                        )
+                        .labelled_by(label_resp.id);
                     });
+                    if custom_invalid {
+                        ui.colored_label(
+                            log_line_color(LogKind::Error, is_dark),
+                            "Invalid XML attribute name (use valid QName characters).",
+                        );
+                    }
                 }
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     if ui.button(tr.btn_cancel).clicked() {
                         cancelled = true;
                     }
+                    let ok_enabled = !custom_invalid;
                     if ui
-                        .add(primary_icon_button(None, tr.btn_ok, ui, true))
+                        .add_enabled(ok_enabled, primary_icon_button(None, tr.btn_ok, ui, ok_enabled))
                         .clicked()
                     {
                         confirmed = true;
@@ -525,7 +604,25 @@ impl App {
             });
         let esc = handle_escape
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if confirmed {
+        if let Some(idx) = double_clicked_idx {
+            if !(idx == PROP_PICKER_CUSTOM
+                && !custom_trimmed.is_empty()
+                && !is_valid_xml_qname(custom_trimmed))
+            {
+                let attr = property_attr_for_item(idx, &self.add_prop_custom);
+                if let (Some(book), Some(uid)) = (self.book.as_mut(), self.selected_entry_uid) {
+                    book.edit_opf(|opf| {
+                        if let Some(entry) = opf.metadata.iter_mut().find(|e| e.uid == uid) {
+                            entry.attrs.entry(attr).or_default();
+                        }
+                    });
+                }
+                self.show_add_property = false;
+                self.add_prop_selected = 0;
+                self.add_prop_checked = [false; crate::types::PROP_PICKER_ITEMS];
+                self.add_prop_custom.clear();
+            }
+        } else if confirmed && !custom_invalid {
             let mut items: Vec<usize> = self
                 .add_prop_checked
                 .iter()
@@ -550,8 +647,14 @@ impl App {
                 });
             }
             self.show_add_property = false;
+            self.add_prop_selected = 0;
+            self.add_prop_checked = [false; crate::types::PROP_PICKER_ITEMS];
+            self.add_prop_custom.clear();
         } else if cancelled || esc || !open {
             self.show_add_property = false;
+            self.add_prop_selected = 0;
+            self.add_prop_checked = [false; crate::types::PROP_PICKER_ITEMS];
+            self.add_prop_custom.clear();
         }
     }
 }

@@ -4,7 +4,7 @@ use crate::{
     types::{mime_for_image_path, resolve_archive_href, resolve_opf_href, ImageAsset},
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     path::Path,
 };
 
@@ -116,9 +116,10 @@ pub(crate) fn is_referencing_doc(path: &str) -> bool {
 /// resolving relative to `doc_path` through the single href resolver.
 pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     let is_css = doc_path.to_ascii_lowercase().ends_with(".css");
     if is_css {
-        scan_css_urls(doc_path, text, &mut out);
+        scan_css_urls(doc_path, text, &mut out, &mut seen);
         return out;
     }
 
@@ -220,7 +221,7 @@ pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
             }
             let tag_end = j;
             let tag_content = &text[tag_start..tag_end];
-            scan_tag_attributes(doc_path, tag_content, &mut out);
+            scan_tag_attributes(doc_path, tag_content, &mut out, &mut seen);
 
             // Detect <style ...>...</style> blocks so CSS url(...) inside them is scanned.
             let tag_name_end = tag_content
@@ -232,19 +233,19 @@ pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
             if !self_closing && (tag_name == "style" || tag_name.ends_with(":style")) {
                 let rest = &text[i..];
                 let rest_lower = rest.to_ascii_lowercase();
-                let close_end = rest_lower
-                    .find("</style")
-                    .or_else(|| rest_lower.find(&format!("</{tag_name}")));
+                let needle = format!("</{tag_name}");
+                let close_end = find_close_style_tag(&rest_lower, &needle)
+                    .or_else(|| find_close_style_tag(&rest_lower, "</style"));
                 match close_end {
                     Some(pos) => {
                         let style_body = &rest[..pos];
                         let unescaped = unescape_xml_ref_value(style_body);
-                        scan_css_urls(doc_path, &unescaped, &mut out);
+                        scan_css_urls(doc_path, &unescaped, &mut out, &mut seen);
                         i += pos;
                     }
                     None => {
                         let unescaped = unescape_xml_ref_value(rest);
-                        scan_css_urls(doc_path, &unescaped, &mut out);
+                        scan_css_urls(doc_path, &unescaped, &mut out, &mut seen);
                         break;
                     }
                 }
@@ -256,7 +257,29 @@ pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
     out
 }
 
-fn push_resolved_ref(doc_path: &str, raw: &str, out: &mut Vec<String>) {
+fn find_close_style_tag(rest_lower: &str, needle: &str) -> Option<usize> {
+    let mut start = 0usize;
+    while let Some(rel) = rest_lower[start..].find(needle) {
+        let pos = start + rel;
+        let after = pos + needle.len();
+        let valid_boundary = rest_lower
+            .as_bytes()
+            .get(after)
+            .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>');
+        if valid_boundary {
+            return Some(pos);
+        }
+        start = after;
+    }
+    None
+}
+
+fn push_resolved_ref(
+    doc_path: &str,
+    raw: &str,
+    out: &mut Vec<String>,
+    seen: &mut HashSet<String>,
+) {
     let unescaped = unescape_xml_ref_value(raw);
     let cleaned = unescaped.trim().trim_matches(|c| c == '"' || c == '\'');
     if cleaned.is_empty()
@@ -268,7 +291,7 @@ fn push_resolved_ref(doc_path: &str, raw: &str, out: &mut Vec<String>) {
         return;
     }
     if let Some(resolved) = resolve_archive_href(doc_path, cleaned) {
-        if !out.contains(&resolved) {
+        if seen.insert(resolved.clone()) {
             out.push(resolved);
         }
     }
@@ -283,7 +306,12 @@ fn unescape_xml_ref_value(raw: &str) -> String {
         .unwrap_or_else(|_| raw.to_string())
 }
 
-fn scan_tag_attributes(doc_path: &str, tag_content: &str, out: &mut Vec<String>) {
+fn scan_tag_attributes(
+    doc_path: &str,
+    tag_content: &str,
+    out: &mut Vec<String>,
+    seen: &mut HashSet<String>,
+) {
     let bytes = tag_content.as_bytes();
     // Skip tag name.
     let mut i = 0usize;
@@ -338,17 +366,24 @@ fn scan_tag_attributes(doc_path: &str, tag_content: &str, out: &mut Vec<String>)
             &tag_content[val_start..i]
         };
         match attr_name.as_str() {
-            "href" | "xlink:href" | "src" => push_resolved_ref(doc_path, val, out),
+            "href" | "xlink:href" | "src" => push_resolved_ref(doc_path, val, out, seen),
+            "srcset" => {
+                for candidate in val.split(',') {
+                    if let Some(url) = candidate.split_whitespace().next() {
+                        push_resolved_ref(doc_path, url, out, seen);
+                    }
+                }
+            }
             "style" => {
                 let unescaped = unescape_xml_ref_value(val);
-                scan_css_urls(doc_path, &unescaped, out);
+                scan_css_urls(doc_path, &unescaped, out, seen);
             }
             _ => {}
         }
     }
 }
 
-fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>) {
+fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>, seen: &mut HashSet<String>) {
     let bytes = css.as_bytes();
     let lower = css.to_ascii_lowercase();
     let lower_bytes = lower.as_bytes();
@@ -379,6 +414,32 @@ fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>) {
             }
             continue;
         }
+        if lower_bytes[i..].starts_with(b"@import") {
+            let mut j = i + 7;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                let q = bytes[j];
+                let val_start = j + 1;
+                let mut k = val_start;
+                while k < bytes.len() {
+                    if bytes[k] == b'\\' && k + 1 < bytes.len() {
+                        k += 2;
+                        continue;
+                    }
+                    if bytes[k] == q {
+                        break;
+                    }
+                    k += 1;
+                }
+                if k < bytes.len() {
+                    push_resolved_ref(doc_path, &css[val_start..k], out, seen);
+                }
+                i = (k + 1).min(bytes.len());
+                continue;
+            }
+        }
         if lower_bytes[i..].starts_with(b"url(") {
             let prev_ok = i == 0
                 || !(bytes[i - 1].is_ascii_alphanumeric()
@@ -403,7 +464,7 @@ fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>) {
                         k += 1;
                     }
                     let raw = &css[val_start..k];
-                    push_resolved_ref(doc_path, raw, out);
+                    push_resolved_ref(doc_path, raw, out, seen);
                     i = (k + 1).min(bytes.len());
                     while i < bytes.len() && bytes[i] != b')' {
                         i += 1;
@@ -439,9 +500,9 @@ fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>) {
                                 p += 1;
                             }
                             unescaped.push_str(&css[seg_start..k]);
-                            push_resolved_ref(doc_path, &unescaped, out);
+                            push_resolved_ref(doc_path, &unescaped, out, seen);
                         } else {
-                            push_resolved_ref(doc_path, &css[val_start..k], out);
+                            push_resolved_ref(doc_path, &css[val_start..k], out, seen);
                         }
                     }
                     i = (k + 1).min(bytes.len());
@@ -487,7 +548,8 @@ impl ReferenceIndex {
                 continue;
             }
             let Some(data) = read(path) else { continue };
-            let text = String::from_utf8_lossy(&data);
+            let text = crate::metadata::decode_xml_text(&data)
+                .unwrap_or_else(|_| String::from_utf8_lossy(&data).into_owned());
             for target in extract_document_references(path, &text) {
                 *counts.entry(target).or_insert(0) += 1;
             }
@@ -825,7 +887,9 @@ fn avif_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
                                 if &ct == b"ispe" && cp.len() >= 12 {
                                     let w = u32::from_be_bytes(cp.get(4..8)?.try_into().ok()?);
                                     let h = u32::from_be_bytes(cp.get(8..12)?.try_into().ok()?);
-                                    return Some((w, h));
+                                    if w > 0 && h > 0 {
+                                        return Some((w, h));
+                                    }
                                 }
                                 cpos = cend;
                             }
@@ -936,16 +1000,34 @@ pub fn validate_imported_image(media_type: &str, bytes: &[u8]) -> Result<()> {
             }
             let text = std::str::from_utf8(bytes)
                 .map_err(|_| EpubError::image_rejected("SVG image is not valid UTF-8"))?;
-            let lower = text.to_ascii_lowercase();
-            if lower.contains("<!entity") {
-                return Err(EpubError::image_rejected(
-                    "SVG image with <!ENTITY declarations is not accepted",
-                ));
-            }
             if has_external_doctype(text) {
                 return Err(EpubError::image_rejected(
                     "SVG image with external <!DOCTYPE> declarations is not accepted",
                 ));
+            }
+            // AUD-02: inspect DTD events via quick-xml so literal "<!ENTITY"
+            // inside comments, CDATA, or <text> prose does not false-positive.
+            let mut reader = quick_xml::Reader::from_str(text);
+            let mut buf = Vec::new();
+            loop {
+                match reader.read_event_into(&mut buf) {
+                    Ok(quick_xml::events::Event::DocType(dt)) => {
+                        let dtd_lower = String::from_utf8_lossy(dt.as_ref()).to_ascii_lowercase();
+                        if dtd_lower.contains("<!entity") {
+                            return Err(EpubError::image_rejected(
+                                "SVG image with <!ENTITY declarations is not accepted",
+                            ));
+                        }
+                    }
+                    Ok(quick_xml::events::Event::Eof) => break,
+                    Err(e) => {
+                        return Err(EpubError::image_rejected(format!(
+                            "SVG XML parse error: {e}"
+                        )));
+                    }
+                    _ => {}
+                }
+                buf.clear();
             }
             Ok(())
         }

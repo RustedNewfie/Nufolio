@@ -351,16 +351,15 @@ impl EpubBook {
     pub fn validate(&self) -> Vec<ValidationIssue> {
         let mut issues = Vec::new();
         for tag in ["dc:identifier", "dc:title", "dc:language"] {
-            match self.opf.first_dc(tag) {
-                None => issues.push(ValidationIssue::MissingField {
+            if !self
+                .opf
+                .metadata
+                .iter()
+                .any(|m| m.kind == MetaKind::DublinCore && m.name == tag)
+            {
+                issues.push(ValidationIssue::MissingField {
                     field: tag.to_string(),
-                }),
-                Some(value) if value.trim().is_empty() => {
-                    issues.push(ValidationIssue::EmptyField {
-                        field: tag.to_string(),
-                    })
-                }
-                Some(_) => {}
+                });
             }
         }
         if let Some(uid) = self.opf.unique_identifier_id() {
@@ -371,15 +370,7 @@ impl EpubBook {
             }
         }
         for entry in &self.opf.metadata {
-            let is_cover_meta = entry.kind == MetaKind::Meta && entry.meta_name() == Some("cover");
-            if !is_cover_meta
-                && entry.kind == MetaKind::DublinCore
-                && entry.value.trim().is_empty()
-                && !matches!(
-                    entry.name.as_str(),
-                    "dc:identifier" | "dc:title" | "dc:language"
-                )
-            {
+            if entry.kind == MetaKind::DublinCore && entry.value.trim().is_empty() {
                 issues.push(ValidationIssue::EmptyField {
                     field: entry.name.clone(),
                 });
@@ -392,6 +383,11 @@ impl EpubBook {
                     field: "manifest item".to_string(),
                 });
                 continue;
+            }
+            if item.media_type.trim().is_empty() {
+                issues.push(ValidationIssue::EmptyField {
+                    field: "manifest item media-type".to_string(),
+                });
             }
             if !seen_ids.insert(item.id.as_str()) {
                 issues.push(ValidationIssue::DuplicateManifestId {
@@ -420,9 +416,10 @@ impl EpubBook {
         issues
     }
 
-    /// One-click repair for `DanglingUniqueIdentifier`: set `id` on the
-    /// first `dc:identifier` entry to the package unique-identifier value.
-    /// Returns false when there is nothing to fix or no dc:identifier row.
+    /// One-click repair for `DanglingUniqueIdentifier`: set `id` on an
+    /// un-ID'd (or unrefined) `dc:identifier` entry to the package
+    /// unique-identifier value. Refuses to overwrite an `id` that is already
+    /// targeted by `<meta refines="#...">`.
     pub fn fix_dangling_unique_identifier(&mut self) -> bool {
         let Some(uid) = self.opf.unique_identifier_id().map(str::to_string) else {
             return false;
@@ -435,11 +432,31 @@ impl EpubBook {
         {
             return false;
         }
-        if !self.opf.metadata.iter().any(|m| m.name == "dc:identifier") {
+        let refined_ids: BTreeSet<String> = self
+            .opf
+            .metadata
+            .iter()
+            .filter_map(|m| m.refines())
+            .map(|r| r.trim().trim_start_matches('#').to_string())
+            .collect();
+        let target_uid = self
+            .opf
+            .metadata
+            .iter()
+            .find(|m| m.kind == MetaKind::DublinCore && m.name == "dc:identifier" && m.id().is_none())
+            .or_else(|| {
+                self.opf.metadata.iter().find(|m| {
+                    m.kind == MetaKind::DublinCore
+                        && m.name == "dc:identifier"
+                        && m.id().is_some_and(|id| !refined_ids.contains(id))
+                })
+            })
+            .map(|m| m.uid);
+        let Some(target_uid) = target_uid else {
             return false;
-        }
+        };
         self.edit_opf(|opf| {
-            if let Some(entry) = opf.metadata.iter_mut().find(|m| m.name == "dc:identifier") {
+            if let Some(entry) = opf.metadata.iter_mut().find(|m| m.uid == target_uid) {
                 entry.attrs.insert("id".to_string(), uid);
             }
         });
@@ -555,7 +572,7 @@ impl EpubBook {
             if entries.contains_key(&name) {
                 return Err(EpubError::DuplicateEntry { path: name });
             }
-            if !seen_lower.insert(name.to_ascii_lowercase()) {
+            if !seen_lower.insert(name.to_lowercase()) {
                 return Err(EpubError::DuplicateEntry { path: name });
             }
             let entry_len = entry.size();
@@ -943,7 +960,8 @@ impl EpubBook {
             let Ok(Some(data)) = self.read_entry_with_archive(&mut archive, path) else {
                 continue;
             };
-            let text = String::from_utf8_lossy(&data);
+            let text = decode_xml_text(&data)
+                .unwrap_or_else(|_| String::from_utf8_lossy(&data).into_owned());
             if extract_document_references(path, &text)
                 .iter()
                 .any(|r| r == archive_path)
@@ -993,11 +1011,19 @@ impl EpubBook {
         let saving_over_source = same_file_path(&resolved_target, &self.source_path);
         if saving_over_source {
             if let Some(expected) = &self.fingerprint {
-                let matches = fingerprint_matches(&resolved_target, expected).map_err(|_| {
-                    EpubError::ExternalChange {
-                        path: self.source_path.display().to_string(),
+                let matches = match fingerprint_matches(&resolved_target, expected) {
+                    Ok(m) => m,
+                    Err(err) => {
+                        if matches!(
+                            fs::metadata(&resolved_target),
+                            Err(ref io_err) if io_err.kind() == std::io::ErrorKind::NotFound
+                        ) {
+                            false
+                        } else {
+                            return Err(err);
+                        }
                     }
-                })?;
+                };
                 if !matches {
                     return Err(EpubError::ExternalChange {
                         path: self.source_path.display().to_string(),
@@ -1005,6 +1031,9 @@ impl EpubBook {
                 }
             }
         }
+        let pre_save_meta = fs::metadata(&resolved_target)
+            .ok()
+            .map(|m| (m.len(), m.modified().ok()));
         let original_permissions = fs::metadata(&resolved_target).ok().map(|m| m.permissions());
 
         let mut staged_opf = self.opf.clone();
@@ -1032,7 +1061,9 @@ impl EpubBook {
         if let Some(permissions) = original_permissions {
             // Preserve mode (and read-only flag on Windows); ownership/xattrs
             // are not portable and remain a documented limitation.
-            let _ = tmp.as_file().set_permissions(permissions);
+            if let Err(err) = tmp.as_file().set_permissions(permissions) {
+                eprintln!("nufolio: failed to preserve file permissions: {err}");
+            }
         }
 
         let saved_bytes = tmp.as_file().metadata()?.len();
@@ -1041,6 +1072,26 @@ impl EpubBook {
         // detection.
         tmp.as_file_mut().seek(SeekFrom::Start(0))?;
         let (hashed_len, hash) = fingerprint_reader(tmp.as_file_mut())?;
+        if saved_bytes != hashed_len {
+            return Err(EpubError::SaveFailed {
+                detail: format!(
+                    "Saved file size mismatch (metadata {saved_bytes} != hashed {hashed_len})"
+                ),
+            });
+        }
+        // AUD-07: narrow the TOCTOU window if the source changed during save.
+        if saving_over_source {
+            if let Some(before) = pre_save_meta {
+                let now = fs::metadata(&resolved_target)
+                    .ok()
+                    .map(|m| (m.len(), m.modified().ok()));
+                if now != Some(before) {
+                    return Err(EpubError::ExternalChange {
+                        path: self.source_path.display().to_string(),
+                    });
+                }
+            }
+        }
         let original_bytes = self.original_size_bytes;
         tmp.persist(&resolved_target)
             .map_err(|e| EpubError::SaveFailed {
@@ -1063,7 +1114,7 @@ impl EpubBook {
         self.dirty = false;
         self.edit_revision = self.edit_revision.wrapping_add(1);
         self.fingerprint = Some(SourceFingerprint {
-            len: saved_bytes.max(hashed_len),
+            len: saved_bytes,
             modified,
             hash,
         });
@@ -1182,11 +1233,11 @@ impl EpubBook {
         if path.eq_ignore_ascii_case("mimetype") || !is_safe_zip_path(&path) {
             return Err(EpubError::UnsafePath { path });
         }
-        let lower = path.to_ascii_lowercase();
+        let lower = path.to_lowercase();
         if self
             .entries
             .keys()
-            .any(|existing| existing != &path && existing.to_ascii_lowercase() == lower)
+            .any(|existing| existing != &path && existing.to_lowercase() == lower)
         {
             return Err(EpubError::DuplicateEntry { path });
         }

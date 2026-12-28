@@ -179,7 +179,7 @@ pub struct App {
     failed_preview_path: Option<String>,
     cached_images: Vec<ImageAsset>,
     cached_validation: Option<(u64, Vec<ValidationIssue>, Vec<String>)>,
-    cached_opf_xml: Option<(u64, String)>,
+    cached_opf_xml: Option<(u64, Result<String, String>)>,
     cached_remove_warnings: CachedRemoveWarnings,
     pending_preview_decode: Option<PendingPreviewDecode>,
     header_buttons_w: f32,
@@ -1154,7 +1154,18 @@ impl App {
             match result {
                 Some(Ok(())) => {
                     self.selected_image_path = Some(archive_path.clone());
-                    self.refresh_image_cache();
+                    if id == "(orphan)" {
+                        self.refresh_image_cache();
+                    } else {
+                        for asset in &mut self.cached_images {
+                            asset.is_cover = asset.id == id;
+                        }
+                        self.cached_images.sort_by(|a, b| {
+                            b.is_cover
+                                .cmp(&a.is_cover)
+                                .then(a.archive_path.cmp(&b.archive_path))
+                        });
+                    }
                     self.push_log(
                         LogKind::Success,
                         i18n::fill(self.lang.tr().log_cover_set, &[("path", &archive_path)]),
@@ -1187,16 +1198,18 @@ impl App {
             if self.active_tab == EditorTab::OpfXml
                 && self.cached_opf_xml.as_ref().map(|(r, _)| *r) != Some(rev)
             {
-                let xml = book.serialized_opf_xml().unwrap_or_default();
+                let xml = book.serialized_opf_xml().map_err(|e| e.to_string());
                 self.cached_opf_xml = Some((rev, xml));
             }
         }
         let mut close_book_clicked = false;
         let mut fix_unique_id_clicked = false;
-        let has_dc_identifier = self
-            .book
-            .as_ref()
-            .is_some_and(|b| b.opf().metadata.iter().any(|m| m.name == "dc:identifier"));
+        let has_dc_identifier = self.book.as_ref().is_some_and(|b| {
+            b.opf()
+                .metadata
+                .iter()
+                .any(|m| m.kind == MetaKind::DublinCore && m.name == "dc:identifier")
+        });
         eink_card_frame(ui).show(ui, |ui| {
             let prev_tab = self.active_tab;
             ui.horizontal(|ui| {
@@ -1414,7 +1427,9 @@ impl App {
                     let mut lost_focus = false;
                     ui.horizontal(|ui| {
                         if ui.small_button(tr.btn_add_metadata).clicked() {
+                            self.add_meta_selected = 0;
                             self.add_meta_checked = [false; crate::types::META_PICKER_ITEMS];
+                            self.add_meta_custom.clear();
                             self.show_add_metadata = true;
                         }
                         let can_add_property = self.selected_entry_uid.is_some()
@@ -1431,7 +1446,9 @@ impl App {
                             )
                             .clicked()
                         {
+                            self.add_prop_selected = 0;
                             self.add_prop_checked = [false; crate::types::PROP_PICKER_ITEMS];
+                            self.add_prop_custom.clear();
                             self.show_add_property = true;
                         }
                     });
@@ -1534,31 +1551,48 @@ impl App {
                                         for (attr_name, attr_value) in attrs {
                                             ui.horizontal(|ui| {
                                                 ui.add_space(24.0);
-                                                ui.add_sized(
-                                                    [146.0, 20.0],
-                                                    egui::Label::new(
-                                                        egui::RichText::new(attr_name.clone())
-                                                            .monospace()
-                                                            .small(),
+                                                let attr_label_resp = ui
+                                                    .add_sized(
+                                                        [146.0, 20.0],
+                                                        egui::Label::new(
+                                                            egui::RichText::new(attr_name.clone())
+                                                                .monospace()
+                                                                .small(),
+                                                        )
+                                                        .truncate(),
                                                     )
-                                                    .truncate(),
-                                                )
-                                                .on_hover_text(attr_name.as_str());
+                                                    .on_hover_text(attr_name.as_str());
                                                 let edit_w =
                                                     (ui.available_width() - 40.0).max(120.0);
                                                 let mut val = attr_value.clone();
-                                                let resp = ui.add_sized(
-                                                    [edit_w, 20.0],
-                                                    egui::TextEdit::singleline(&mut val),
-                                                );
+                                                let resp = ui
+                                                    .add_sized(
+                                                        [edit_w, 20.0],
+                                                        egui::TextEdit::singleline(&mut val),
+                                                    )
+                                                    .labelled_by(attr_label_resp.id);
                                                 if resp.changed() {
                                                     attr_change =
                                                         Some((idx, attr_name.clone(), val));
                                                 }
                                                 self.text_edit_has_focus |= resp.has_focus();
                                                 lost_focus |= resp.lost_focus();
-                                                if ui
-                                                    .add_sized([24.0, 24.0], egui::Button::new("×"))
+                                                let remove_resp = ui.add_sized(
+                                                    [24.0, 24.0],
+                                                    egui::Button::new("×"),
+                                                );
+                                                let remove_a11y = format!(
+                                                    "{}: {attr_name}",
+                                                    tr.btn_remove_entry
+                                                );
+                                                remove_resp.widget_info(move || {
+                                                    egui::WidgetInfo::labeled(
+                                                        egui::accesskit::Role::Button,
+                                                        true,
+                                                        remove_a11y.clone(),
+                                                    )
+                                                });
+                                                if remove_resp
                                                     .on_hover_text(format!(
                                                         "{}: {attr_name}",
                                                         tr.btn_remove_entry
@@ -1609,11 +1643,15 @@ impl App {
                         }
                         if let Some(idx) = remove_idx {
                             self.text_edit_snapshot_taken = false;
+                            let mut removed_uid = None;
                             book.edit_opf(|opf| {
                                 if idx < opf.metadata.len() {
-                                    opf.metadata.remove(idx);
+                                    removed_uid = Some(opf.metadata.remove(idx).uid);
                                 }
                             });
+                            if removed_uid.is_some() && removed_uid == self.selected_entry_uid {
+                                self.selected_entry_uid = None;
+                            }
                         }
                     }
                 }
@@ -1633,45 +1671,59 @@ impl App {
                     if !copied_active {
                         self.opf_xml_copied_at = None;
                     }
-                    if let Some((_, xml)) = &self.cached_opf_xml {
-                        ui.horizontal(|ui| {
-                            let copy_label = if copied_active {
-                                self.lang.copied_label()
-                            } else {
-                                self.lang.copy_label()
-                            };
-                            if let Some(path) = opf_path.as_deref() {
-                                let max_path_w = (ui.available_width() - 96.0).max(60.0);
-                                ui.scope(|ui| {
-                                    ui.set_max_width(max_path_w);
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(path).small().monospace(),
+                    match &self.cached_opf_xml {
+                        Some((_, Ok(xml))) => {
+                            ui.horizontal(|ui| {
+                                let copy_label = if copied_active {
+                                    self.lang.copied_label()
+                                } else {
+                                    self.lang.copy_label()
+                                };
+                                if let Some(path) = opf_path.as_deref() {
+                                    let max_path_w = (ui.available_width() - 96.0).max(60.0);
+                                    ui.scope(|ui| {
+                                        ui.set_max_width(max_path_w);
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(path).small().monospace(),
+                                            )
+                                            .truncate(),
                                         )
-                                        .truncate(),
-                                    )
-                                    .on_hover_text(path);
-                                });
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.small_button(copy_label).clicked() {
-                                        ui.ctx().copy_text(xml.clone());
-                                        self.opf_xml_copied_at = Some(std::time::Instant::now());
-                                        ui.ctx().request_repaint_after(Duration::from_millis(1500));
-                                    }
-                                },
-                            );
-                        });
-                        egui::ScrollArea::both()
-                            .id_salt("opf_xml_scroll")
-                            .show(ui, |ui| {
-                                ui.add(
-                                    egui::Label::new(egui::RichText::new(xml.as_str()).monospace())
-                                        .selectable(true),
+                                        .on_hover_text(path);
+                                    });
+                                }
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui.small_button(copy_label).clicked() {
+                                            ui.ctx().copy_text(xml.clone());
+                                            self.opf_xml_copied_at =
+                                                Some(std::time::Instant::now());
+                                            ui.ctx().request_repaint_after(Duration::from_millis(
+                                                1500,
+                                            ));
+                                        }
+                                    },
                                 );
                             });
+                            egui::ScrollArea::both()
+                                .id_salt("opf_xml_scroll")
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(xml.as_str()).monospace(),
+                                        )
+                                        .selectable(true),
+                                    );
+                                });
+                        }
+                        Some((_, Err(err))) => {
+                            ui.colored_label(
+                                log_line_color(LogKind::Error, self.prefs.theme.is_dark()),
+                                err,
+                            );
+                        }
+                        None => {}
                     }
                 }
             }
@@ -1975,8 +2027,22 @@ impl eframe::App for App {
         if !ui_blocked {
             self.poll_dropped_files(&ctx);
             #[cfg(target_os = "macos")]
-            for path in crate::macos_open::take_pending() {
-                self.request_action(PendingBookAction::OpenPath(path), &ctx);
+            {
+                let mut pending = crate::macos_open::take_pending();
+                if !pending.is_empty() {
+                    let first = pending.remove(0);
+                    if !pending.is_empty() {
+                        self.push_log(
+                            LogKind::Warning,
+                            format!(
+                                "Opening '{}'; ignored {} additional file(s) (single-book editor).",
+                                first.display(),
+                                pending.len()
+                            ),
+                        );
+                    }
+                    self.request_action(PendingBookAction::OpenPath(first), &ctx);
+                }
             }
         }
         // NO-09 keyboard shortcuts (macOS menu carries accelerators too).
@@ -1985,6 +2051,9 @@ impl eframe::App for App {
             None
         } else {
             ctx.input_mut(|i| {
+                if i.modifiers.alt {
+                    return None;
+                }
                 let command = i.modifiers.command;
                 let shift = i.modifiers.shift;
                 [egui::Key::O, egui::Key::S, egui::Key::Z]
