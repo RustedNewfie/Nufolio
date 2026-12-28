@@ -11,7 +11,8 @@
 
 use eframe::egui;
 use objc2::{
-    define_class, ffi, msg_send, rc::Retained,
+    define_class, ffi, msg_send,
+    rc::Retained,
     runtime::{AnyClass, AnyObject, Bool, Imp, Sel},
     sel, AnyThread,
 };
@@ -179,10 +180,9 @@ fn inject_delegate_open_methods() {
         ffi::class_addMethod(
             class as *const AnyClass as *mut AnyClass,
             sel!(application:openFile:),
-            std::mem::transmute::<
-                extern "C" fn(&AnyObject, Sel, &AnyObject, &NSString) -> Bool,
-                Imp,
-            >(delegate_open_file),
+            std::mem::transmute::<extern "C" fn(&AnyObject, Sel, &AnyObject, &NSString) -> Bool, Imp>(
+                delegate_open_file,
+            ),
             c"B@:@@".as_ptr(),
         );
     }
