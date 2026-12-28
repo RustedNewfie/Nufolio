@@ -1032,6 +1032,7 @@ impl App {
             let mut select_req: Option<String> = None;
             let mut remove_req: Option<String> = None;
             egui::ScrollArea::vertical()
+                .id_salt("image_list_scroll")
                 .max_height((ui.available_height() - 4.0).max(60.0))
                 .show(ui, |ui| {
                     for asset in &self.cached_images {
@@ -1219,103 +1220,109 @@ impl App {
                             (tr.field_description, "dc:description"),
                             (tr.field_subject, "dc:subject"),
                         ];
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            for (label, tag) in fields {
-                                let required =
-                                    matches!(tag, "dc:title" | "dc:language" | "dc:identifier");
-                                let display_label = if required {
-                                    format!("{label} *")
-                                } else {
-                                    label.to_string()
-                                };
-                                let label_resp = ui.label(display_label);
-                                let indices: Vec<usize> = book
-                                    .opf()
-                                    .metadata
-                                    .iter()
-                                    .enumerate()
-                                    .filter(|(_, e)| {
-                                        e.kind == MetaKind::DublinCore && e.name == tag
-                                    })
-                                    .map(|(i, _)| i)
-                                    .collect();
-                                if indices.is_empty() {
-                                    let mut val = String::new();
-                                    ui.push_id((tag, 0usize), |ui| {
-                                        ui.horizontal(|ui| {
-                                            let edit_w = (ui.available_width() - 40.0).max(120.0);
-                                            let resp = if tag == "dc:description" {
-                                                ui.add_sized(
-                                                    [edit_w, 60.0],
-                                                    egui::TextEdit::multiline(&mut val),
-                                                )
-                                            } else {
-                                                ui.add_sized(
-                                                    [edit_w, 20.0],
-                                                    egui::TextEdit::singleline(&mut val),
-                                                )
-                                            }
-                                            .labelled_by(label_resp.id);
-                                            if resp.changed() {
-                                                add_tag = Some(tag);
-                                                text_change = Some((usize::MAX, val));
-                                            }
-                                            self.text_edit_has_focus |= resp.has_focus();
-                                            lost_focus |= resp.lost_focus();
-                                        });
-                                    });
-                                }
-                                for (pos, idx) in indices.into_iter().enumerate() {
-                                    let mut val = book.opf().metadata[idx].value.clone();
-                                    ui.push_id((tag, pos), |ui| {
-                                        ui.horizontal(|ui| {
-                                            let edit_w = (ui.available_width() - 40.0).max(120.0);
-                                            let resp = if tag == "dc:description" {
-                                                ui.add_sized(
-                                                    [edit_w, 60.0],
-                                                    egui::TextEdit::multiline(&mut val),
-                                                )
-                                            } else {
-                                                ui.add_sized(
-                                                    [edit_w, 20.0],
-                                                    egui::TextEdit::singleline(&mut val),
-                                                )
-                                            }
-                                            .labelled_by(label_resp.id);
-                                            if resp.changed() {
-                                                text_change = Some((idx, val.clone()));
-                                            }
-                                            self.text_edit_has_focus |= resp.has_focus();
-                                            lost_focus |= resp.lost_focus();
-                                            let remove_resp =
-                                                ui.add_sized([24.0, 24.0], egui::Button::new("×"));
-                                            let remove_a11y =
-                                                format!("{}: {label}", tr.btn_remove_entry);
-                                            remove_resp.widget_info(move || {
-                                                egui::WidgetInfo::labeled(
-                                                    egui::accesskit::Role::Button,
-                                                    true,
-                                                    remove_a11y.clone(),
-                                                )
+                        egui::ScrollArea::vertical()
+                            .id_salt("metadata_scroll")
+                            .show(ui, |ui| {
+                                for (label, tag) in fields {
+                                    let required =
+                                        matches!(tag, "dc:title" | "dc:language" | "dc:identifier");
+                                    let display_label = if required {
+                                        format!("{label} *")
+                                    } else {
+                                        label.to_string()
+                                    };
+                                    let label_resp = ui.label(display_label);
+                                    let indices: Vec<usize> = book
+                                        .opf()
+                                        .metadata
+                                        .iter()
+                                        .enumerate()
+                                        .filter(|(_, e)| {
+                                            e.kind == MetaKind::DublinCore && e.name == tag
+                                        })
+                                        .map(|(i, _)| i)
+                                        .collect();
+                                    if indices.is_empty() {
+                                        let mut val = String::new();
+                                        ui.push_id((tag, 0usize), |ui| {
+                                            ui.horizontal(|ui| {
+                                                let edit_w =
+                                                    (ui.available_width() - 40.0).max(120.0);
+                                                let resp = if tag == "dc:description" {
+                                                    ui.add_sized(
+                                                        [edit_w, 60.0],
+                                                        egui::TextEdit::multiline(&mut val),
+                                                    )
+                                                } else {
+                                                    ui.add_sized(
+                                                        [edit_w, 20.0],
+                                                        egui::TextEdit::singleline(&mut val),
+                                                    )
+                                                }
+                                                .labelled_by(label_resp.id);
+                                                if resp.changed() {
+                                                    add_tag = Some(tag);
+                                                    text_change = Some((usize::MAX, val));
+                                                }
+                                                self.text_edit_has_focus |= resp.has_focus();
+                                                lost_focus |= resp.lost_focus();
                                             });
-                                            if remove_resp
-                                                .on_hover_text(format!(
-                                                    "{}: {label}",
-                                                    tr.btn_remove_entry
-                                                ))
-                                                .clicked()
-                                            {
-                                                remove_idx = Some(idx);
-                                            }
                                         });
-                                    });
+                                    }
+                                    for (pos, idx) in indices.into_iter().enumerate() {
+                                        let mut val = book.opf().metadata[idx].value.clone();
+                                        ui.push_id((tag, pos), |ui| {
+                                            ui.horizontal(|ui| {
+                                                let edit_w =
+                                                    (ui.available_width() - 40.0).max(120.0);
+                                                let resp = if tag == "dc:description" {
+                                                    ui.add_sized(
+                                                        [edit_w, 60.0],
+                                                        egui::TextEdit::multiline(&mut val),
+                                                    )
+                                                } else {
+                                                    ui.add_sized(
+                                                        [edit_w, 20.0],
+                                                        egui::TextEdit::singleline(&mut val),
+                                                    )
+                                                }
+                                                .labelled_by(label_resp.id);
+                                                if resp.changed() {
+                                                    text_change = Some((idx, val.clone()));
+                                                }
+                                                self.text_edit_has_focus |= resp.has_focus();
+                                                lost_focus |= resp.lost_focus();
+                                                let remove_resp = ui.add_sized(
+                                                    [24.0, 24.0],
+                                                    egui::Button::new("×"),
+                                                );
+                                                let remove_a11y =
+                                                    format!("{}: {label}", tr.btn_remove_entry);
+                                                remove_resp.widget_info(move || {
+                                                    egui::WidgetInfo::labeled(
+                                                        egui::accesskit::Role::Button,
+                                                        true,
+                                                        remove_a11y.clone(),
+                                                    )
+                                                });
+                                                if remove_resp
+                                                    .on_hover_text(format!(
+                                                        "{}: {label}",
+                                                        tr.btn_remove_entry
+                                                    ))
+                                                    .clicked()
+                                                {
+                                                    remove_idx = Some(idx);
+                                                }
+                                            });
+                                        });
+                                    }
+                                    if ui.small_button(tr.btn_add_value).clicked() {
+                                        add_tag = Some(tag);
+                                    }
+                                    ui.add_space(4.0);
                                 }
-                                if ui.small_button(tr.btn_add_value).clicked() {
-                                    add_tag = Some(tag);
-                                }
-                                ui.add_space(4.0);
-                            }
-                        });
+                            });
                     }
                     if lost_focus {
                         self.text_edit_snapshot_taken = false;
@@ -1386,56 +1393,61 @@ impl App {
                                 (entry.uid, label, value, is_content)
                             })
                             .collect();
-                        egui::ScrollArea::vertical().show(ui, |ui| {
-                            for (idx, (uid, label, value, is_content)) in rows.iter().enumerate() {
-                                ui.push_id(*uid, |ui| {
-                                    ui.horizontal(|ui| {
-                                        let label_resp = ui
-                                            .add_sized(
-                                                [170.0, 20.0],
-                                                egui::Label::new(
-                                                    egui::RichText::new(label.clone()).monospace(),
+                        egui::ScrollArea::vertical()
+                            .id_salt("all_tags_scroll")
+                            .show(ui, |ui| {
+                                for (idx, (uid, label, value, is_content)) in
+                                    rows.iter().enumerate()
+                                {
+                                    ui.push_id(*uid, |ui| {
+                                        ui.horizontal(|ui| {
+                                            let label_resp = ui
+                                                .add_sized(
+                                                    [170.0, 20.0],
+                                                    egui::Label::new(
+                                                        egui::RichText::new(label.clone())
+                                                            .monospace(),
+                                                    )
+                                                    .truncate(),
                                                 )
-                                                .truncate(),
-                                            )
-                                            .on_hover_text(label.as_str());
-                                        let edit_w = (ui.available_width() - 40.0).max(120.0);
-                                        let mut val = value.clone();
-                                        let resp = ui
-                                            .add_sized(
-                                                [edit_w, 20.0],
-                                                egui::TextEdit::singleline(&mut val),
-                                            )
-                                            .labelled_by(label_resp.id);
-                                        if resp.changed() {
-                                            text_change = Some((idx, val, *is_content));
-                                        }
-                                        self.text_edit_has_focus |= resp.has_focus();
-                                        lost_focus |= resp.lost_focus();
-                                        let remove_resp =
-                                            ui.add_sized([24.0, 24.0], egui::Button::new("×"));
-                                        let remove_a11y =
-                                            format!("{}: {label}", tr.btn_remove_entry);
-                                        remove_resp.widget_info(move || {
-                                            egui::WidgetInfo::labeled(
-                                                egui::accesskit::Role::Button,
-                                                true,
-                                                remove_a11y.clone(),
-                                            )
+                                                .on_hover_text(label.as_str());
+                                            let edit_w = (ui.available_width() - 40.0).max(120.0);
+                                            let mut val = value.clone();
+                                            let resp = ui
+                                                .add_sized(
+                                                    [edit_w, 20.0],
+                                                    egui::TextEdit::singleline(&mut val),
+                                                )
+                                                .labelled_by(label_resp.id);
+                                            if resp.changed() {
+                                                text_change = Some((idx, val, *is_content));
+                                            }
+                                            self.text_edit_has_focus |= resp.has_focus();
+                                            lost_focus |= resp.lost_focus();
+                                            let remove_resp =
+                                                ui.add_sized([24.0, 24.0], egui::Button::new("×"));
+                                            let remove_a11y =
+                                                format!("{}: {label}", tr.btn_remove_entry);
+                                            remove_resp.widget_info(move || {
+                                                egui::WidgetInfo::labeled(
+                                                    egui::accesskit::Role::Button,
+                                                    true,
+                                                    remove_a11y.clone(),
+                                                )
+                                            });
+                                            if remove_resp
+                                                .on_hover_text(format!(
+                                                    "{}: {label}",
+                                                    tr.btn_remove_entry
+                                                ))
+                                                .clicked()
+                                            {
+                                                remove_idx = Some(idx);
+                                            }
                                         });
-                                        if remove_resp
-                                            .on_hover_text(format!(
-                                                "{}: {label}",
-                                                tr.btn_remove_entry
-                                            ))
-                                            .clicked()
-                                        {
-                                            remove_idx = Some(idx);
-                                        }
                                     });
-                                });
-                            }
-                        });
+                                }
+                            });
                     }
                     if lost_focus {
                         self.text_edit_snapshot_taken = false;
@@ -1517,12 +1529,14 @@ impl App {
                                 },
                             );
                         });
-                        egui::ScrollArea::both().show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(egui::RichText::new(xml.as_str()).monospace())
-                                    .selectable(true),
-                            );
-                        });
+                        egui::ScrollArea::both()
+                            .id_salt("opf_xml_scroll")
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(xml.as_str()).monospace())
+                                        .selectable(true),
+                                );
+                            });
                     }
                 }
             }
@@ -1925,6 +1939,7 @@ impl eframe::App for App {
             });
             if self.log_expanded {
                 egui::ScrollArea::vertical()
+                    .id_salt("log_scroll")
                     .max_height(140.0)
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
