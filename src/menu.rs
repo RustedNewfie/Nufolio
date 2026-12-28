@@ -133,14 +133,12 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
     let edit_submenu = Submenu::with_items(
         tr.menu_edit,
         true,
-        &[
-            &undo_item,
-            &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::cut(None),
-            &PredefinedMenuItem::copy(None),
-            &PredefinedMenuItem::paste(None),
-            &PredefinedMenuItem::select_all(None),
-        ],
+        // No predefined cut/copy/paste/select-all items: their AppKit
+        // selectors (cut:/copy:/paste:) are swallowed by the responder
+        // chain because the egui/winit view does not implement them, which
+        // broke Cmd+X/C/V/A in every text field. Without menu accelerators
+        // the shortcuts reach egui, whose clipboard handling works.
+        &[&undo_item],
     )
     .map_err(|err| {
         eprintln!("nufolio: failed to build edit submenu: {err}");
