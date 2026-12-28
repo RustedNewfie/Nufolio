@@ -185,6 +185,8 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        #[cfg(target_os = "macos")]
+        crate::macos_open::set_repaint_ctx(cc.egui_ctx.clone());
         let mut fonts = egui::FontDefinitions::default();
         fonts.font_data.insert(
             "eink_bitter_regular".into(),
@@ -1818,6 +1820,10 @@ impl eframe::App for App {
         }
         if !ui_blocked {
             self.poll_dropped_files(&ctx);
+            #[cfg(target_os = "macos")]
+            for path in crate::macos_open::take_pending() {
+                self.request_action(PendingBookAction::OpenPath(path), &ctx);
+            }
         }
         // NO-09 keyboard shortcuts (macOS menu carries accelerators too).
         let undo_blocked = self.text_edit_has_focus;

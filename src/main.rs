@@ -8,6 +8,9 @@ use nufolio_epub_editor::{
 use std::path::PathBuf;
 
 fn main() -> eframe::Result<()> {
+    // Finder delivers opened EPUBs as an Apple Event, not argv (macOS only).
+    #[cfg(target_os = "macos")]
+    nufolio_epub_editor::macos_open::install();
     let initial_epub = std::env::args_os().skip(1).map(PathBuf::from).find(|path| {
         !path.to_string_lossy().starts_with('-')
             && path.is_file()
