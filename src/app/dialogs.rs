@@ -187,13 +187,27 @@ impl App {
                         .height(260.0)
                         .selected_text(self.lang.native_name())
                         .show_ui(ui, |ui| {
+                            // Rows must fill the popup width; otherwise the
+                            // scroll area sizes to the widest label and its
+                            // scrollbar floats inside the wider popup.
+                            let row_width = ui.available_width();
                             for candidate in i18n::Language::ALL {
                                 let selected = self.lang == candidate;
                                 let clicked = ui
                                     .horizontal(|ui| {
+                                        ui.set_min_width(row_width);
                                         let flag_clicked = paint_flag_icon(ui, candidate).clicked();
+                                        let label_width =
+                                            (row_width - 18.0 - ui.spacing().item_spacing.x)
+                                                .max(0.0);
                                         let label_clicked = ui
-                                            .selectable_label(selected, candidate.native_name())
+                                            .add_sized(
+                                                [label_width, ui.spacing().interact_size.y],
+                                                egui::Button::selectable(
+                                                    selected,
+                                                    candidate.native_name(),
+                                                ),
+                                            )
                                             .clicked();
                                         flag_clicked || label_clicked
                                     })
