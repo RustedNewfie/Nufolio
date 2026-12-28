@@ -60,6 +60,21 @@ Name: "{autodesktop}\{#AppShortName}"; Filename: "{app}\{#AppExeName}"; Tasks: d
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
+Name: "fileassoc"; Description: "Register {#AppShortName} in the ""Open With"" menu for EPUB files"; GroupDescription: "File association:"
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppShortName}"; Flags: nowait postinstall skipifsilent
+
+; File association: ProgID + OpenWithProgids + Capabilities so Explorer
+; offers Nufolio in "Open With" and Windows Settings > Default apps.
+; The .epub default handler is deliberately NOT changed.
+; HKA follows the install mode (per-user HKCU / per-machine HKLM).
+[Registry]
+Root: HKA; Subkey: "Software\Classes\Nufolio.EPUB"; ValueType: string; ValueName: ""; ValueData: "EPUB publication"; Flags: uninsdeletekey; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\Nufolio.EPUB\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExeName},0"; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\Nufolio.EPUB\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExeName}"" ""%1"""; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\.epub\OpenWithProgids"; ValueType: string; ValueName: "Nufolio.EPUB"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\{#AppShortName}\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppShortName}"; Flags: uninsdeletekey; Tasks: fileassoc
+Root: HKA; Subkey: "Software\{#AppShortName}\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "EPUB Metadata & Cover Editor"; Tasks: fileassoc
+Root: HKA; Subkey: "Software\{#AppShortName}\Capabilities\FileAssociations"; ValueType: string; ValueName: ".epub"; ValueData: "Nufolio.EPUB"; Tasks: fileassoc
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#AppShortName}"; ValueData: "Software\{#AppShortName}\Capabilities"; Flags: uninsdeletevalue; Tasks: fileassoc
