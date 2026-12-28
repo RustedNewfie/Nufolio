@@ -173,6 +173,7 @@ export function MetadataPanel({
   const [copiedXml, setCopiedXml] = useState(false);
   const [picker, setPicker] = useState<'metadata' | 'property' | null>(null);
   const [pickerSelected, setPickerSelected] = useState(0);
+  const [pickerChecked, setPickerChecked] = useState<boolean[]>([]);
   const [pickerCustom, setPickerCustom] = useState('');
   const [selectedEntryUid, setSelectedEntryUid] = useState<number | null>(null);
   const [copyError, setCopyError] = useState(false);
@@ -217,32 +218,42 @@ export function MetadataPanel({
   const focusNewUidRef = useRef<number | null>(null);
   const pendingMoveFocusRef = useRef<{ uid: number; preferred: 'up' | 'down' } | null>(null);
 
-  const confirmPicker = () => {
+  const confirmPicker = (checkedOverride?: boolean[]) => {
+    const checked = checkedOverride ?? pickerChecked;
+    let items = checked
+      .map((c, idx) => (c ? idx : -1))
+      .filter((idx) => idx >= 0);
+    if (items.length === 0) items = [pickerSelected];
     if (picker === 'metadata') {
       focusNewUidRef.current = book.opf.nextUid;
-      setSelectedEntryUid(book.opf.nextUid);
+      setSelectedEntryUid(book.opf.nextUid + items.length - 1);
       onMutateBook((prev) => ({
         ...prev,
         opf: {
           ...prev.opf,
-          nextUid: prev.opf.nextUid + 1,
+          nextUid: prev.opf.nextUid + items.length,
           metadata: [
             ...prev.opf.metadata,
-            metaEntryForItem(prev.opf.nextUid, pickerSelected, pickerCustom),
+            ...items.map((idx, i) =>
+              metaEntryForItem(prev.opf.nextUid + i, idx, pickerCustom),
+            ),
           ],
         },
       }));
     } else if (picker === 'property' && selectedEntryUid !== null) {
-      const attr = propertyAttrForItem(pickerSelected, pickerCustom);
+      const attrs = items.map((idx) => propertyAttrForItem(idx, pickerCustom));
       onMutateBook((prev) => ({
         ...prev,
         opf: {
           ...prev.opf,
-          metadata: prev.opf.metadata.map((m) =>
-            m.uid === selectedEntryUid && !(attr in m.attrs)
-              ? { ...m, attrs: { ...m.attrs, [attr]: '' } }
-              : m,
-          ),
+          metadata: prev.opf.metadata.map((m) => {
+            if (m.uid !== selectedEntryUid) return m;
+            const next = { ...m.attrs };
+            for (const attr of attrs) {
+              if (!(attr in next)) next[attr] = '';
+            }
+            return { ...m, attrs: next };
+          }),
         },
       }));
     }
@@ -831,7 +842,7 @@ export function MetadataPanel({
           <div className="flex flex-wrap items-center gap-2 mb-3">
             <button
               type="button"
-              onClick={() => { setPickerSelected(0); setPickerCustom(''); setPicker('metadata'); }}
+              onClick={() => { setPickerSelected(0); setPickerChecked([]); setPickerCustom(''); setPicker('metadata'); }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -840,7 +851,7 @@ export function MetadataPanel({
             <button
               type="button"
               disabled={selectedEntryUid === null}
-              onClick={() => { setPickerSelected(0); setPickerCustom(''); setPicker('property'); }}
+              onClick={() => { setPickerSelected(0); setPickerChecked([]); setPickerCustom(''); setPicker('property'); }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer disabled:opacity-50 ${secondaryBtn}`}
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -856,18 +867,31 @@ export function MetadataPanel({
                     <button
                       key={name}
                       type="button"
-                      onClick={() => setPickerSelected(idx)}
-                      onDoubleClick={() => { setPickerSelected(idx); confirmPicker(); }}
-                      className={`block w-full text-left px-3 py-1.5 text-sm cursor-pointer ${pickerSelected === idx ? (isDark ? 'bg-white text-black' : 'bg-black text-white') : ''}`}
+                      onClick={() => {
+                        setPickerSelected(idx);
+                        setPickerChecked((prev) => {
+                          const next = [...prev];
+                          next[idx] = !next[idx];
+                          return next;
+                        });
+                      }}
+                      onDoubleClick={() => {
+                        setPickerSelected(idx);
+                        const next = [...pickerChecked];
+                        next[idx] = true;
+                        setPickerChecked(next);
+                        confirmPicker(next);
+                      }}
+                      className={`block w-full text-left px-3 py-1.5 text-sm cursor-pointer ${pickerChecked[idx] || pickerSelected === idx ? (isDark ? 'bg-white text-black' : 'bg-black text-white') : ''}`}
                     >
-                      {name}
+                      {pickerChecked[idx] ? '[x] ' : '[ ] '}{name}
                     </button>
                   ))}
                 </div>
                 <p className="text-sm mt-3 min-h-[40px]">
                   {(picker === 'metadata' ? tr.meta_item_descs : tr.prop_item_descs)[pickerSelected]}
                 </p>
-                {pickerSelected === (picker === 'metadata' ? 4 : 0) && (
+                {pickerChecked[picker === 'metadata' ? 4 : 0] && (
                   <label className="flex items-center gap-2 text-sm mt-2">
                     {tr.label_custom_name}
                     <input
@@ -883,7 +907,7 @@ export function MetadataPanel({
                   <button type="button" onClick={() => setPicker(null)} className={`px-3 py-1.5 text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}>
                     {tr.btn_cancel}
                   </button>
-                  <button type="button" onClick={confirmPicker} className={`px-3 py-1.5 text-xs font-bold border rounded-none cursor-pointer ${primaryBtn}`}>
+                  <button type="button" onClick={() => confirmPicker()} className={`px-3 py-1.5 text-xs font-bold border rounded-none cursor-pointer ${primaryBtn}`}>
                     {tr.btn_ok}
                   </button>
                 </div>
