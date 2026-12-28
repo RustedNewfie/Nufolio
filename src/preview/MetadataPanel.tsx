@@ -449,7 +449,37 @@ export function MetadataPanel({
                 </div>
                 <ul className="pl-6 list-disc space-y-0.5">
                   {validationIssues.map((issue, idx) => (
-                    <li key={`${issue.field}-${idx}`}>{issue.message}</li>
+                    <li key={`${issue.field}-${idx}`}>
+                      {issue.message}{' '}
+                      {issue.danglingUniqueId &&
+                        book.opf.metadata.some((m) => m.name === 'dc:identifier') && (
+                          <button
+                            type="button"
+                            className={`px-2 py-0.5 text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
+                            onClick={() => {
+                              const uid = issue.danglingUniqueId as string;
+                              onMutateBook((prev) => {
+                                let done = false;
+                                return {
+                                  ...prev,
+                                  opf: {
+                                    ...prev.opf,
+                                    metadata: prev.opf.metadata.map((m) => {
+                                      if (!done && m.name === 'dc:identifier') {
+                                        done = true;
+                                        return { ...m, attrs: { ...m.attrs, id: uid } };
+                                      }
+                                      return m;
+                                    }),
+                                  },
+                                };
+                              });
+                            }}
+                          >
+                            {tr.validation_fix}
+                          </button>
+                        )}
+                    </li>
                   ))}
                 </ul>
               </div>

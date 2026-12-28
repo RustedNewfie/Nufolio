@@ -365,8 +365,8 @@ impl EpubBook {
         }
         if let Some(uid) = self.opf.unique_identifier_id() {
             if !self.opf.metadata.iter().any(|m| m.id() == Some(uid)) {
-                issues.push(ValidationIssue::MissingField {
-                    field: "unique-identifier".to_string(),
+                issues.push(ValidationIssue::DanglingUniqueIdentifier {
+                    uid: uid.to_string(),
                 });
             }
         }
@@ -418,6 +418,32 @@ impl EpubBook {
             }
         }
         issues
+    }
+
+    /// One-click repair for `DanglingUniqueIdentifier`: set `id` on the
+    /// first `dc:identifier` entry to the package unique-identifier value.
+    /// Returns false when there is nothing to fix or no dc:identifier row.
+    pub fn fix_dangling_unique_identifier(&mut self) -> bool {
+        let Some(uid) = self.opf.unique_identifier_id().map(str::to_string) else {
+            return false;
+        };
+        if self
+            .opf
+            .metadata
+            .iter()
+            .any(|m| m.id() == Some(uid.as_str()))
+        {
+            return false;
+        }
+        if !self.opf.metadata.iter().any(|m| m.name == "dc:identifier") {
+            return false;
+        }
+        self.edit_opf(|opf| {
+            if let Some(entry) = opf.metadata.iter_mut().find(|m| m.name == "dc:identifier") {
+                entry.attrs.insert("id".to_string(), uid);
+            }
+        });
+        true
     }
 
     pub fn open(path: &Path) -> Result<Self> {

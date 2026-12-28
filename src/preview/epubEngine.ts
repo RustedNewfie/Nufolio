@@ -1650,6 +1650,8 @@ export async function buildImageInventory(book: EpubBook): Promise<ImageAsset[]>
 export interface ValidationMessage {
   field: string;
   message: string;
+  /** Set when package unique-identifier matches no metadata id (fixable). */
+  danglingUniqueId?: string;
 }
 
 export function validateOpf(
@@ -1670,7 +1672,8 @@ export function validateOpf(
   if (uniqueId && !book.opf.metadata.some((m) => m.attrs.id === uniqueId)) {
     issues.push({
       field: 'dc:identifier',
-      message: `unique-identifier="${uniqueId}" does not match any metadata id`,
+      message: fillTemplate(tr.validation_dangling_unique_id, { uid: uniqueId }),
+      danglingUniqueId: uniqueId,
     });
   }
   for (const entry of book.opf.metadata) {
