@@ -4,4 +4,5 @@
 # (eframe -> accesskit_unix -> zbus) for Linux accessibility; the patched
 # zbus >=6.9.0 is not yet reachable through upstream accesskit_unix/eframe.
 # Remove this ignore once upstream allows zbus >=6.9.0.
+# Last reviewed: 2026-12-28 (re-check monthly or on eframe/accesskit updates).
 ignore = ["RUSTSEC-2026-0724"]

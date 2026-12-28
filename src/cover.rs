@@ -124,6 +124,9 @@ pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
     }
 
     let bytes = text.as_bytes();
+    // Precompute once so <style> scanning is O(N) instead of O(N^2).
+    // to_ascii_lowercase() preserves UTF-8 byte offsets 1:1.
+    let text_lower = text.to_ascii_lowercase();
     let mut i = 0usize;
     while i < bytes.len() {
         // Skip XML/HTML comments: <!-- ... -->
@@ -232,10 +235,9 @@ pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
             i = (tag_end + 1).min(bytes.len());
             if !self_closing && (tag_name == "style" || tag_name.ends_with(":style")) {
                 let rest = &text[i..];
-                let rest_lower = rest.to_ascii_lowercase();
+                let rest_lower = &text_lower[i..];
                 let needle = format!("</{tag_name}");
-                let close_end = find_close_style_tag(&rest_lower, &needle)
-                    .or_else(|| find_close_style_tag(&rest_lower, "</style"));
+                let close_end = find_close_style_tag(rest_lower, &needle);
                 match close_end {
                     Some(pos) => {
                         let style_body = &rest[..pos];
@@ -257,19 +259,47 @@ pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
     out
 }
 
+/// Finds the matching closing `</style` (or `</prefix:style`) tag while
+/// skipping CSS comments and quoted strings so literal `</style>` inside
+/// them cannot prematurely terminate the style block.
 fn find_close_style_tag(rest_lower: &str, needle: &str) -> Option<usize> {
-    let mut start = 0usize;
-    while let Some(rel) = rest_lower[start..].find(needle) {
-        let pos = start + rel;
-        let after = pos + needle.len();
-        let valid_boundary = rest_lower
-            .as_bytes()
-            .get(after)
-            .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>');
-        if valid_boundary {
-            return Some(pos);
+    let bytes = rest_lower.as_bytes();
+    let needle_bytes = needle.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i..].starts_with(b"/*") {
+            match rest_lower[i + 2..].find("*/") {
+                Some(rel) => i += 2 + rel + 2,
+                None => return None,
+            }
+            continue;
         }
-        start = after;
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let q = bytes[i];
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == q {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i..].starts_with(needle_bytes) {
+            let after = i + needle_bytes.len();
+            let valid_boundary = bytes
+                .get(after)
+                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>');
+            if valid_boundary {
+                return Some(i);
+            }
+        }
+        i += 1;
     }
     None
 }
@@ -301,9 +331,14 @@ fn unescape_xml_ref_value(raw: &str) -> String {
     if !raw.contains('&') {
         return raw.to_string();
     }
-    quick_xml::escape::unescape(raw)
-        .map(|c| c.into_owned())
-        .unwrap_or_else(|_| raw.to_string())
+    match quick_xml::escape::unescape(raw) {
+        Ok(c) => c.into_owned(),
+        Err(_err) => {
+            #[cfg(debug_assertions)]
+            eprintln!("nufolio: XML entity unescape failed for reference value: {_err}");
+            raw.to_string()
+        }
+    }
 }
 
 fn scan_tag_attributes(
@@ -368,10 +403,8 @@ fn scan_tag_attributes(
         match attr_name.as_str() {
             "href" | "xlink:href" | "src" => push_resolved_ref(doc_path, val, out, seen),
             "srcset" => {
-                for candidate in val.split(',') {
-                    if let Some(url) = candidate.split_whitespace().next() {
-                        push_resolved_ref(doc_path, url, out, seen);
-                    }
+                for url in parse_srcset_urls(val) {
+                    push_resolved_ref(doc_path, url, out, seen);
                 }
             }
             "style" => {
@@ -381,6 +414,53 @@ fn scan_tag_attributes(
             _ => {}
         }
     }
+}
+
+/// Parses image candidate URLs from an HTML `srcset` attribute following the
+/// WHATWG srcset parsing algorithm so URLs containing literal commas (e.g.
+/// `a,b.png 2x` or `data:image/png;base64,...`) are not split mid-URL.
+fn parse_srcset_urls(val: &str) -> Vec<&str> {
+    let bytes = val.as_bytes();
+    let mut urls = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b',') {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let url_start = i;
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let token = &val[url_start..i];
+        if let Some(trimmed) = token.strip_suffix(',') {
+            let cleaned = trimmed.trim_end_matches(',');
+            if !cleaned.is_empty() {
+                urls.push(cleaned);
+            }
+            continue;
+        }
+        if !token.is_empty() {
+            urls.push(token);
+        }
+        // Skip descriptors until an unparenthesized comma.
+        let mut paren_depth = 0usize;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'(' => paren_depth += 1,
+                b')' if paren_depth > 0 => paren_depth -= 1,
+                b',' if paren_depth == 0 => {
+                    i += 1;
+                    break;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+    urls
 }
 
 fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>, seen: &mut HashSet<String>) {
@@ -415,29 +495,34 @@ fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>, seen: &mut Ha
             continue;
         }
         if lower_bytes[i..].starts_with(b"@import") {
-            let mut j = i + 7;
-            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                j += 1;
-            }
-            if j < bytes.len() && (bytes[j] == b'"' || bytes[j] == b'\'') {
-                let q = bytes[j];
-                let val_start = j + 1;
-                let mut k = val_start;
-                while k < bytes.len() {
-                    if bytes[k] == b'\\' && k + 1 < bytes.len() {
-                        k += 2;
-                        continue;
-                    }
-                    if bytes[k] == q {
-                        break;
-                    }
-                    k += 1;
+            let prev_ok = i == 0
+                || !(bytes[i - 1].is_ascii_alphanumeric()
+                    || matches!(bytes[i - 1], b'-' | b'_' | b'.'));
+            if prev_ok {
+                let mut j = i + 7;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
                 }
-                if k < bytes.len() {
-                    push_resolved_ref(doc_path, &css[val_start..k], out, seen);
+                if j < bytes.len() && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                    let q = bytes[j];
+                    let val_start = j + 1;
+                    let mut k = val_start;
+                    while k < bytes.len() {
+                        if bytes[k] == b'\\' && k + 1 < bytes.len() {
+                            k += 2;
+                            continue;
+                        }
+                        if bytes[k] == q {
+                            break;
+                        }
+                        k += 1;
+                    }
+                    if k < bytes.len() {
+                        push_resolved_ref(doc_path, &css[val_start..k], out, seen);
+                    }
+                    i = (k + 1).min(bytes.len());
+                    continue;
                 }
-                i = (k + 1).min(bytes.len());
-                continue;
             }
         }
         if lower_bytes[i..].starts_with(b"url(") {
@@ -463,8 +548,10 @@ fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>, seen: &mut Ha
                         }
                         k += 1;
                     }
-                    let raw = &css[val_start..k];
-                    push_resolved_ref(doc_path, raw, out, seen);
+                    if k < bytes.len() {
+                        let raw = &css[val_start..k];
+                        push_resolved_ref(doc_path, raw, out, seen);
+                    }
                     i = (k + 1).min(bytes.len());
                     while i < bytes.len() && bytes[i] != b')' {
                         i += 1;
@@ -674,7 +761,7 @@ pub fn next_unique_image_location_paths(
 
     let existing_lower: BTreeSet<String> = existing_paths
         .iter()
-        .map(|k| k.to_ascii_lowercase())
+        .map(|k| k.to_lowercase())
         .collect();
     let mut attempt = 0usize;
     loop {
@@ -689,7 +776,7 @@ pub fn next_unique_image_location_paths(
             format!("{image_dir}/{candidate_name}")
         };
         let archive_path = resolve_opf_href(opf_path, &href);
-        if !existing_lower.contains(&archive_path.to_ascii_lowercase()) {
+        if !existing_lower.contains(&archive_path.to_lowercase()) {
             return (href, archive_path);
         }
         attempt += 1;
@@ -835,11 +922,63 @@ fn is_svg_root_document(text: &str) -> bool {
     false
 }
 
-/// Checks gzip header magic, DEFLATE compression method (0x08), and minimum
-/// RFC 1952 frame size (10-byte header + 8-byte trailer) without adding a
-/// new decompression dependency (RV-07).
+/// Checks RFC 1952 gzip header magic, DEFLATE compression method (0x08),
+/// reserved flag bits, optional header field bounds (`FEXTRA`/`FNAME`/
+/// `FCOMMENT`/`FHCRC`), and minimum frame size (header + payload + 8-byte
+/// trailer) without adding a decompression dependency.
+///
+/// Limitation: full `.svgz` DEFLATE decompression and XML entity scanning
+/// require approving a direct decompression crate (e.g. `flate2`).
 pub(crate) fn has_valid_gzip_header(bytes: &[u8]) -> bool {
-    bytes.len() >= 18 && bytes[0] == 0x1F && bytes[1] == 0x8B && bytes[2] == 0x08
+    if bytes.len() < 18 || bytes[0] != 0x1F || bytes[1] != 0x8B || bytes[2] != 0x08 {
+        return false;
+    }
+    let flg = bytes[3];
+    // RFC 1952: reserved flag bits (5..=7) must be zero.
+    if flg & 0xE0 != 0 {
+        return false;
+    }
+    let mut pos = 10usize;
+    // FEXTRA
+    if flg & 0x04 != 0 {
+        let Some(len_bytes) = bytes.get(pos..pos + 2) else {
+            return false;
+        };
+        let xlen = u16::from_le_bytes([len_bytes[0], len_bytes[1]]) as usize;
+        let Some(next) = pos.checked_add(2).and_then(|p| p.checked_add(xlen)) else {
+            return false;
+        };
+        if next > bytes.len() {
+            return false;
+        }
+        pos = next;
+    }
+    // FNAME (NUL-terminated)
+    if flg & 0x08 != 0 {
+        let Some(rel) = bytes.get(pos..).and_then(|s| s.iter().position(|&b| b == 0)) else {
+            return false;
+        };
+        pos = pos + rel + 1;
+    }
+    // FCOMMENT (NUL-terminated)
+    if flg & 0x10 != 0 {
+        let Some(rel) = bytes.get(pos..).and_then(|s| s.iter().position(|&b| b == 0)) else {
+            return false;
+        };
+        pos = pos + rel + 1;
+    }
+    // FHCRC (2 bytes)
+    if flg & 0x02 != 0 {
+        let Some(next) = pos.checked_add(2) else {
+            return false;
+        };
+        if next > bytes.len() {
+            return false;
+        }
+        pos = next;
+    }
+    // Require at least 1 byte of compressed payload plus 8-byte CRC32/ISIZE trailer.
+    bytes.len().saturating_sub(pos) >= 9
 }
 
 /// Walks ISOBMFF boxes with strict bounds checking (`meta` -> `iprp` -> `ipco`
@@ -1012,7 +1151,7 @@ pub fn validate_imported_image(media_type: &str, bytes: &[u8]) -> Result<()> {
             loop {
                 match reader.read_event_into(&mut buf) {
                     Ok(quick_xml::events::Event::DocType(dt)) => {
-                        let dtd_lower = String::from_utf8_lossy(dt.as_ref()).to_ascii_lowercase();
+                        let dtd_lower = dt.as_ref().to_ascii_lowercase();
                         if dtd_lower.contains("<!entity") {
                             return Err(EpubError::image_rejected(
                                 "SVG image with <!ENTITY declarations is not accepted",

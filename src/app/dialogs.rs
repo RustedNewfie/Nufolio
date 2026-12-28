@@ -274,10 +274,10 @@ impl App {
                         .add(primary_icon_button(None, tr.btn_save_default, ui, true))
                         .clicked()
                     {
-                        committed = true;
                         self.prefs.language = Some(self.lang);
                         match save_prefs(&self.prefs) {
                             Ok(()) => {
+                                committed = true;
                                 self.push_log(
                                     super::console::LogKind::Success,
                                     tr.msg_saved_defaults,
@@ -367,9 +367,12 @@ impl App {
         let any_checked = self.add_meta_checked.iter().any(|&c| c);
         let custom_active = self.add_meta_checked[META_PICKER_CUSTOM]
             || (!any_checked && self.add_meta_selected == META_PICKER_CUSTOM);
-        let custom_trimmed = self.add_meta_custom.trim().trim_start_matches("dc:");
-        let custom_invalid =
-            custom_active && !custom_trimmed.is_empty() && !is_valid_xml_ncname(custom_trimmed);
+        let custom_raw = self.add_meta_custom.trim();
+        let custom_trimmed = custom_raw.trim_start_matches("dc:");
+        let custom_invalid = custom_active
+            && !custom_raw.is_empty()
+            && (custom_trimmed.is_empty() || !is_valid_xml_ncname(custom_trimmed));
+        let mut custom_has_focus = false;
         egui::Window::new(tr.add_metadata_title)
             .collapsible(false)
             .resizable(false)
@@ -422,16 +425,18 @@ impl App {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         let label_resp = ui.label(tr.label_custom_name);
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.add_meta_custom)
-                                .hint_text("custom"),
-                        )
-                        .labelled_by(label_resp.id);
+                        let custom_resp = ui
+                            .add(
+                                egui::TextEdit::singleline(&mut self.add_meta_custom)
+                                    .hint_text("custom"),
+                            )
+                            .labelled_by(label_resp.id);
+                        custom_has_focus = custom_resp.has_focus();
                     });
                     if custom_invalid {
                         ui.colored_label(
                             log_line_color(LogKind::Error, is_dark),
-                            "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+                            tr.err_invalid_xml_name,
                         );
                     }
                 }
@@ -451,11 +456,25 @@ impl App {
             });
         let esc = handle_escape
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if handle_escape && !custom_has_focus {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)) {
+                self.add_meta_selected =
+                    (self.add_meta_selected + 1).min(crate::types::META_PICKER_ITEMS - 1);
+            } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)) {
+                self.add_meta_selected = self.add_meta_selected.saturating_sub(1);
+            }
+        }
+        if handle_escape
+            && !custom_invalid
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+        {
+            confirmed = true;
+        }
         if let Some(idx) = double_clicked_idx {
-            if !(idx == META_PICKER_CUSTOM
-                && !custom_trimmed.is_empty()
-                && !is_valid_xml_ncname(custom_trimmed))
-            {
+            let idx_custom_invalid = idx == META_PICKER_CUSTOM
+                && !custom_raw.is_empty()
+                && (custom_trimmed.is_empty() || !is_valid_xml_ncname(custom_trimmed));
+            if !idx_custom_invalid {
                 let custom = self.add_meta_custom.clone();
                 if let Some(book) = self.book.as_mut() {
                     let mut new_uid = None;
@@ -466,10 +485,7 @@ impl App {
                     });
                     self.selected_entry_uid = new_uid;
                 }
-                self.show_add_metadata = false;
-                self.add_meta_selected = 0;
-                self.add_meta_checked = [false; crate::types::META_PICKER_ITEMS];
-                self.add_meta_custom.clear();
+                self.reset_add_metadata_dialog();
             }
         } else if confirmed && !custom_invalid {
             let mut items: Vec<usize> = self
@@ -494,16 +510,24 @@ impl App {
                 });
                 self.selected_entry_uid = new_uid;
             }
-            self.show_add_metadata = false;
-            self.add_meta_selected = 0;
-            self.add_meta_checked = [false; crate::types::META_PICKER_ITEMS];
-            self.add_meta_custom.clear();
+            self.reset_add_metadata_dialog();
         } else if cancelled || esc || !open {
-            self.show_add_metadata = false;
-            self.add_meta_selected = 0;
-            self.add_meta_checked = [false; crate::types::META_PICKER_ITEMS];
-            self.add_meta_custom.clear();
+            self.reset_add_metadata_dialog();
         }
+    }
+
+    fn reset_add_metadata_dialog(&mut self) {
+        self.show_add_metadata = false;
+        self.add_meta_selected = 0;
+        self.add_meta_checked = [false; crate::types::META_PICKER_ITEMS];
+        self.add_meta_custom.clear();
+    }
+
+    fn reset_add_property_dialog(&mut self) {
+        self.show_add_property = false;
+        self.add_prop_selected = 0;
+        self.add_prop_checked = [false; crate::types::PROP_PICKER_ITEMS];
+        self.add_prop_custom.clear();
     }
 
     /// Sigil-style "Add Property" picker for the selected All Tags entry.
@@ -523,6 +547,7 @@ impl App {
         let custom_trimmed = self.add_prop_custom.trim();
         let custom_invalid =
             custom_active && !custom_trimmed.is_empty() && !is_valid_xml_qname(custom_trimmed);
+        let mut custom_has_focus = false;
         egui::Window::new(tr.add_property_title)
             .collapsible(false)
             .resizable(false)
@@ -575,16 +600,18 @@ impl App {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         let label_resp = ui.label(tr.label_custom_name);
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.add_prop_custom)
-                                .hint_text("custom"),
-                        )
-                        .labelled_by(label_resp.id);
+                        let custom_resp = ui
+                            .add(
+                                egui::TextEdit::singleline(&mut self.add_prop_custom)
+                                    .hint_text("custom"),
+                            )
+                            .labelled_by(label_resp.id);
+                        custom_has_focus = custom_resp.has_focus();
                     });
                     if custom_invalid {
                         ui.colored_label(
                             log_line_color(LogKind::Error, is_dark),
-                            "Invalid XML attribute name (use valid QName characters).",
+                            tr.err_invalid_xml_attr_name,
                         );
                     }
                 }
@@ -604,6 +631,20 @@ impl App {
             });
         let esc = handle_escape
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if handle_escape && !custom_has_focus {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)) {
+                self.add_prop_selected =
+                    (self.add_prop_selected + 1).min(crate::types::PROP_PICKER_ITEMS - 1);
+            } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)) {
+                self.add_prop_selected = self.add_prop_selected.saturating_sub(1);
+            }
+        }
+        if handle_escape
+            && !custom_invalid
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+        {
+            confirmed = true;
+        }
         if let Some(idx) = double_clicked_idx {
             if !(idx == PROP_PICKER_CUSTOM
                 && !custom_trimmed.is_empty()
@@ -617,10 +658,7 @@ impl App {
                         }
                     });
                 }
-                self.show_add_property = false;
-                self.add_prop_selected = 0;
-                self.add_prop_checked = [false; crate::types::PROP_PICKER_ITEMS];
-                self.add_prop_custom.clear();
+                self.reset_add_property_dialog();
             }
         } else if confirmed && !custom_invalid {
             let mut items: Vec<usize> = self
@@ -646,15 +684,9 @@ impl App {
                     }
                 });
             }
-            self.show_add_property = false;
-            self.add_prop_selected = 0;
-            self.add_prop_checked = [false; crate::types::PROP_PICKER_ITEMS];
-            self.add_prop_custom.clear();
+            self.reset_add_property_dialog();
         } else if cancelled || esc || !open {
-            self.show_add_property = false;
-            self.add_prop_selected = 0;
-            self.add_prop_checked = [false; crate::types::PROP_PICKER_ITEMS];
-            self.add_prop_custom.clear();
+            self.reset_add_property_dialog();
         }
     }
 }

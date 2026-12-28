@@ -147,6 +147,10 @@ pub struct Translations {
     pub validation_missing_file: &'static str,
     pub validation_dangling_cover: &'static str,
     pub validation_dangling_unique_id: &'static str,
+    pub validation_duplicate_meta_id: &'static str,
+    pub validation_dangling_spine_idref: &'static str,
+    pub validation_unsafe_href: &'static str,
+    pub validation_missing_remote_resources: &'static str,
     pub validation_fix: &'static str,
     pub validation_save_anyway: &'static str,
     pub btn_save_anyway: &'static str,
@@ -175,6 +179,8 @@ pub struct Translations {
     pub err_save_failed: &'static str,
     pub err_not_found: &'static str,
     pub err_cancelled: &'static str,
+    pub err_invalid_xml_name: &'static str,
+    pub err_invalid_xml_attr_name: &'static str,
 }
 
 /// Substitute `{name}` placeholders in a translated template.
@@ -820,7 +826,11 @@ const TR_EN: Translations = Translations {
     validation_duplicate_id: "Duplicate manifest ID: {id}",
     validation_missing_file: "Manifest file missing from archive: {path}",
     validation_dangling_cover: "Cover points to missing manifest item: {id}",
-    validation_dangling_unique_id: "Package unique-identifier=\"{uid}\" does not match any metadata entry: no element has id=\"{uid}\". Fix: select a dc:identifier row in {tab}, {add_prop} -> {id_attr}, set it to \"{uid}\" - or use the Fix button.",
+    validation_dangling_unique_id: "Package unique-identifier=\"{uid}\" does not match any metadata entry: no element has id=\"{uid}\". Fix: select a dc:identifier row in {tab}, {add_prop} -> {id_attr}, set it to \"{uid}\" - or use the {fix} button.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Fix",
     validation_save_anyway: "Validation problems found. Save anyway?",
     btn_save_anyway: "Save anyway",
@@ -849,6 +859,8 @@ const TR_EN: Translations = Translations {
     err_save_failed: "Save failed: {detail}",
     err_not_found: "Not found: {path}",
     err_cancelled: "Save cancelled",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_ES: Translations = Translations {
@@ -1025,7 +1037,11 @@ const TR_ES: Translations = Translations {
     validation_duplicate_id: "ID de manifiesto duplicado: {id}",
     validation_missing_file: "Falta el archivo del manifiesto en el archivo: {path}",
     validation_dangling_cover: "La portada apunta a un elemento ausente: {id}",
-    validation_dangling_unique_id: "El unique-identifier=\"{uid}\" del paquete no coincide con ninguna entrada de metadatos: ningún elemento tiene id=\"{uid}\". Corrección: seleccione una fila dc:identifier en {tab}, {add_prop} -> {id_attr}, establézcalo en \"{uid}\" - o use el botón Corregir.",
+    validation_dangling_unique_id: "El unique-identifier=\"{uid}\" del paquete no coincide con ninguna entrada de metadatos: ningún elemento tiene id=\"{uid}\". Corrección: seleccione una fila dc:identifier en {tab}, {add_prop} -> {id_attr}, establézcalo en \"{uid}\" - o use el botón {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Corregir",
     validation_save_anyway: "Se encontraron problemas de validación. ¿Guardar de todos modos?",
     btn_save_anyway: "Guardar de todos modos",
@@ -1054,6 +1070,8 @@ const TR_ES: Translations = Translations {
     err_save_failed: "Error al guardar: {detail}",
     err_not_found: "No encontrado: {path}",
     err_cancelled: "Guardado cancelado",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_FR: Translations = Translations {
@@ -1230,7 +1248,11 @@ const TR_FR: Translations = Translations {
     validation_duplicate_id: "ID de manifeste en double : {id}",
     validation_missing_file: "Fichier du manifeste absent de l'archive : {path}",
     validation_dangling_cover: "La couverture pointe vers un élément absent : {id}",
-    validation_dangling_unique_id: "Le unique-identifier=\"{uid}\" du paquet ne correspond à aucune entrée de métadonnées : aucun élément n'a id=\"{uid}\". Correction : sélectionnez une ligne dc:identifier dans {tab}, {add_prop} -> {id_attr}, définissez-la sur \"{uid}\" - ou utilisez le bouton Corriger.",
+    validation_dangling_unique_id: "Le unique-identifier=\"{uid}\" du paquet ne correspond à aucune entrée de métadonnées : aucun élément n'a id=\"{uid}\". Correction : sélectionnez une ligne dc:identifier dans {tab}, {add_prop} -> {id_attr}, définissez-la sur \"{uid}\" - ou utilisez le bouton {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Corriger",
     validation_save_anyway: "Problèmes de validation trouvés. Enregistrer quand même ?",
     btn_save_anyway: "Enregistrer quand même",
@@ -1259,6 +1281,8 @@ const TR_FR: Translations = Translations {
     err_save_failed: "Échec de l'enregistrement : {detail}",
     err_not_found: "Introuvable : {path}",
     err_cancelled: "Enregistrement annulé",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_PT: Translations = Translations {
@@ -1435,7 +1459,11 @@ const TR_PT: Translations = Translations {
     validation_duplicate_id: "ID de manifesto duplicado: {id}",
     validation_missing_file: "Ficheiro do manifesto em falta no arquivo: {path}",
     validation_dangling_cover: "A capa aponta para um item em falta: {id}",
-    validation_dangling_unique_id: "O unique-identifier=\"{uid}\" do pacote não corresponde a nenhuma entrada de metadados: nenhum elemento tem id=\"{uid}\". Correção: selecione uma linha dc:identifier em {tab}, {add_prop} -> {id_attr}, defina-a como \"{uid}\" - ou use o botão Corrigir.",
+    validation_dangling_unique_id: "O unique-identifier=\"{uid}\" do pacote não corresponde a nenhuma entrada de metadados: nenhum elemento tem id=\"{uid}\". Correção: selecione uma linha dc:identifier em {tab}, {add_prop} -> {id_attr}, defina-a como \"{uid}\" - ou use o botão {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Corrigir",
     validation_save_anyway: "Problemas de validação encontrados. Guardar mesmo assim?",
     btn_save_anyway: "Guardar mesmo assim",
@@ -1464,6 +1492,8 @@ const TR_PT: Translations = Translations {
     err_save_failed: "Falha ao guardar: {detail}",
     err_not_found: "Não encontrado: {path}",
     err_cancelled: "Gravação cancelada",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_DE: Translations = Translations {
@@ -1640,7 +1670,11 @@ const TR_DE: Translations = Translations {
     validation_duplicate_id: "Doppelte Manifest-ID: {id}",
     validation_missing_file: "Manifestdatei fehlt im Archiv: {path}",
     validation_dangling_cover: "Cover verweist auf fehlenden Eintrag: {id}",
-    validation_dangling_unique_id: "Das unique-identifier=\"{uid}\" des Pakets stimmt mit keinem Metadateneintrag überein: Kein Element hat id=\"{uid}\". Behebung: Wählen Sie eine dc:identifier-Zeile in {tab} aus, {add_prop} -> {id_attr}, setzen Sie sie auf \"{uid}\" - oder verwenden Sie die Schaltfläche Beheben.",
+    validation_dangling_unique_id: "Das unique-identifier=\"{uid}\" des Pakets stimmt mit keinem Metadateneintrag überein: Kein Element hat id=\"{uid}\". Behebung: Wählen Sie eine dc:identifier-Zeile in {tab} aus, {add_prop} -> {id_attr}, setzen Sie sie auf \"{uid}\" - oder verwenden Sie die Schaltfläche {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Beheben",
     validation_save_anyway: "Prüfprobleme gefunden. Trotzdem speichern?",
     btn_save_anyway: "Trotzdem speichern",
@@ -1669,6 +1703,8 @@ const TR_DE: Translations = Translations {
     err_save_failed: "Speichern fehlgeschlagen: {detail}",
     err_not_found: "Nicht gefunden: {path}",
     err_cancelled: "Speichern abgebrochen",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_TR: Translations = Translations {
@@ -1845,7 +1881,11 @@ const TR_TR: Translations = Translations {
     validation_duplicate_id: "Yinelenen bildirim kimliği: {id}",
     validation_missing_file: "Bildirim dosyası arşivde yok: {path}",
     validation_dangling_cover: "Kapak eksik öğeyi gösteriyor: {id}",
-    validation_dangling_unique_id: "Paketin unique-identifier=\"{uid}\" değeri hiçbir meta veri girişiyle eşleşmiyor: hiçbir öğenin id=\"{uid}\" değeri yok. Düzeltme: {tab} içinde bir dc:identifier satırı seçin, {add_prop} -> {id_attr}, bunu \"{uid}\" olarak ayarlayın - veya Düzelt düğmesini kullanın.",
+    validation_dangling_unique_id: "Paketin unique-identifier=\"{uid}\" değeri hiçbir meta veri girişiyle eşleşmiyor: hiçbir öğenin id=\"{uid}\" değeri yok. Düzeltme: {tab} içinde bir dc:identifier satırı seçin, {add_prop} -> {id_attr}, bunu \"{uid}\" olarak ayarlayın - veya {fix} düğmesini kullanın.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Düzelt",
     validation_save_anyway: "Doğrulama sorunları bulundu. Yine de kaydedilsin mi?",
     btn_save_anyway: "Yine de kaydet",
@@ -1874,6 +1914,8 @@ const TR_TR: Translations = Translations {
     err_save_failed: "Kaydetme başarısız: {detail}",
     err_not_found: "Bulunamadı: {path}",
     err_cancelled: "Kaydetme iptal edildi",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_PL: Translations = Translations {
@@ -2050,7 +2092,11 @@ const TR_PL: Translations = Translations {
     validation_duplicate_id: "Zduplikowany identyfikator manifestu: {id}",
     validation_missing_file: "Brak pliku manifestu w archiwum: {path}",
     validation_dangling_cover: "Okładka wskazuje brakujący element manifestu: {id}",
-    validation_dangling_unique_id: "Pakietowe unique-identifier=\"{uid}\" nie pasuje do żadnego wpisu metadanych: żaden element nie ma id=\"{uid}\". Poprawka: wybierz wiersz dc:identifier w {tab}, {add_prop} -> {id_attr}, ustaw go na \"{uid}\" - lub użyj przycisku Napraw.",
+    validation_dangling_unique_id: "Pakietowe unique-identifier=\"{uid}\" nie pasuje do żadnego wpisu metadanych: żaden element nie ma id=\"{uid}\". Poprawka: wybierz wiersz dc:identifier w {tab}, {add_prop} -> {id_attr}, ustaw go na \"{uid}\" - lub użyj przycisku {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Napraw",
     validation_save_anyway: "Wykryto problemy walidacji. Zapisać mimo to?",
     btn_save_anyway: "Zapisz mimo to",
@@ -2079,6 +2125,8 @@ const TR_PL: Translations = Translations {
     err_save_failed: "Zapis nie powiódł się: {detail}",
     err_not_found: "Nie znaleziono: {path}",
     err_cancelled: "Zapisywanie anulowane",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_CS: Translations = Translations {
@@ -2255,7 +2303,11 @@ const TR_CS: Translations = Translations {
     validation_duplicate_id: "Duplicitní ID manifestu: {id}",
     validation_missing_file: "Soubor manifestu chybí v archivu: {path}",
     validation_dangling_cover: "Obálka odkazuje na chybějící položku: {id}",
-    validation_dangling_unique_id: "unique-identifier=\"{uid}\" balíčku neodpovídá žádnému záznamu metadat: žádný prvek nemá id=\"{uid}\". Oprava: vyberte řádek dc:identifier v {tab}, {add_prop} -> {id_attr}, nastavte jej na \"{uid}\" - nebo použijte tlačítko Opravit.",
+    validation_dangling_unique_id: "unique-identifier=\"{uid}\" balíčku neodpovídá žádnému záznamu metadat: žádný prvek nemá id=\"{uid}\". Oprava: vyberte řádek dc:identifier v {tab}, {add_prop} -> {id_attr}, nastavte jej na \"{uid}\" - nebo použijte tlačítko {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Opravit",
     validation_save_anyway: "Nalezeny problémy ověření. Přesto uložit?",
     btn_save_anyway: "Přesto uložit",
@@ -2284,6 +2336,8 @@ const TR_CS: Translations = Translations {
     err_save_failed: "Uložení selhalo: {detail}",
     err_not_found: "Nenalezeno: {path}",
     err_cancelled: "Ukládání zrušeno",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_SV: Translations = Translations {
@@ -2462,7 +2516,11 @@ const TR_SV: Translations = Translations {
     validation_duplicate_id: "Duplicerat manifest-ID: {id}",
     validation_missing_file: "Manifestfil saknas i arkivet: {path}",
     validation_dangling_cover: "Omslaget pekar på saknad post: {id}",
-    validation_dangling_unique_id: "Paketets unique-identifier=\"{uid}\" matchar ingen metadata-post: inget element har id=\"{uid}\". Åtgärd: välj en dc:identifier-rad i {tab}, {add_prop} -> {id_attr}, ställ in den på \"{uid}\" - eller använd knappen Åtgärda.",
+    validation_dangling_unique_id: "Paketets unique-identifier=\"{uid}\" matchar ingen metadata-post: inget element har id=\"{uid}\". Åtgärd: välj en dc:identifier-rad i {tab}, {add_prop} -> {id_attr}, ställ in den på \"{uid}\" - eller använd knappen {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Åtgärda",
     validation_save_anyway: "Valideringsproblem hittades. Spara ändå?",
     btn_save_anyway: "Spara ändå",
@@ -2491,6 +2549,8 @@ const TR_SV: Translations = Translations {
     err_save_failed: "Det gick inte att spara: {detail}",
     err_not_found: "Hittades inte: {path}",
     err_cancelled: "Sparning avbruten",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_FI: Translations = Translations {
@@ -2669,7 +2729,11 @@ const TR_FI: Translations = Translations {
     validation_duplicate_id: "Manifestin tunnus on kahteen kertaan: {id}",
     validation_missing_file: "Manifestitiedosto puuttuu arkistosta: {path}",
     validation_dangling_cover: "Kansi osoittaa puuttuvaan kohteeseen: {id}",
-    validation_dangling_unique_id: "Paketin unique-identifier=\"{uid}\" ei vastaa mitään metatietomerkintää: millään elementillä ei ole id=\"{uid}\". Korjaus: valitse dc:identifier-rivi kohdassa {tab}, {add_prop} -> {id_attr}, aseta se arvoon \"{uid}\" - tai käytä Korjaa-painiketta.",
+    validation_dangling_unique_id: "Paketin unique-identifier=\"{uid}\" ei vastaa mitään metatietomerkintää: millään elementillä ei ole id=\"{uid}\". Korjaus: valitse dc:identifier-rivi kohdassa {tab}, {add_prop} -> {id_attr}, aseta se arvoon \"{uid}\" - tai käytä {fix}-painiketta.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Korjaa",
     validation_save_anyway: "Tarkistusongelmia löytyi. Tallennetaanko silti?",
     btn_save_anyway: "Tallenna silti",
@@ -2698,6 +2762,8 @@ const TR_FI: Translations = Translations {
     err_save_failed: "Tallennus epäonnistui: {detail}",
     err_not_found: "Ei löytynyt: {path}",
     err_cancelled: "Tallennus peruutettu",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_NB: Translations = Translations {
@@ -2876,7 +2942,11 @@ const TR_NB: Translations = Translations {
     validation_duplicate_id: "Duplisert manifest-ID: {id}",
     validation_missing_file: "Manifestfil mangler i arkivet: {path}",
     validation_dangling_cover: "Omslaget peker på manglende element: {id}",
-    validation_dangling_unique_id: "Pakkens unique-identifier=\"{uid}\" samsvarer ikke med noen metadataoppføring: ingen elementer har id=\"{uid}\". Rettelse: velg en dc:identifier-rad i {tab}, {add_prop} -> {id_attr}, sett den til \"{uid}\" - eller bruk knappen Fiks.",
+    validation_dangling_unique_id: "Pakkens unique-identifier=\"{uid}\" samsvarer ikke med noen metadataoppføring: ingen elementer har id=\"{uid}\". Rettelse: velg en dc:identifier-rad i {tab}, {add_prop} -> {id_attr}, sett den til \"{uid}\" - eller bruk knappen {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Fiks",
     validation_save_anyway: "Valideringsproblemer funnet. Lagre likevel?",
     btn_save_anyway: "Lagre likevel",
@@ -2905,6 +2975,8 @@ const TR_NB: Translations = Translations {
     err_save_failed: "Lagring mislyktes: {detail}",
     err_not_found: "Ikke funnet: {path}",
     err_cancelled: "Lagring avbrutt",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_DA: Translations = Translations {
@@ -3082,7 +3154,11 @@ const TR_DA: Translations = Translations {
     validation_duplicate_id: "Duplikeret manifest-ID: {id}",
     validation_missing_file: "Manifestfil mangler i arkivet: {path}",
     validation_dangling_cover: "Omslaget peger på manglende element: {id}",
-    validation_dangling_unique_id: "Pakkens unique-identifier=\"{uid}\" matcher ingen metadata-post: intet element har id=\"{uid}\". Rettelse: vælg en dc:identifier-række i {tab}, {add_prop} -> {id_attr}, indstil den til \"{uid}\" - eller brug knappen Ret.",
+    validation_dangling_unique_id: "Pakkens unique-identifier=\"{uid}\" matcher ingen metadata-post: intet element har id=\"{uid}\". Rettelse: vælg en dc:identifier-række i {tab}, {add_prop} -> {id_attr}, indstil den til \"{uid}\" - eller brug knappen {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Ret",
     validation_save_anyway: "Valideringsproblemer fundet. Gem alligevel?",
     btn_save_anyway: "Gem alligevel",
@@ -3111,6 +3187,8 @@ const TR_DA: Translations = Translations {
     err_save_failed: "Gem mislykkedes: {detail}",
     err_not_found: "Ikke fundet: {path}",
     err_cancelled: "Gemning annulleret",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_SK: Translations = Translations {
@@ -3287,7 +3365,11 @@ const TR_SK: Translations = Translations {
     validation_duplicate_id: "Duplicitné ID manifestu: {id}",
     validation_missing_file: "Súbor manifestu chýba v archíve: {path}",
     validation_dangling_cover: "Obálka odkazuje na chýbajúcu položku: {id}",
-    validation_dangling_unique_id: "Balík unique-identifier=\"{uid}\" nezodpovedá žiadnej položke metadát: žiadny prvok nemá id=\"{uid}\". Oprava: vyberte riadok dc:identifier v {tab}, Pridať vlastnosť -> Atribút Id, nastavte ho na \"{uid}\" - alebo použite tlačidlo Opraviť.",
+    validation_dangling_unique_id: "Balík unique-identifier=\"{uid}\" nezodpovedá žiadnej položke metadát: žiadny prvok nemá id=\"{uid}\". Oprava: vyberte riadok dc:identifier v {tab}, {add_prop} -> {id_attr}, nastavte ho na \"{uid}\" - alebo použite tlačidlo {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Opraviť",
     validation_save_anyway: "Našli sa problémy overenia. Napriek tomu uložiť?",
     btn_save_anyway: "Uložiť napriek tomu",
@@ -3316,6 +3398,8 @@ const TR_SK: Translations = Translations {
     err_save_failed: "Uloženie zlyhalo: {detail}",
     err_not_found: "Nenašlo sa: {path}",
     err_cancelled: "Ukladanie zrušené",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_SL: Translations = Translations {
@@ -3492,7 +3576,11 @@ const TR_SL: Translations = Translations {
     validation_duplicate_id: "Podvojen ID manifesta: {id}",
     validation_missing_file: "Datoteka manifesta manjka v arhivu: {path}",
     validation_dangling_cover: "Naslovnica kaže na manjkajoči element: {id}",
-    validation_dangling_unique_id: "Paket unique-identifier=\"{uid}\" se ne ujema z nobenim vnosom metapodatkov: noben element nima id=\"{uid}\". Popravek: izberite vrstico dc:identifier v {tab}, Dodaj lastnost -> Atribut Id, nastavite jo na \"{uid}\" - ali uporabite gumb Popravi.",
+    validation_dangling_unique_id: "Paket unique-identifier=\"{uid}\" se ne ujema z nobenim vnosom metapodatkov: noben element nima id=\"{uid}\". Popravek: izberite vrstico dc:identifier v {tab}, {add_prop} -> {id_attr}, nastavite jo na \"{uid}\" - ali uporabite gumb {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Popravi",
     validation_save_anyway: "Najdene težave pri preverjanju. Vseeno shranim?",
     btn_save_anyway: "Shrani vseeno",
@@ -3521,6 +3609,8 @@ const TR_SL: Translations = Translations {
     err_save_failed: "Shranjevanje ni uspelo: {detail}",
     err_not_found: "Ni najdeno: {path}",
     err_cancelled: "Shranjevanje preklicano",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_HR: Translations = Translations {
@@ -3697,7 +3787,11 @@ const TR_HR: Translations = Translations {
     validation_duplicate_id: "Duplicirani ID manifesta: {id}",
     validation_missing_file: "Datoteka manifesta nedostaje u arhivi: {path}",
     validation_dangling_cover: "Naslovnica pokazuje na nedostajući element: {id}",
-    validation_dangling_unique_id: "Paket unique-identifier=\"{uid}\" ne odgovara nijednom unosu metapodataka: nijedan element nema id=\"{uid}\". Ispravak: odaberite redak dc:identifier u {tab}, Dodaj svojstvo -> Atribut Id, postavite ga na \"{uid}\" - ili upotrijebite gumb Ispravi.",
+    validation_dangling_unique_id: "Paket unique-identifier=\"{uid}\" ne odgovara nijednom unosu metapodataka: nijedan element nema id=\"{uid}\". Ispravak: odaberite redak dc:identifier u {tab}, {add_prop} -> {id_attr}, postavite ga na \"{uid}\" - ili upotrijebite gumb {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Ispravi",
     validation_save_anyway: "Pronađeni problemi provjere. Svejedno spremiti?",
     btn_save_anyway: "Spremi svejedno",
@@ -3726,6 +3820,8 @@ const TR_HR: Translations = Translations {
     err_save_failed: "Spremanje nije uspjelo: {detail}",
     err_not_found: "Nije pronađeno: {path}",
     err_cancelled: "Spremanje otkazano",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_IT: Translations = Translations {
@@ -3902,7 +3998,11 @@ const TR_IT: Translations = Translations {
     validation_duplicate_id: "ID manifesto duplicato: {id}",
     validation_missing_file: "File del manifesto mancante nell'archivio: {path}",
     validation_dangling_cover: "La copertina punta a un elemento mancante: {id}",
-    validation_dangling_unique_id: "Il pacchetto unique-identifier=\"{uid}\" non corrisponde ad alcuna voce di metadati: nessun elemento ha id=\"{uid}\". Correzione: seleziona una riga dc:identifier in {tab}, Aggiungi proprietà -> Attributo Id, impostalo su \"{uid}\" - oppure usa il pulsante Correggi.",
+    validation_dangling_unique_id: "Il pacchetto unique-identifier=\"{uid}\" non corrisponde ad alcuna voce di metadati: nessun elemento ha id=\"{uid}\". Correzione: seleziona una riga dc:identifier in {tab}, {add_prop} -> {id_attr}, impostalo su \"{uid}\" - oppure usa il pulsante {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Correggi",
     validation_save_anyway: "Problemi di convalida trovati. Salvare comunque?",
     btn_save_anyway: "Salva comunque",
@@ -3931,6 +4031,8 @@ const TR_IT: Translations = Translations {
     err_save_failed: "Salvataggio non riuscito: {detail}",
     err_not_found: "Non trovato: {path}",
     err_cancelled: "Salvataggio annullato",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_NL: Translations = Translations {
@@ -4109,7 +4211,11 @@ const TR_NL: Translations = Translations {
     validation_duplicate_id: "Dubbel manifest-ID: {id}",
     validation_missing_file: "Manifestbestand ontbreekt in archief: {path}",
     validation_dangling_cover: "Cover verwijst naar ontbrekend item: {id}",
-    validation_dangling_unique_id: "Pakket unique-identifier=\"{uid}\" komt niet overeen met een metadata-item: geen element heeft id=\"{uid}\". Oplossing: selecteer een dc:identifier-rij in {tab}, Eigenschap toevoegen -> Id-attribuut, stel deze in op \"{uid}\" - of gebruik de knop Herstellen.",
+    validation_dangling_unique_id: "Pakket unique-identifier=\"{uid}\" komt niet overeen met een metadata-item: geen element heeft id=\"{uid}\". Oplossing: selecteer een dc:identifier-rij in {tab}, {add_prop} -> {id_attr}, stel deze in op \"{uid}\" - of gebruik de knop {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Herstellen",
     validation_save_anyway: "Validatieproblemen gevonden. Toch opslaan?",
     btn_save_anyway: "Toch opslaan",
@@ -4138,6 +4244,8 @@ const TR_NL: Translations = Translations {
     err_save_failed: "Opslaan mislukt: {detail}",
     err_not_found: "Niet gevonden: {path}",
     err_cancelled: "Opslaan geannuleerd",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_HU: Translations = Translations {
@@ -4314,7 +4422,11 @@ const TR_HU: Translations = Translations {
     validation_duplicate_id: "Duplikált jegyzékazonosító: {id}",
     validation_missing_file: "A jegyzékfájl hiányzik az archívumból: {path}",
     validation_dangling_cover: "A borító hiányzó elemre mutat: {id}",
-    validation_dangling_unique_id: "A(z) unique-identifier=\"{uid}\" csomag nem felel meg egyetlen metaadat-bejegyzésnek sem: egyetlen elemnek sincs id=\"{uid}\" értéke. Javítás: válasszon ki egy dc:identifier sort az {tab} alatt, Tulajdonság hozzáadása -> Id attribútum, állítsa \"{uid}\" értékre - vagy használja a Javítás gombot.",
+    validation_dangling_unique_id: "A(z) unique-identifier=\"{uid}\" csomag nem felel meg egyetlen metaadat-bejegyzésnek sem: egyetlen elemnek sincs id=\"{uid}\" értéke. Javítás: válasszon ki egy dc:identifier sort az {tab} alatt, {add_prop} -> {id_attr}, állítsa \"{uid}\" értékre - vagy használja a {fix} gombot.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Javítás",
     validation_save_anyway: "Ellenőrzési problémák találhatók. Mégis mentse?",
     btn_save_anyway: "Mentés mégis",
@@ -4343,6 +4455,8 @@ const TR_HU: Translations = Translations {
     err_save_failed: "Mentés sikertelen: {detail}",
     err_not_found: "Nem található: {path}",
     err_cancelled: "Mentés megszakítva",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_RO: Translations = Translations {
@@ -4519,7 +4633,11 @@ const TR_RO: Translations = Translations {
     validation_duplicate_id: "ID manifest duplicat: {id}",
     validation_missing_file: "Fișierul din manifest lipsește din arhivă: {path}",
     validation_dangling_cover: "Coperta indică un element lipsă: {id}",
-    validation_dangling_unique_id: "Pachetul unique-identifier=\"{uid}\" nu corespunde niciunei intrări de metadate: niciun element nu are id=\"{uid}\". Corectare: selectați un rând dc:identifier în {tab}, Adăugare proprietate -> Atribut Id, setați-l la \"{uid}\" - sau folosiți butonul Corectează.",
+    validation_dangling_unique_id: "Pachetul unique-identifier=\"{uid}\" nu corespunde niciunei intrări de metadate: niciun element nu are id=\"{uid}\". Corectare: selectați un rând dc:identifier în {tab}, {add_prop} -> {id_attr}, setați-l la \"{uid}\" - sau folosiți butonul {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Corectează",
     validation_save_anyway: "Probleme de validare găsite. Salvați oricum?",
     btn_save_anyway: "Salvează oricum",
@@ -4548,6 +4666,8 @@ const TR_RO: Translations = Translations {
     err_save_failed: "Salvarea a eșuat: {detail}",
     err_not_found: "Nu a fost găsit: {path}",
     err_cancelled: "Salvare anulată",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_LT: Translations = Translations {
@@ -4724,7 +4844,11 @@ const TR_LT: Translations = Translations {
     validation_duplicate_id: "Pasikartojantis manifesto ID: {id}",
     validation_missing_file: "Manifesto failo archyve nėra: {path}",
     validation_dangling_cover: "Viršelis rodo į trūkstamą elementą: {id}",
-    validation_dangling_unique_id: "Paketas unique-identifier=\"{uid}\" neatitinka nė vieno metaduomenų įrašo: joks elementas neturi id=\"{uid}\". Taisymas: pasirinkite dc:identifier eilutę {tab}, Pridėti ypatybę -> Id atributas, nustatykite ją į \"{uid}\" - arba naudokite mygtuką Taisyti.",
+    validation_dangling_unique_id: "Paketas unique-identifier=\"{uid}\" neatitinka nė vieno metaduomenų įrašo: joks elementas neturi id=\"{uid}\". Taisymas: pasirinkite dc:identifier eilutę {tab}, {add_prop} -> {id_attr}, nustatykite ją į \"{uid}\" - arba naudokite mygtuką {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Taisyti",
     validation_save_anyway: "Rasta tikrinimo problemų. Vis tiek išsaugoti?",
     btn_save_anyway: "Vis tiek išsaugoti",
@@ -4753,6 +4877,8 @@ const TR_LT: Translations = Translations {
     err_save_failed: "Išsaugoti nepavyko: {detail}",
     err_not_found: "Nerasta: {path}",
     err_cancelled: "Įrašymas atšauktas",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_LV: Translations = Translations {
@@ -4929,7 +5055,11 @@ const TR_LV: Translations = Translations {
     validation_duplicate_id: "Dublēts manifesta ID: {id}",
     validation_missing_file: "Manifesta fails arhīvā nav: {path}",
     validation_dangling_cover: "Vāks norāda uz trūkstošu vienumu: {id}",
-    validation_dangling_unique_id: "Pakotne unique-identifier=\"{uid}\" neatbilst nevienam metadatu ierakstam: nevienam elementam nav id=\"{uid}\". Labojums: atlasiet dc:identifier rindu {tab}, Pievienot īpašību -> Id atribūts, iestatiet to uz \"{uid}\" - vai izmantojiet pogu Labot.",
+    validation_dangling_unique_id: "Pakotne unique-identifier=\"{uid}\" neatbilst nevienam metadatu ierakstam: nevienam elementam nav id=\"{uid}\". Labojums: atlasiet dc:identifier rindu {tab}, {add_prop} -> {id_attr}, iestatiet to uz \"{uid}\" - vai izmantojiet pogu {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Labot",
     validation_save_anyway: "Atrastas validācijas problēmas. Tomēr saglabāt?",
     btn_save_anyway: "Saglabāt tomēr",
@@ -4958,6 +5088,8 @@ const TR_LV: Translations = Translations {
     err_save_failed: "Saglabāšana neizdevās: {detail}",
     err_not_found: "Nav atrasts: {path}",
     err_cancelled: "Saglabāšana atcelta",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_ET: Translations = Translations {
@@ -5136,7 +5268,11 @@ const TR_ET: Translations = Translations {
     validation_duplicate_id: "Duplikaatne manifesti ID: {id}",
     validation_missing_file: "Manifesti fail puudub arhiivist: {path}",
     validation_dangling_cover: "Kaas viitab puuduvale üksusele: {id}",
-    validation_dangling_unique_id: "Pakett unique-identifier=\"{uid}\" ei vasta ühelegi metaandmete kirjele: ühelgi elemendil pole id=\"{uid}\". Parandus: valige {tab} all dc:identifier rida, Lisa omadus -> Id atribuut, määrake selleks \"{uid}\" - või kasutage nuppu Paranda.",
+    validation_dangling_unique_id: "Pakett unique-identifier=\"{uid}\" ei vasta ühelegi metaandmete kirjele: ühelgi elemendil pole id=\"{uid}\". Parandus: valige {tab} all dc:identifier rida, {add_prop} -> {id_attr}, määrake selleks \"{uid}\" - või kasutage nuppu {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Paranda",
     validation_save_anyway: "Leiti kontrolliprobleeme. Kas salvestada ikkagi?",
     btn_save_anyway: "Salvesta ikkagi",
@@ -5165,6 +5301,8 @@ const TR_ET: Translations = Translations {
     err_save_failed: "Salvestamine ebaõnnestus: {detail}",
     err_not_found: "Ei leitud: {path}",
     err_cancelled: "Salvestamine tühistatud",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_IS: Translations = Translations {
@@ -5343,7 +5481,11 @@ const TR_IS: Translations = Translations {
     validation_duplicate_id: "Tvöfalt manifest-auðkenni: {id}",
     validation_missing_file: "Manifest-skrá vantar í safnið: {path}",
     validation_dangling_cover: "Forsíða vísar á hlut sem vantar: {id}",
-    validation_dangling_unique_id: "Pakkinn unique-identifier=\"{uid}\" passar ekki við neina lýsigagnaskráningu: ekkert stak hefur id=\"{uid}\". Lagfæring: veldu dc:identifier röð í {tab}, Bæta við eiginleika -> Id eigindi, stilltu það á \"{uid}\" - eða notaðu hnappinn Laga.",
+    validation_dangling_unique_id: "Pakkinn unique-identifier=\"{uid}\" passar ekki við neina lýsigagnaskráningu: ekkert stak hefur id=\"{uid}\". Lagfæring: veldu dc:identifier röð í {tab}, {add_prop} -> {id_attr}, stilltu það á \"{uid}\" - eða notaðu hnappinn {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Laga",
     validation_save_anyway: "Staðfestingarvandamál fundust. Vista samt?",
     btn_save_anyway: "Vista samt",
@@ -5372,6 +5514,8 @@ const TR_IS: Translations = Translations {
     err_save_failed: "Vista mistókst: {detail}",
     err_not_found: "Fannst ekki: {path}",
     err_cancelled: "Hætt við vistun",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_CA: Translations = Translations {
@@ -5548,7 +5692,11 @@ const TR_CA: Translations = Translations {
     validation_duplicate_id: "ID de manifest duplicat: {id}",
     validation_missing_file: "Falta el fitxer del manifest a l'arxiu: {path}",
     validation_dangling_cover: "La portada apunta a un element absent: {id}",
-    validation_dangling_unique_id: "El unique-identifier=\"{uid}\" del paquet no coincideix amb cap entrada de metadades: cap element té id=\"{uid}\". Correcció: seleccioneu una fila dc:identifier a {tab}, Afegeix propietat -> Atribut Id, establiu-lo a \"{uid}\" - o utilitzeu el botó Corregeix.",
+    validation_dangling_unique_id: "El unique-identifier=\"{uid}\" del paquet no coincideix amb cap entrada de metadades: cap element té id=\"{uid}\". Correcció: seleccioneu una fila dc:identifier a {tab}, {add_prop} -> {id_attr}, establiu-lo a \"{uid}\" - o utilitzeu el botó {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Corregeix",
     validation_save_anyway: "Problemes de validació trobats. Desar igualment?",
     btn_save_anyway: "Desa igualment",
@@ -5577,6 +5725,8 @@ const TR_CA: Translations = Translations {
     err_save_failed: "No s'ha pogut desar: {detail}",
     err_not_found: "No trobat: {path}",
     err_cancelled: "S'ha cancel·lat el desament",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_EU: Translations = Translations {
@@ -5753,7 +5903,11 @@ const TR_EU: Translations = Translations {
     validation_duplicate_id: "Manifestu ID bikoiztua: {id}",
     validation_missing_file: "Manifestu fitxategia falta da artxiboan: {path}",
     validation_dangling_cover: "Azalak falta den elementura seinalatzen du: {id}",
-    validation_dangling_unique_id: "Paketearen unique-identifier=\"{uid}\" ez dator bat metadatu-sarrera batekin ere: elementu batek ere ez du id=\"{uid}\". Konponketa: hautatu dc:identifier errenkada bat {tab} atalean, Gehitu propietatea -> Id atributua, ezarri \"{uid}\" gisa - edo erabili Konpondu botoia.",
+    validation_dangling_unique_id: "Paketearen unique-identifier=\"{uid}\" ez dator bat metadatu-sarrera batekin ere: elementu batek ere ez du id=\"{uid}\". Konponketa: hautatu dc:identifier errenkada bat {tab} atalean, {add_prop} -> {id_attr}, ezarri \"{uid}\" gisa - edo erabili {fix} botoia.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Konpondu",
     validation_save_anyway: "Balioztatze arazoak aurkitu dira. Gorde hala ere?",
     btn_save_anyway: "Gorde hala ere",
@@ -5782,6 +5936,8 @@ const TR_EU: Translations = Translations {
     err_save_failed: "Gordetzeak huts egin du: {detail}",
     err_not_found: "Ez da aurkitu: {path}",
     err_cancelled: "Gordetzea bertan behera utzi da",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_GL: Translations = Translations {
@@ -5958,7 +6114,11 @@ const TR_GL: Translations = Translations {
     validation_duplicate_id: "ID de manifesto duplicado: {id}",
     validation_missing_file: "Falta o ficheiro do manifesto no arquivo: {path}",
     validation_dangling_cover: "A portada apunta a un elemento ausente: {id}",
-    validation_dangling_unique_id: "O unique-identifier=\"{uid}\" do paquete non coincide con ningunha entrada de metadatos: ningún elemento ten id=\"{uid}\". Corrección: seleccione unha fila dc:identifier en {tab}, Engadir propiedade -> Atributo Id, defínao como \"{uid}\" - ou use o botón Corrixir.",
+    validation_dangling_unique_id: "O unique-identifier=\"{uid}\" do paquete non coincide con ningunha entrada de metadatos: ningún elemento ten id=\"{uid}\". Corrección: seleccione unha fila dc:identifier en {tab}, {add_prop} -> {id_attr}, defínao como \"{uid}\" - ou use o botón {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Corrixir",
     validation_save_anyway: "Problemas de validación atopados. Gardar de todos os xeitos?",
     btn_save_anyway: "Gardar de todos os xeitos",
@@ -5987,6 +6147,8 @@ const TR_GL: Translations = Translations {
     err_save_failed: "Non se puido gardar: {detail}",
     err_not_found: "Non atopado: {path}",
     err_cancelled: "Gardado cancelado",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_CY: Translations = Translations {
@@ -6163,7 +6325,11 @@ const TR_CY: Translations = Translations {
     validation_duplicate_id: "ID manifest dyblyg: {id}",
     validation_missing_file: "Ffeil manifest ar goll o'r archif: {path}",
     validation_dangling_cover: "Mae'r clawr yn pwyntio at eitem sydd ar goll: {id}",
-    validation_dangling_unique_id: "Nid yw unique-identifier=\"{uid}\" y pecyn yn cyfateb i unrhyw gofnod metadata: nid oes gan unrhyw elfen id=\"{uid}\". Trwsio: dewiswch res dc:identifier yn {tab}, Ychwanegu Priodwedd -> Priodwedd Id, gosodwch ef i \"{uid}\" - neu defnyddiwch y botwm Trwsio.",
+    validation_dangling_unique_id: "Nid yw unique-identifier=\"{uid}\" y pecyn yn cyfateb i unrhyw gofnod metadata: nid oes gan unrhyw elfen id=\"{uid}\". Trwsio: dewiswch res dc:identifier yn {tab}, {add_prop} -> {id_attr}, gosodwch ef i \"{uid}\" - neu defnyddiwch y botwm {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Trwsio",
     validation_save_anyway: "Canfuwyd problemau dilysu. Cadw beth bynnag?",
     btn_save_anyway: "Cadw beth bynnag",
@@ -6192,6 +6358,8 @@ const TR_CY: Translations = Translations {
     err_save_failed: "Methodd cadw: {detail}",
     err_not_found: "Heb ei ganfod: {path}",
     err_cancelled: "Cadw wedi'i ganslo",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_GA: Translations = Translations {
@@ -6368,7 +6536,11 @@ const TR_GA: Translations = Translations {
     validation_duplicate_id: "ID manafast dúblach: {id}",
     validation_missing_file: "Comhad manafast ar iarraidh ón gcartlann: {path}",
     validation_dangling_cover: "Díríonn an clúdach ar mhír atá ar iarraidh: {id}",
-    validation_dangling_unique_id: "Ní mheaitseálann unique-identifier=\"{uid}\" an phacáiste le haon iontráil meiteashonraí: níl id=\"{uid}\" ag aon eilimint. Deisigh: roghnaigh ró dc:identifier in {tab}, Cuir Airí Leis -> Tréith Id, socraigh go \"{uid}\" é - nó úsáid an cnaipe Deisigh.",
+    validation_dangling_unique_id: "Ní mheaitseálann unique-identifier=\"{uid}\" an phacáiste le haon iontráil meiteashonraí: níl id=\"{uid}\" ag aon eilimint. Deisigh: roghnaigh ró dc:identifier in {tab}, {add_prop} -> {id_attr}, socraigh go \"{uid}\" é - nó úsáid an cnaipe {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Deisigh",
     validation_save_anyway: "Fadhbanna bailíochtaithe aimsithe. Sábháil ar aon nós?",
     btn_save_anyway: "Sábháil ar aon nós",
@@ -6397,6 +6569,8 @@ const TR_GA: Translations = Translations {
     err_save_failed: "Theip ar shábháil: {detail}",
     err_not_found: "Gan aimsiú: {path}",
     err_cancelled: "Sábháil curtha ar ceal",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_MT: Translations = Translations {
@@ -6573,7 +6747,11 @@ const TR_MT: Translations = Translations {
     validation_duplicate_id: "ID tal-manifest duplikat: {id}",
     validation_missing_file: "Fajl tal-manifest nieqes mill-arkivju: {path}",
     validation_dangling_cover: "Il-qoxra tindika oġġett nieqes: {id}",
-    validation_dangling_unique_id: "Il-unique-identifier=\"{uid}\" tal-pakkett ma jaqbilx ma' ebda entrata tal-metadata: l-ebda element m'għandu id=\"{uid}\". Iffissa: agħżel ringiela dc:identifier f'{tab}, Żid Proprjetà -> Attribut Id, issettjaha għal \"{uid}\" - jew uża l-buttuna Iffissa.",
+    validation_dangling_unique_id: "Il-unique-identifier=\"{uid}\" tal-pakkett ma jaqbilx ma' ebda entrata tal-metadata: l-ebda element m'għandu id=\"{uid}\". Iffissa: agħżel ringiela dc:identifier f'{tab}, {add_prop} -> {id_attr}, issettjaha għal \"{uid}\" - jew uża l-buttuna {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Iffissa",
     validation_save_anyway: "Instabu problemi ta' validazzjoni. Issejvja xorta?",
     btn_save_anyway: "Issejvja xorta",
@@ -6602,6 +6780,8 @@ const TR_MT: Translations = Translations {
     err_save_failed: "Issejvjar falla: {detail}",
     err_not_found: "Ma nstabx: {path}",
     err_cancelled: "Is-salvatġġ ġie kkanċellat",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_SQ: Translations = Translations {
@@ -6778,7 +6958,11 @@ const TR_SQ: Translations = Translations {
     validation_duplicate_id: "ID manifesti e dyfishuar: {id}",
     validation_missing_file: "Skedari i manifestit mungon në arkiv: {path}",
     validation_dangling_cover: "Kopertina tregon element që mungon: {id}",
-    validation_dangling_unique_id: "unique-identifier=\"{uid}\" i paketës nuk përputhet me asnjë hyrje metadatash: asnjë element nuk ka id=\"{uid}\". Rregullim: zgjidhni një rresht dc:identifier te {tab}, Shto Veti -> Atributi Id, vendoseni në \"{uid}\" - ose përdorni butonin Rregullo.",
+    validation_dangling_unique_id: "unique-identifier=\"{uid}\" i paketës nuk përputhet me asnjë hyrje metadatash: asnjë element nuk ka id=\"{uid}\". Rregullim: zgjidhni një rresht dc:identifier te {tab}, {add_prop} -> {id_attr}, vendoseni në \"{uid}\" - ose përdorni butonin {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Rregullo",
     validation_save_anyway: "U gjetën probleme vlefshmërie. Ruaj gjithsesi?",
     btn_save_anyway: "Ruaj gjithsesi",
@@ -6807,6 +6991,8 @@ const TR_SQ: Translations = Translations {
     err_save_failed: "Ruajtja dështoi: {detail}",
     err_not_found: "Nuk u gjet: {path}",
     err_cancelled: "Ruajtja u anulua",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_VI: Translations = Translations {
@@ -6983,7 +7169,11 @@ const TR_VI: Translations = Translations {
     validation_duplicate_id: "ID manifest trùng: {id}",
     validation_missing_file: "Thiếu tệp manifest trong kho lưu trữ: {path}",
     validation_dangling_cover: "Bìa trỏ tới mục bị thiếu: {id}",
-    validation_dangling_unique_id: "unique-identifier=\"{uid}\" của gói không khớp với bất kỳ mục siêu dữ liệu nào: không có phần tử nào có id=\"{uid}\". Khắc phục: chọn một hàng dc:identifier trong {tab}, Thêm Thuộc tính -> Thuộc tính Id, đặt thành \"{uid}\" - hoặc sử dụng nút Khắc phục.",
+    validation_dangling_unique_id: "unique-identifier=\"{uid}\" của gói không khớp với bất kỳ mục siêu dữ liệu nào: không có phần tử nào có id=\"{uid}\". Khắc phục: chọn một hàng dc:identifier trong {tab}, {add_prop} -> {id_attr}, đặt thành \"{uid}\" - hoặc sử dụng nút {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Khắc phục",
     validation_save_anyway: "Phát hiện vấn đề kiểm tra. Vẫn lưu?",
     btn_save_anyway: "Vẫn lưu",
@@ -7012,6 +7202,8 @@ const TR_VI: Translations = Translations {
     err_save_failed: "Lưu thất bại: {detail}",
     err_not_found: "Không tìm thấy: {path}",
     err_cancelled: "Đã hủy lưu",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_ID: Translations = Translations {
@@ -7188,7 +7380,11 @@ const TR_ID: Translations = Translations {
     validation_duplicate_id: "ID manifes duplikat: {id}",
     validation_missing_file: "Berkas manifes hilang dari arsip: {path}",
     validation_dangling_cover: "Sampul menunjuk item yang hilang: {id}",
-    validation_dangling_unique_id: "unique-identifier=\"{uid}\" paket tidak cocok dengan entri metadata apa pun: tidak ada elemen yang memiliki id=\"{uid}\". Perbaiki: pilih baris dc:identifier di {tab}, Tambah Properti -> Atribut Id, atur ke \"{uid}\" - atau gunakan tombol Perbaiki.",
+    validation_dangling_unique_id: "unique-identifier=\"{uid}\" paket tidak cocok dengan entri metadata apa pun: tidak ada elemen yang memiliki id=\"{uid}\". Perbaiki: pilih baris dc:identifier di {tab}, {add_prop} -> {id_attr}, atur ke \"{uid}\" - atau gunakan tombol {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Perbaiki",
     validation_save_anyway: "Masalah validasi ditemukan. Tetap simpan?",
     btn_save_anyway: "Tetap simpan",
@@ -7217,6 +7413,8 @@ const TR_ID: Translations = Translations {
     err_save_failed: "Gagal menyimpan: {detail}",
     err_not_found: "Tidak ditemukan: {path}",
     err_cancelled: "Penyimpanan dibatalkan",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_MS: Translations = Translations {
@@ -7393,7 +7591,11 @@ const TR_MS: Translations = Translations {
     validation_duplicate_id: "ID manifes pendua: {id}",
     validation_missing_file: "Fail manifes tiada dalam arkib: {path}",
     validation_dangling_cover: "Kulit menunjuk item yang tiada: {id}",
-    validation_dangling_unique_id: "unique-identifier=\"{uid}\" pakej tidak sepadan dengan mana-mana entri metadata: tiada elemen mempunyai id=\"{uid}\". Baiki: pilih baris dc:identifier dalam {tab}, Tambah Sifat -> Atribut Id, tetapkan kepada \"{uid}\" - atau gunakan butang Baiki.",
+    validation_dangling_unique_id: "unique-identifier=\"{uid}\" pakej tidak sepadan dengan mana-mana entri metadata: tiada elemen mempunyai id=\"{uid}\". Baiki: pilih baris dc:identifier dalam {tab}, {add_prop} -> {id_attr}, tetapkan kepada \"{uid}\" - atau gunakan butang {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Baiki",
     validation_save_anyway: "Masalah pengesahan ditemui. Simpan juga?",
     btn_save_anyway: "Simpan juga",
@@ -7422,6 +7624,8 @@ const TR_MS: Translations = Translations {
     err_save_failed: "Gagal menyimpan: {detail}",
     err_not_found: "Tidak ditemui: {path}",
     err_cancelled: "Simpanan dibatalkan",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_FIL: Translations = Translations {
@@ -7598,7 +7802,11 @@ const TR_FIL: Translations = Translations {
     validation_duplicate_id: "Duplikadong ID ng manifest: {id}",
     validation_missing_file: "Nawawala ang file ng manifest sa archive: {path}",
     validation_dangling_cover: "Tumuturo ang pabalat sa nawawalang item: {id}",
-    validation_dangling_unique_id: "Ang unique-identifier=\"{uid}\" ng package ay hindi tumutugma sa anumang entry ng metadata: walang elementong may id=\"{uid}\". Ayusin: pumili ng row na dc:identifier sa {tab}, Magdagdag ng Property -> Attribute ng Id, itakda ito sa \"{uid}\" - o gamitin ang button na Ayusin.",
+    validation_dangling_unique_id: "Ang unique-identifier=\"{uid}\" ng package ay hindi tumutugma sa anumang entry ng metadata: walang elementong may id=\"{uid}\". Ayusin: pumili ng row na dc:identifier sa {tab}, {add_prop} -> {id_attr}, itakda ito sa \"{uid}\" - o gamitin ang button na {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Ayusin",
     validation_save_anyway: "May nakitang problema sa pagpapatunay. I-save pa rin?",
     btn_save_anyway: "I-save pa rin",
@@ -7627,6 +7835,8 @@ const TR_FIL: Translations = Translations {
     err_save_failed: "Nabigo ang pag-save: {detail}",
     err_not_found: "Hindi natagpuan: {path}",
     err_cancelled: "Kinansela ang pag-save",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_SW: Translations = Translations {
@@ -7803,7 +8013,11 @@ const TR_SW: Translations = Translations {
     validation_duplicate_id: "Kitambulisho cha manifesti kimerudiwa: {id}",
     validation_missing_file: "Faili ya manifesti haipo kwenye kumbukumbu: {path}",
     validation_dangling_cover: "Jalada linaelekeza kipengee kilichokosekana: {id}",
-    validation_dangling_unique_id: "Kifurushi unique-identifier=\"{uid}\" hailingani na ingizo lolote la metadata: hakuna kipengele chenye id=\"{uid}\". Marekebisho: chagua mstari wa dc:identifier katika {tab}, {add_prop} -> {id_attr}, uiweke kuwa \"{uid}\" - au tumia kitufe cha Rekebisha.",
+    validation_dangling_unique_id: "Kifurushi unique-identifier=\"{uid}\" hailingani na ingizo lolote la metadata: hakuna kipengele chenye id=\"{uid}\". Marekebisho: chagua mstari wa dc:identifier katika {tab}, {add_prop} -> {id_attr}, uiweke kuwa \"{uid}\" - au tumia kitufe cha {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Rekebisha",
     validation_save_anyway: "Matatizo ya uthibitishaji yamepatikana. Hifadhi hata hivyo?",
     btn_save_anyway: "Hifadhi hata hivyo",
@@ -7832,6 +8046,8 @@ const TR_SW: Translations = Translations {
     err_save_failed: "Kuhifadhi kumeshindikana: {detail}",
     err_not_found: "Haikupatikana: {path}",
     err_cancelled: "Uhifadhi umeghairiwa",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_UK: Translations = Translations {
@@ -8008,7 +8224,11 @@ const TR_UK: Translations = Translations {
     validation_duplicate_id: "Дублікат ID маніфесту: {id}",
     validation_missing_file: "Файл маніфесту відсутній в архіві: {path}",
     validation_dangling_cover: "Обкладинка вказує на відсутній елемент: {id}",
-    validation_dangling_unique_id: "Пакет unique-identifier=\"{uid}\" не відповідає жодному запису метаданих: жоден елемент не має id=\"{uid}\". Виправлення: виберіть рядок dc:identifier у {tab}, {add_prop} -> {id_attr}, встановіть його значення на \"{uid}\" - або скористайтеся кнопкою «Виправити».",
+    validation_dangling_unique_id: "Пакет unique-identifier=\"{uid}\" не відповідає жодному запису метаданих: жоден елемент не має id=\"{uid}\". Виправлення: виберіть рядок dc:identifier у {tab}, {add_prop} -> {id_attr}, встановіть його значення на \"{uid}\" - або скористайтеся кнопкою «{fix}».",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Виправити",
     validation_save_anyway: "Знайдено проблеми перевірки. Все одно зберегти?",
     btn_save_anyway: "Зберегти все одно",
@@ -8037,6 +8257,8 @@ const TR_UK: Translations = Translations {
     err_save_failed: "Не вдалося зберегти: {detail}",
     err_not_found: "Не знайдено: {path}",
     err_cancelled: "Збереження скасовано",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_BG: Translations = Translations {
@@ -8213,7 +8435,11 @@ const TR_BG: Translations = Translations {
     validation_duplicate_id: "Дублирано ID на манифеста: {id}",
     validation_missing_file: "Файлът от манифеста липсва в архива: {path}",
     validation_dangling_cover: "Корицата сочи към липсващ елемент: {id}",
-    validation_dangling_unique_id: "Пакетът unique-identifier=\"{uid}\" не съвпада с нито един запис с метаданни: никой елемент няма id=\"{uid}\". Поправка: изберете ред dc:identifier в {tab}, {add_prop} -> {id_attr}, задайте го на \"{uid}\" - или използвайте бутона „Поправи“.",
+    validation_dangling_unique_id: "Пакетът unique-identifier=\"{uid}\" не съвпада с нито един запис с метаданни: никой елемент няма id=\"{uid}\". Поправка: изберете ред dc:identifier в {tab}, {add_prop} -> {id_attr}, задайте го на \"{uid}\" - или използвайте бутона „{fix}“.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Поправи",
     validation_save_anyway: "Намерени проблеми с проверката. Да се запази ли все пак?",
     btn_save_anyway: "Запази все пак",
@@ -8242,6 +8468,8 @@ const TR_BG: Translations = Translations {
     err_save_failed: "Запазването не успя: {detail}",
     err_not_found: "Не е намерено: {path}",
     err_cancelled: "Записът е отменен",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_SR: Translations = Translations {
@@ -8418,7 +8646,11 @@ const TR_SR: Translations = Translations {
     validation_duplicate_id: "Дуплирани ID манифеста: {id}",
     validation_missing_file: "Датотека манифеста недостаје у архиви: {path}",
     validation_dangling_cover: "Насловна показује на недостајући елемент: {id}",
-    validation_dangling_unique_id: "Пакет unique-identifier=\"{uid}\" не одговара ниједном уносу метаподатака: ниједан елемент нема id=\"{uid}\". Поправка: изаберите ред dc:identifier у {tab}, {add_prop} -> {id_attr}, поставите га на \"{uid}\" - или користите дугме Поправи.",
+    validation_dangling_unique_id: "Пакет unique-identifier=\"{uid}\" не одговара ниједном уносу метаподатака: ниједан елемент нема id=\"{uid}\". Поправка: изаберите ред dc:identifier у {tab}, {add_prop} -> {id_attr}, поставите га на \"{uid}\" - или користите дугме {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Поправи",
     validation_save_anyway: "Пронађени проблеми провере. Ипак сачувати?",
     btn_save_anyway: "Сачувај ипак",
@@ -8447,6 +8679,8 @@ const TR_SR: Translations = Translations {
     err_save_failed: "Чување није успело: {detail}",
     err_not_found: "Није пронађено: {path}",
     err_cancelled: "Чување је отказано",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_RU: Translations = Translations {
@@ -8623,7 +8857,11 @@ const TR_RU: Translations = Translations {
     validation_duplicate_id: "Дублирующийся ID манифеста: {id}",
     validation_missing_file: "Файл манифеста отсутствует в архиве: {path}",
     validation_dangling_cover: "Обложка указывает на отсутствующий элемент: {id}",
-    validation_dangling_unique_id: "Пакет unique-identifier=\"{uid}\" не соответствует ни одной записи метаданных: ни у одного элемента нет id=\"{uid}\". Исправление: выберите строку dc:identifier в {tab}, {add_prop} -> {id_attr}, установите её значение на \"{uid}\" - или используйте кнопку «Исправить».",
+    validation_dangling_unique_id: "Пакет unique-identifier=\"{uid}\" не соответствует ни одной записи метаданных: ни у одного элемента нет id=\"{uid}\". Исправление: выберите строку dc:identifier в {tab}, {add_prop} -> {id_attr}, установите её значение на \"{uid}\" - или используйте кнопку «{fix}».",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Исправить",
     validation_save_anyway: "Найдены проблемы проверки. Всё равно сохранить?",
     btn_save_anyway: "Сохранить всё равно",
@@ -8652,6 +8890,8 @@ const TR_RU: Translations = Translations {
     err_save_failed: "Не удалось сохранить: {detail}",
     err_not_found: "Не найдено: {path}",
     err_cancelled: "Сохранение отменено",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_BE: Translations = Translations {
@@ -8828,7 +9068,11 @@ const TR_BE: Translations = Translations {
     validation_duplicate_id: "Дублікат ID маніфеста: {id}",
     validation_missing_file: "Файл маніфеста адсутнічае ў архіве: {path}",
     validation_dangling_cover: "Вокладка паказвае на адсутны элемент: {id}",
-    validation_dangling_unique_id: "Пакет unique-identifier=\"{uid}\" не адпавядае ніводнаму запісу метаданых: ніводны элемент не мае id=\"{uid}\". Выпраўленне: выберыце радок dc:identifier у {tab}, {add_prop} -> {id_attr}, усталюйце яго значэнне на \"{uid}\" - або скарыстайцеся кнопкай «Выправіць».",
+    validation_dangling_unique_id: "Пакет unique-identifier=\"{uid}\" не адпавядае ніводнаму запісу метаданых: ніводны элемент не мае id=\"{uid}\". Выпраўленне: выберыце радок dc:identifier у {tab}, {add_prop} -> {id_attr}, усталюйце яго значэнне на \"{uid}\" - або скарыстайцеся кнопкай «{fix}».",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Выправіць",
     validation_save_anyway: "Знойдзены праблемы праверкі. Усё роўна захаваць?",
     btn_save_anyway: "Захаваць усё роўна",
@@ -8857,6 +9101,8 @@ const TR_BE: Translations = Translations {
     err_save_failed: "Не ўдалося захаваць: {detail}",
     err_not_found: "Не знойдзена: {path}",
     err_cancelled: "Захаванне адменена",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_MK: Translations = Translations {
@@ -9033,7 +9279,11 @@ const TR_MK: Translations = Translations {
     validation_duplicate_id: "Дуплиран ID на манифестот: {id}",
     validation_missing_file: "Датотеката од манифестот недостасува во архивата: {path}",
     validation_dangling_cover: "Насловната покажува на елемент што недостасува: {id}",
-    validation_dangling_unique_id: "Пакетот unique-identifier=\"{uid}\" не одговара на ниту еден запис со метаподатоци: ниту еден елемент нема id=\"{uid}\". Поправка: изберете ред dc:identifier во {tab}, {add_prop} -> {id_attr}, поставете го на \"{uid}\" - или користете го копчето Поправи.",
+    validation_dangling_unique_id: "Пакетот unique-identifier=\"{uid}\" не одговара на ниту еден запис со метаподатоци: ниту еден елемент нема id=\"{uid}\". Поправка: изберете ред dc:identifier во {tab}, {add_prop} -> {id_attr}, поставете го на \"{uid}\" - или користете го копчето {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Поправи",
     validation_save_anyway: "Пронајдени проблеми со проверката. Сепак зачувај?",
     btn_save_anyway: "Зачувај сепак",
@@ -9062,6 +9312,8 @@ const TR_MK: Translations = Translations {
     err_save_failed: "Зачувувањето не успеа: {detail}",
     err_not_found: "Не е пронајдено: {path}",
     err_cancelled: "Зачувувањето е откажано",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_EL: Translations = Translations {
@@ -9238,7 +9490,11 @@ const TR_EL: Translations = Translations {
     validation_duplicate_id: "Διπλό ID μανιφέστου: {id}",
     validation_missing_file: "Το αρχείο μανιφέστου λείπει από το αρχείο: {path}",
     validation_dangling_cover: "Το εξώφυλλο δείχνει σε στοιχείο που λείπει: {id}",
-    validation_dangling_unique_id: "Το πακέτο unique-identifier=\"{uid}\" δεν αντιστοιχεί σε καμία καταχώριση μεταδεδομένων: κανένα στοιχείο δεν έχει id=\"{uid}\". Διόρθωση: επιλέξτε μια γραμμή dc:identifier στο {tab}, {add_prop} -> {id_attr}, ορίστε την σε \"{uid}\" - ή χρησιμοποιήστε το κουμπί Διόρθωση.",
+    validation_dangling_unique_id: "Το πακέτο unique-identifier=\"{uid}\" δεν αντιστοιχεί σε καμία καταχώριση μεταδεδομένων: κανένα στοιχείο δεν έχει id=\"{uid}\". Διόρθωση: επιλέξτε μια γραμμή dc:identifier στο {tab}, {add_prop} -> {id_attr}, ορίστε την σε \"{uid}\" - ή χρησιμοποιήστε το κουμπί {fix}.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Διόρθωση",
     validation_save_anyway: "Βρέθηκαν προβλήματα επικύρωσης. Αποθήκευση ούτως ή άλλως;",
     btn_save_anyway: "Αποθήκευση ούτως ή άλλως",
@@ -9267,6 +9523,8 @@ const TR_EL: Translations = Translations {
     err_save_failed: "Η αποθήκευση απέτυχε: {detail}",
     err_not_found: "Δεν βρέθηκε: {path}",
     err_cancelled: "Η αποθήκευση ακυρώθηκε",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_HY: Translations = Translations {
@@ -9443,7 +9701,11 @@ const TR_HY: Translations = Translations {
     validation_duplicate_id: "Կրկնվող մանիֆեստի ID՝ {id}",
     validation_missing_file: "Մանիֆեստի ֆայլը բացակայում է արխիվում՝ {path}",
     validation_dangling_cover: "Շապիկը ցույց է տալիս բացակայող տարր՝ {id}",
-    validation_dangling_unique_id: "Փաթեթի unique-identifier=\"{uid}\"-ը չի համապատասխանում մետատվյալների ոչ մի գրառման: ոչ մի տարր չունի id=\"{uid}\". Ուղղում: ընտրեք dc:identifier տողը {tab}-ում, {add_prop} -> {id_attr}, սահմանեք այն \"{uid}\" - կամ օգտագործեք «Ուղղել» կոճակը.",
+    validation_dangling_unique_id: "Փաթեթի unique-identifier=\"{uid}\"-ը չի համապատասխանում մետատվյալների ոչ մի գրառման: ոչ մի տարր չունի id=\"{uid}\". Ուղղում: ընտրեք dc:identifier տողը {tab}-ում, {add_prop} -> {id_attr}, սահմանեք այն \"{uid}\" - կամ օգտագործեք «{fix}» կոճակը.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "Ուղղել",
     validation_save_anyway: "Ստուգման խնդիրներ են գտնվել։ Պահե՞լ միևնույն է։",
     btn_save_anyway: "Պահել միևնույն է",
@@ -9472,6 +9734,8 @@ const TR_HY: Translations = Translations {
     err_save_failed: "Պահումը ձախողվեց՝ {detail}",
     err_not_found: "Չի գտնվել՝ {path}",
     err_cancelled: "Պահպանումը չեղարկվեց",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };
 
 const TR_KA: Translations = Translations {
@@ -9648,7 +9912,11 @@ const TR_KA: Translations = Translations {
     validation_duplicate_id: "მანიფესტის დუბლირებული ID: {id}",
     validation_missing_file: "მანიფესტის ფაილი არქივში არ არის: {path}",
     validation_dangling_cover: "გარეკანი მიუთითებს არარსებულ ელემენტზე: {id}",
-    validation_dangling_unique_id: "პაკეტის unique-identifier=\"{uid}\" არ შეესაბამება მეტამონაცემების არცერთ ჩანაწერს: არცერთ ელემენტს არ აქვს id=\"{uid}\". შესწორება: აირჩიეთ dc:identifier სტრიქონი {tab}-ში, {add_prop} -> {id_attr}, დააყენეთ იგი \"{uid}\"-ზე - ან გამოიყენეთ ღილაკი „გასწორება“.",
+    validation_dangling_unique_id: "პაკეტის unique-identifier=\"{uid}\" არ შეესაბამება მეტამონაცემების არცერთ ჩანაწერს: არცერთ ელემენტს არ აქვს id=\"{uid}\". შესწორება: აირჩიეთ dc:identifier სტრიქონი {tab}-ში, {add_prop} -> {id_attr}, დააყენეთ იგი \"{uid}\"-ზე - ან გამოიყენეთ ღილაკი „{fix}“.",
+    validation_duplicate_meta_id: "Duplicate metadata ID: {id}",
+    validation_dangling_spine_idref: "Spine itemref points to missing manifest item: {idref}",
+    validation_unsafe_href: "Disallowed manifest href scheme: {path}",
+    validation_missing_remote_resources: "Remote manifest item '{id}' is missing the remote-resources property",
     validation_fix: "გასწორება",
     validation_save_anyway: "ნაპოვნია შემოწმების პრობლემები. მაინც შევინახოთ?",
     btn_save_anyway: "მაინც შენახვა",
@@ -9677,4 +9945,6 @@ const TR_KA: Translations = Translations {
     err_save_failed: "შენახვა ვერ მოხერხდა: {detail}",
     err_not_found: "ვერ მოიძებნა: {path}",
     err_cancelled: "შენახვა გაუქმდა",
+    err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
+    err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
 };

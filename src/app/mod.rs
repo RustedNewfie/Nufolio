@@ -1453,15 +1453,14 @@ impl App {
                         }
                     });
                     if let Some(book) = self.book.as_ref() {
-                        // (uid, label, value, is_content, editable attrs)
-                        #[allow(clippy::type_complexity)]
-                        let rows: Vec<(
-                            u64,
-                            String,
-                            String,
-                            bool,
-                            Vec<(String, String)>,
-                        )> = book
+                        struct AllTagsRow {
+                            uid: u64,
+                            label: String,
+                            value: String,
+                            is_content: bool,
+                            attrs: Vec<(String, String)>,
+                        }
+                        let rows: Vec<AllTagsRow> = book
                             .opf()
                             .metadata
                             .iter()
@@ -1489,14 +1488,28 @@ impl App {
                                     })
                                     .map(|(k, v)| (k.clone(), v.clone()))
                                     .collect();
-                                (entry.uid, label, value, is_content, attrs)
+                                AllTagsRow {
+                                    uid: entry.uid,
+                                    label,
+                                    value,
+                                    is_content,
+                                    attrs,
+                                }
                             })
                             .collect();
                         egui::ScrollArea::vertical()
                             .id_salt("all_tags_scroll")
                             .show(ui, |ui| {
-                                for (idx, (uid, label, value, is_content, attrs)) in
-                                    rows.iter().enumerate()
+                                for (
+                                    idx,
+                                    AllTagsRow {
+                                        uid,
+                                        label,
+                                        value,
+                                        is_content,
+                                        attrs,
+                                    },
+                                ) in rows.iter().enumerate()
                                 {
                                     ui.push_id(*uid, |ui| {
                                         ui.horizontal(|ui| {

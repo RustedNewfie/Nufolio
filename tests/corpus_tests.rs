@@ -62,8 +62,8 @@ fn assert_ocf_invariants(path: &Path) {
         // (mirrors `is_precompressed_media` in src/epub.rs).
         let lower = name.to_ascii_lowercase();
         let expected = if [
-            ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".mp3", ".mp4", ".m4a", ".m4v",
-            ".ogg", ".opus", ".woff", ".woff2",
+            ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".jxl", ".heic", ".svgz", ".mp3",
+            ".mp4", ".m4a", ".m4v", ".flac", ".webm", ".ogg", ".opus", ".woff", ".woff2",
         ]
         .iter()
         .any(|ext| lower.ends_with(ext))

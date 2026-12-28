@@ -83,11 +83,22 @@ impl NativeMenu {
 }
 
 #[cfg(target_os = "macos")]
+fn parse_accel(spec: &str) -> Option<muda::accelerator::Accelerator> {
+    match spec.parse() {
+        Ok(accel) => Some(accel),
+        Err(err) => {
+            eprintln!("nufolio: failed to parse menu accelerator '{spec}': {err}");
+            None
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> Option<NativeMenu> {
     use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
     let menu = Menu::new();
-    let app_submenu = Submenu::new(crate::types::APP_NAME, true);
+    let app_submenu = Submenu::new(crate::types::APP_SHORT_NAME, true);
     let about_item = MenuItem::new(tr.about_title, true, None);
     let about_id = about_item.id().clone();
     let settings_item = MenuItem::new(tr.menu_settings, true, None);
@@ -117,11 +128,11 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
     let file_submenu = Submenu::new(tr.menu_file, true);
     let open_label = format!("{}…", tr.btn_open_epub);
     let save_as_label = format!("{}…", tr.btn_save_as);
-    let open_item = MenuItem::new(&open_label, true, "meta+KeyO".parse().ok());
+    let open_item = MenuItem::new(&open_label, true, parse_accel("meta+KeyO"));
     let open_id = open_item.id().clone();
-    let save_item = MenuItem::new(tr.btn_save, true, "meta+KeyS".parse().ok());
+    let save_item = MenuItem::new(tr.btn_save, true, parse_accel("meta+KeyS"));
     let save_id = save_item.id().clone();
-    let save_as_item = MenuItem::new(&save_as_label, true, "meta+shift+KeyS".parse().ok());
+    let save_as_item = MenuItem::new(&save_as_label, true, parse_accel("meta+shift+KeyS"));
     let save_as_id = save_as_item.id().clone();
     for item in [
         &open_item as &dyn muda::IsMenuItem,
@@ -134,7 +145,7 @@ pub fn setup_macos_menu(ctx: &egui::Context, tr: &crate::i18n::Translations) -> 
         }
     }
 
-    let undo_item = MenuItem::new(tr.btn_undo, false, "meta+KeyZ".parse().ok());
+    let undo_item = MenuItem::new(tr.btn_undo, false, parse_accel("meta+KeyZ"));
     let undo_id = undo_item.id().clone();
     let edit_submenu = Submenu::with_items(
         tr.menu_edit,

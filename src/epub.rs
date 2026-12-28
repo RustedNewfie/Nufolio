@@ -112,7 +112,7 @@ impl Digest128 {
 fn fingerprint_reader<R: Read>(mut reader: R) -> Result<(u64, (u64, u64))> {
     let mut hasher = Digest128::new();
     let mut total = 0u64;
-    let mut buf = [0u8; 16 * 1024];
+    let mut buf = [0u8; 64 * 1024];
     loop {
         let n = reader.read(&mut buf)?;
         if n == 0 {
@@ -369,7 +369,13 @@ impl EpubBook {
                 });
             }
         }
+        let mut seen_meta_ids: BTreeSet<&str> = BTreeSet::new();
         for entry in &self.opf.metadata {
+            if let Some(id) = entry.id() {
+                if !seen_meta_ids.insert(id) {
+                    issues.push(ValidationIssue::DuplicateMetadataId { id: id.to_string() });
+                }
+            }
             if entry.kind == MetaKind::DublinCore && entry.value.trim().is_empty() {
                 issues.push(ValidationIssue::EmptyField {
                     field: entry.name.clone(),
@@ -395,7 +401,22 @@ impl EpubBook {
                 });
             }
             let href = item.href.trim();
-            if href.contains("://") || href.starts_with("data:") || href.starts_with('#') {
+            if href.contains("://") {
+                let lower = href.to_ascii_lowercase();
+                if lower.starts_with("http://") || lower.starts_with("https://") {
+                    if !item.has_property("remote-resources") {
+                        issues.push(ValidationIssue::MissingRemoteResourcesProperty {
+                            id: item.id.clone(),
+                        });
+                    }
+                } else {
+                    issues.push(ValidationIssue::UnsafeManifestHref {
+                        path: item.href.clone(),
+                    });
+                }
+                continue;
+            }
+            if href.starts_with("data:") || href.starts_with('#') {
                 continue;
             }
             match checked_resolve_opf_href(&self.opf_path, href) {
@@ -406,6 +427,11 @@ impl EpubBook {
                     path: item.href.clone(),
                 }),
                 Some(_) => {}
+            }
+        }
+        for idref in parse_spine_idrefs(&self.opf.spine_raw) {
+            if !seen_ids.contains(idref.as_str()) {
+                issues.push(ValidationIssue::DanglingSpineIdref { idref });
             }
         }
         if let Some(cover_id) = self.opf.active_cover_id() {
@@ -1031,10 +1057,11 @@ impl EpubBook {
                 }
             }
         }
-        let pre_save_meta = fs::metadata(&resolved_target)
-            .ok()
+        let target_meta = fs::metadata(&resolved_target).ok();
+        let pre_save_meta = target_meta
+            .as_ref()
             .map(|m| (m.len(), m.modified().ok()));
-        let original_permissions = fs::metadata(&resolved_target).ok().map(|m| m.permissions());
+        let original_permissions = target_meta.map(|m| m.permissions());
 
         let mut staged_opf = self.opf.clone();
         if prefs.auto_update_modified {
@@ -1069,7 +1096,8 @@ impl EpubBook {
         let saved_bytes = tmp.as_file().metadata()?.len();
         // RV-16: compute fingerprint from the finalized temp file before persist
         // so a post-rename read error can never silently disable external-change
-        // detection.
+        // detection. ZipWriter seeks back to patch local headers/CRCs, so hashing
+        // must happen after finish()/sync_all() on the finalized bytes.
         tmp.as_file_mut().seek(SeekFrom::Start(0))?;
         let (hashed_len, hash) = fingerprint_reader(tmp.as_file_mut())?;
         if saved_bytes != hashed_len {
@@ -1079,7 +1107,9 @@ impl EpubBook {
                 ),
             });
         }
-        // AUD-07: narrow the TOCTOU window if the source changed during save.
+        // AUD-07: narrow the portable TOCTOU window if the source changed during save.
+        // A tiny residual window between this stat and `tmp.persist` remains on
+        // filesystems without compare-and-swap rename.
         if saving_over_source {
             if let Some(before) = pre_save_meta {
                 let now = fs::metadata(&resolved_target)
@@ -1155,7 +1185,7 @@ impl EpubBook {
             if path.eq_ignore_ascii_case("mimetype") || !is_safe_zip_path(path) {
                 return Err(EpubError::UnsafePath { path: path.clone() });
             }
-            if !seen_lower.insert(path.to_ascii_lowercase()) {
+            if !seen_lower.insert(path.to_lowercase()) {
                 return Err(EpubError::DuplicateEntry { path: path.clone() });
             }
             if count >= MAX_ARCHIVE_ENTRIES {
@@ -1215,6 +1245,9 @@ impl EpubBook {
     }
 
     /// Inserts/replaces a raw archive entry, marking the book dirty.
+    ///
+    /// Note: bypasses path-safety, `mimetype`, case-collision, and archive size
+    /// checks. Prefer [`Self::try_insert_archive_entry`] for untrusted inputs.
     pub fn insert_archive_entry(&mut self, path: String, bytes: Vec<u8>) {
         self.push_undo_snapshot();
         self.entries
@@ -1335,7 +1368,7 @@ fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
                 path: path.to_string(),
             });
         }
-        if !seen_lower.insert(path.to_ascii_lowercase()) {
+        if !seen_lower.insert(path.to_lowercase()) {
             return Err(EpubError::DuplicateEntry {
                 path: path.to_string(),
             });
@@ -1426,15 +1459,45 @@ fn read_entry_capped<R: Read>(entry: R, name: &str) -> Result<Vec<u8>> {
 }
 
 /// Already-compressed media is stored, not DEFLATE-9'd (NO-04): recompressing
-/// JPEG/PNG/WebP/audio/video/fonts costs CPU for ~no size gain.
+/// JPEG/PNG/WebP/SVGZ/audio/video/fonts costs CPU for ~no size gain.
 fn is_precompressed_media(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     [
-        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".mp3", ".mp4", ".m4a", ".m4v", ".ogg",
-        ".opus", ".woff", ".woff2",
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".jxl", ".heic", ".svgz", ".mp3", ".mp4",
+        ".m4a", ".m4v", ".flac", ".webm", ".ogg", ".opus", ".woff", ".woff2",
     ]
     .iter()
     .any(|ext| lower.ends_with(ext))
+}
+
+/// Extracts `idref` attributes from `<spine><itemref idref="..."/>` elements.
+fn parse_spine_idrefs(spine_raw: &str) -> Vec<String> {
+    let mut reader = Reader::from_str(spine_raw);
+    reader.config_mut().trim_text(true);
+    let mut buf = Vec::new();
+    let mut out = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) => {
+                if e.local_name().as_ref() == "itemref" {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == "idref" {
+                            if let Ok(val) = attr.normalized_value(XmlVersion::Implicit1_0) {
+                                let trimmed = val.trim();
+                                if !trimmed.is_empty() {
+                                    out.push(trimmed.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    out
 }
 
 fn entry_options(path: &str) -> SimpleFileOptions {

@@ -105,6 +105,8 @@ package_dmg() {
   <key>CFBundleName</key><string>Nufolio</string>
   <key>CFBundleDisplayName</key><string>Nufolio</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <!-- Note: CFBundleShortVersionString keeps the semver string (App Store submissions
+       require numeric-only X.Y.Z, matching CFBundleVersion above). -->
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$bundle_version</string>
   <key>CFBundleIconFile</key><string>icon</string>
@@ -132,6 +134,7 @@ PLIST
 
   chmod +x "$out_bin"
   lipo -archs "$out_bin"
+  # Ad-hoc signature only (Developer ID signing/notarization not configured).
   codesign --force --deep --sign - "$app"
   codesign --verify --deep --strict "$app"
 

@@ -86,8 +86,17 @@ fn decode_app_icon() -> image::RgbaImage {
         .to_rgba8()
 }
 
+fn cached_startup_icon() -> &'static std::sync::Mutex<Option<image::RgbaImage>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<image::RgbaImage>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
 pub fn load_app_icon_data() -> std::sync::Arc<egui::IconData> {
     let decoded = decode_app_icon();
+    if let Ok(mut guard) = cached_startup_icon().lock() {
+        *guard = Some(decoded.clone());
+    }
     let (width, height) = decoded.dimensions();
     std::sync::Arc::new(egui::IconData {
         rgba: decoded.into_raw(),
@@ -97,7 +106,11 @@ pub fn load_app_icon_data() -> std::sync::Arc<egui::IconData> {
 }
 
 pub fn load_app_icon_texture(ctx: &egui::Context) -> egui::TextureHandle {
-    let decoded = decode_app_icon();
+    let decoded = cached_startup_icon()
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
+        .unwrap_or_else(decode_app_icon);
     let size = [decoded.width() as usize, decoded.height() as usize];
     let img = egui::ColorImage::from_rgba_unmultiplied(size, decoded.as_raw());
     ctx.load_texture("nufolio_app_icon", img, egui::TextureOptions::LINEAR)

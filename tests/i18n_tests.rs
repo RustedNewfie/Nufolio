@@ -67,8 +67,29 @@ fn dangling_unique_id_message_uses_localized_placeholders() {
                 .contains("Add Property -> Id Attribute"),
             "{lang:?} still hardcodes Add Property -> Id Attribute"
         );
+        for ph in ["{uid}", "{tab}", "{add_prop}", "{id_attr}", "{fix}"] {
+            assert!(
+                tr.validation_dangling_unique_id.contains(ph),
+                "{lang:?} missing placeholder {ph}"
+            );
+        }
         let msg = issue.localize(tr);
         assert!(msg.contains("bookid"), "{lang:?} dropped uid");
         assert!(msg.contains(tr.tab_all_tags), "{lang:?} missing tab label");
+        assert!(
+            msg.contains(tr.btn_add_property),
+            "{lang:?} missing add_prop label"
+        );
+        assert!(
+            msg.contains(tr.prop_item_names[4]),
+            "{lang:?} missing id_attr label"
+        );
+        assert!(msg.contains(tr.validation_fix), "{lang:?} missing fix label");
+        assert!(!tr.validation_duplicate_meta_id.is_empty());
+        assert!(!tr.validation_dangling_spine_idref.is_empty());
+        assert!(!tr.validation_unsafe_href.is_empty());
+        assert!(!tr.validation_missing_remote_resources.is_empty());
+        assert!(!tr.err_invalid_xml_name.is_empty());
+        assert!(!tr.err_invalid_xml_attr_name.is_empty());
     }
 }

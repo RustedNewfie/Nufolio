@@ -1,11 +1,14 @@
 //! Wave 3 audit regression tests: NO-04 (lazy/streaming), NO-12
 //! (property tests). NO-14 is gated by `npm run check:i18n` in CI.
 use nufolio_epub_editor::{
-    cover::{extract_document_references, sniff_image_media_type},
+    cover::{
+        extract_document_references, next_unique_image_location_paths, sniff_image_media_type,
+        validate_imported_image,
+    },
     epub::{write_max_compressed_epub, EpubBook},
     error::EpubError,
-    metadata::{parse_opf_document, serialize_opf_document},
-    types::{percent_decode_path, resolve_archive_href, Prefs},
+    metadata::{decode_xml_text, parse_opf_document, serialize_opf_document},
+    types::{percent_decode_path, resolve_archive_href, Prefs, ValidationIssue},
 };
 use proptest::prelude::*;
 use std::{collections::BTreeMap, fs, fs::File, io::Read};
@@ -190,6 +193,16 @@ proptest! {
         let _ = sniff_image_media_type(&data);
         let _ = nufolio_epub_editor::epub::parse_container_rootfile(&data);
     }
+
+    /// Unicode metadata values (excluding illegal XML 1.0 control chars and CR EOL) round-trip.
+    #[test]
+    fn unicode_metadata_round_trip(title in "[^\\x00-\\x08\\x0B\\x0C\\x0D\\x0E-\\x1F\u{FFFE}\u{FFFF}]{1,30}") {
+        let mut doc = parse_opf_document(OPF.as_bytes()).unwrap();
+        doc.set_first_dc("dc:title", &title);
+        let bytes = serialize_opf_document(&doc).unwrap();
+        let back = parse_opf_document(&bytes).unwrap();
+        prop_assert_eq!(back.first_dc("dc:title"), Some(title.trim()));
+    }
 }
 
 #[test]
@@ -226,4 +239,165 @@ fn rev13_write_max_compressed_epub_rejects_too_many_entries() {
     let mut buf = std::io::Cursor::new(Vec::new());
     let err = write_max_compressed_epub(&mut buf, &entries).unwrap_err();
     assert!(matches!(err, EpubError::TooLarge { .. }), "{err}");
+}
+
+#[test]
+fn rst01_svg_doctype_entity_rejected() {
+    let svg = br#"<!DOCTYPE svg [<!ENTITY x "boom">]><svg xmlns="http://www.w3.org/2000/svg"></svg>"#;
+    let err = validate_imported_image("image/svg+xml", svg).unwrap_err();
+    assert!(matches!(err, EpubError::ImageRejected { .. }), "{err}");
+}
+
+#[test]
+fn rst02_gzip_header_rejects_reserved_bits_and_truncated_fname() {
+    let mut bad_reserved = vec![0x1F, 0x8B, 0x08, 0xE0];
+    bad_reserved.extend_from_slice(&[0u8; 20]);
+    assert!(validate_imported_image("image/svg+xml", &bad_reserved).is_err());
+
+    // FNAME flag set without NUL terminator.
+    let mut bad_fname = vec![0x1F, 0x8B, 0x08, 0x08];
+    bad_fname.extend_from_slice(&[b'a'; 20]);
+    assert!(validate_imported_image("image/svg+xml", &bad_fname).is_err());
+}
+
+#[test]
+fn rst04_serialize_rejects_bad_package_attr_and_control_char() {
+    let mut doc = parse_opf_document(OPF.as_bytes()).unwrap();
+    doc.package_attrs.insert("bad attr".into(), "x".into());
+    assert!(serialize_opf_document(&doc).is_err());
+
+    let mut doc2 = parse_opf_document(OPF.as_bytes()).unwrap();
+    doc2.set_first_dc("dc:title", "bad\u{0007}title");
+    assert!(serialize_opf_document(&doc2).is_err());
+}
+
+#[test]
+fn rst05_parse_opf_rejects_deep_nesting() {
+    let mut xml = String::from(
+        r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">"#,
+    );
+    for _ in 0..140 {
+        xml.push_str("<x>");
+    }
+    for _ in 0..140 {
+        xml.push_str("</x>");
+    }
+    xml.push_str("</metadata><manifest/><spine/></package>");
+    assert!(parse_opf_document(xml.as_bytes()).is_err());
+}
+
+#[test]
+fn rst06_unicode_case_collision_rejected_on_save_and_image_dedup() {
+    let mut entries = BTreeMap::new();
+    entries.insert("OEBPS/Café.jpg".into(), vec![1]);
+    entries.insert("OEBPS/CAFÉ.jpg".into(), vec![2]);
+    let mut buf = std::io::Cursor::new(Vec::new());
+    let err = write_max_compressed_epub(&mut buf, &entries).unwrap_err();
+    assert!(matches!(err, EpubError::DuplicateEntry { .. }), "{err}");
+
+    let doc = parse_opf_document(OPF.as_bytes()).unwrap();
+    let existing: std::collections::BTreeSet<String> =
+        ["OEBPS/images/CAF_.png".to_string()].into_iter().collect();
+    let (_href, path) =
+        next_unique_image_location_paths("OEBPS/content.opf", &doc, &existing, "café.png");
+    assert_eq!(path, "OEBPS/images/caf_-1.png");
+}
+
+#[test]
+fn rst08_scanner_edge_cases() {
+    // Unclosed quoted url(...) must not emit a ref.
+    let refs = extract_document_references("OEBPS/main.css", r#"a{background:url("unclosed.png"#);
+    assert!(refs.is_empty(), "{refs:?}");
+
+    // foo@import must not match @import.
+    let refs = extract_document_references("OEBPS/main.css", r#"foo@import "fake.css";"#);
+    assert!(refs.is_empty(), "{refs:?}");
+
+    // Comma inside srcset URL must not split the URL.
+    let xhtml = r#"<html><body><img srcset="a,b.png 2x, c.png 1x"/></body></html>"#;
+    let refs = extract_document_references("OEBPS/ch1.xhtml", xhtml);
+    assert!(refs.contains(&"OEBPS/a,b.png".to_string()), "{refs:?}");
+    assert!(refs.contains(&"OEBPS/c.png".to_string()), "{refs:?}");
+
+    // </style> inside a CSS comment/string must not prematurely terminate <style>.
+    let xhtml = r#"<html><head><style>/* </style> */ .a{background:url("real.png");}</style></head></html>"#;
+    let refs = extract_document_references("OEBPS/ch1.xhtml", xhtml);
+    assert!(refs.contains(&"OEBPS/real.png".to_string()), "{refs:?}");
+}
+
+#[test]
+fn rst10_validate_reports_duplicate_meta_id_dangling_spine_and_remote_hrefs() {
+    let opf = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:1</dc:identifier>
+    <dc:title id="dup">T</dc:title>
+    <dc:language id="dup">en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="rem" href="https://example.com/a.mp3" media-type="audio/mpeg"/>
+    <item id="bad" href="file:///etc/passwd" media-type="text/plain"/>
+  </manifest>
+  <spine><itemref idref="ch1"/><itemref idref="missing_spine"/></spine>
+</package>"#;
+    let container = r#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"#;
+    let mut entries = BTreeMap::new();
+    entries.insert("META-INF/container.xml".into(), container.as_bytes().to_vec());
+    entries.insert("OEBPS/content.opf".into(), opf.as_bytes().to_vec());
+    entries.insert("OEBPS/text/ch1.xhtml".into(), b"<html/>".to_vec());
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("rst10.epub");
+    let mut file = File::create(&path).unwrap();
+    write_max_compressed_epub(&mut file, &entries).unwrap();
+    drop(file);
+
+    let book = EpubBook::open(&path).unwrap();
+    let issues = book.validate();
+    assert!(issues.contains(&ValidationIssue::DuplicateMetadataId { id: "dup".into() }));
+    assert!(issues.contains(&ValidationIssue::DanglingSpineIdref {
+        idref: "missing_spine".into()
+    }));
+    assert!(issues.contains(&ValidationIssue::MissingRemoteResourcesProperty {
+        id: "rem".into()
+    }));
+    assert!(issues.contains(&ValidationIssue::UnsafeManifestHref {
+        path: "file:///etc/passwd".into()
+    }));
+}
+
+#[test]
+fn rst17_new_precompressed_extensions_are_stored() {
+    let mut entries = BTreeMap::new();
+    for ext in ["svgz", "flac", "webm", "jxl", "heic"] {
+        entries.insert(format!("OEBPS/media/a.{ext}"), vec![0u8; 32]);
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    write_max_compressed_epub(&mut out, &entries).unwrap();
+    out.set_position(0);
+    let mut archive = ZipArchive::new(out).unwrap();
+    for i in 1..archive.len() {
+        let entry = archive.by_index(i).unwrap();
+        assert_eq!(
+            entry.compression(),
+            CompressionMethod::Stored,
+            "{}",
+            entry.name().unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn rst20_decode_xml_text_bomless_utf16_and_unsupported_encoding() {
+    let utf16le_bytes: Vec<u8> = "<package/>"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    assert_eq!(decode_xml_text(&utf16le_bytes).unwrap(), "<package/>");
+
+    let latin1 = br#"<?xml version="1.0" encoding="ISO-8859-1"?><package/>"#;
+    assert!(decode_xml_text(latin1).is_err());
 }

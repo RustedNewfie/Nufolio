@@ -6,6 +6,8 @@ permissions:
   contents: write
   pull-requests: write
 
+# Prerequisite: GitHub branch protection must require CI checks (including
+# cargo audit) to pass before `gh pr merge --auto` completes.
 jobs:
   auto-merge:
     runs-on: ubuntu-latest

@@ -12,6 +12,85 @@ use std::{
 
 type NestedMetaXml = (String, BTreeMap<String, String>, String);
 
+const MAX_OPF_NESTING_DEPTH: usize = 128;
+const MAX_OPF_ITEMS: usize = 20_000;
+
+fn is_valid_xml10_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x09 | 0x0A | 0x0D | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x10000..=0x10FFFF
+    )
+}
+
+fn validate_xml10_text(context: &str, value: &str) -> Result<()> {
+    if let Some(bad) = value.chars().find(|&c| !is_valid_xml10_char(c)) {
+        return Err(EpubError::invalid_opf(format!(
+            "Illegal XML 1.0 character U+{:04X} in {context}",
+            bad as u32
+        )));
+    }
+    Ok(())
+}
+
+/// Detects BOMless UTF-16LE/BE starting with optional XML whitespace and `<`.
+fn detect_bomless_utf16(bytes: &[u8]) -> Option<bool> {
+    if bytes.len() < 4 {
+        return None;
+    }
+    let is_ws = |b: u8| matches!(b, b' ' | b'\t' | b'\r' | b'\n');
+    let is_xml_after_lt = |b: u8| b.is_ascii_alphabetic() || matches!(b, b'?' | b'!');
+    let mut i = 0usize;
+    // UTF-16LE: [ws, 0x00]* followed by [0x3C, 0x00, name/decl, 0x00]
+    while i + 1 < bytes.len() && bytes[i + 1] == 0x00 && is_ws(bytes[i]) {
+        i += 2;
+    }
+    if i + 3 < bytes.len()
+        && bytes[i] == b'<'
+        && bytes[i + 1] == 0x00
+        && bytes[i + 3] == 0x00
+        && is_xml_after_lt(bytes[i + 2])
+    {
+        return Some(true);
+    }
+    // UTF-16BE: [0x00, ws]* followed by [0x00, 0x3C, 0x00, name/decl]
+    i = 0;
+    while i + 1 < bytes.len() && bytes[i] == 0x00 && is_ws(bytes[i + 1]) {
+        i += 2;
+    }
+    if i + 3 < bytes.len()
+        && bytes[i] == 0x00
+        && bytes[i + 1] == b'<'
+        && bytes[i + 2] == 0x00
+        && is_xml_after_lt(bytes[i + 3])
+    {
+        return Some(false);
+    }
+    None
+}
+
+/// Extracts an `encoding="..."` value from a leading `<?xml ...?>` declaration.
+fn xml_decl_encoding(text: &str) -> Option<&str> {
+    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
+    let rest = trimmed.strip_prefix("<?xml")?;
+    let first = rest.chars().next()?;
+    if !first.is_ascii_whitespace() {
+        return None;
+    }
+    let end = rest.find("?>")?;
+    let decl = &rest[..end];
+    let lower = decl.to_ascii_lowercase();
+    let idx = lower.find("encoding")?;
+    let after_kw = decl[idx + "encoding".len()..].trim_start();
+    let after_eq = after_kw.strip_prefix('=')?.trim_start();
+    let quote = after_eq.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let val_start = &after_eq[quote.len_utf8()..];
+    let val_end = val_start.find(quote)?;
+    Some(val_start[..val_end].trim())
+}
+
 /// Parsed OPF package preserving package attributes, metadata order, manifest, spine, and guide XML.
 #[derive(Clone, Debug)]
 pub struct OpfDocument {
@@ -185,21 +264,18 @@ impl OpfDocument {
     }
 }
 
-/// Decodes XML bytes as UTF-8 or UTF-16LE/BE (BOM or `<?xml` pattern),
-/// transcoding UTF-16 to UTF-8 text (NO-11).
+/// Decodes XML bytes as UTF-8 or UTF-16LE/BE (BOM or leading XML `<`),
+/// transcoding UTF-16 to UTF-8 text (NO-11) and rejecting unsupported
+/// explicit `encoding="..."` declarations.
 pub fn decode_xml_text(xml_bytes: &[u8]) -> Result<String> {
     let utf16: Option<bool> = if xml_bytes.starts_with(&[0xFF, 0xFE]) {
         Some(true)
     } else if xml_bytes.starts_with(&[0xFE, 0xFF]) {
         Some(false)
-    } else if xml_bytes.starts_with(&[0x3C, 0x00, 0x3F, 0x00]) {
-        Some(true)
-    } else if xml_bytes.starts_with(&[0x00, 0x3C, 0x00, 0x3F]) {
-        Some(false)
     } else {
-        None
+        detect_bomless_utf16(xml_bytes)
     };
-    if let Some(little_endian) = utf16 {
+    let text = if let Some(little_endian) = utf16 {
         if !xml_bytes.len().is_multiple_of(2) {
             return Err(EpubError::invalid_opf("truncated UTF-16 XML"));
         }
@@ -215,12 +291,27 @@ pub fn decode_xml_text(xml_bytes: &[u8]) -> Result<String> {
                 }
             })
             .collect();
-        let text = String::from_utf16(&units)
+        let decoded = String::from_utf16(&units)
             .map_err(|e| EpubError::invalid_opf(format!("invalid UTF-16 XML: {e}")))?;
-        return Ok(text.trim_start_matches('\u{feff}').to_string());
+        decoded.trim_start_matches('\u{feff}').to_string()
+    } else {
+        let decoded = std::str::from_utf8(xml_bytes)?;
+        decoded.trim_start_matches('\u{feff}').to_string()
+    };
+    if let Some(enc) = xml_decl_encoding(&text) {
+        let lower = enc.to_ascii_lowercase();
+        let supported = if utf16.is_some() {
+            matches!(lower.as_str(), "utf-16" | "utf-16le" | "utf-16be")
+        } else {
+            matches!(lower.as_str(), "utf-8" | "utf8" | "us-ascii" | "ascii")
+        };
+        if !supported {
+            return Err(EpubError::invalid_opf(format!(
+                "unsupported XML encoding '{enc}' (expected UTF-8 or UTF-16)"
+            )));
+        }
     }
-    let text = std::str::from_utf8(xml_bytes)?;
-    Ok(text.trim_start_matches('\u{feff}').to_string())
+    Ok(text)
 }
 
 pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
@@ -278,6 +369,11 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     saw_package_root = true;
                 }
                 let parent_depth = open_elements.len();
+                if parent_depth >= MAX_OPF_NESTING_DEPTH {
+                    return Err(EpubError::invalid_opf(format!(
+                        "OPF XML nesting depth exceeds limit ({MAX_OPF_NESTING_DEPTH})"
+                    )));
+                }
                 open_elements.push(qname.clone());
                 let attrs = read_attrs(&e)?;
 
@@ -315,6 +411,11 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     manifest_unknown_span = Some((pos_before, open_elements.len()));
                 } else if in_metadata {
                     if metadata_depth == 0 {
+                        if metadata.len() >= MAX_OPF_ITEMS {
+                            return Err(EpubError::invalid_opf(format!(
+                                "OPF metadata entry count exceeds limit ({MAX_OPF_ITEMS})"
+                            )));
+                        }
                         active_entry = Some(make_meta_entry(&mut next_uid, qname, &local, attrs));
                         active_entry_start = Some(pos_before);
                         active_entry_has_nested = false;
@@ -331,6 +432,11 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     }
                     metadata_depth += 1;
                 } else if in_manifest && local == "item" && parent_depth == 2 {
+                    if manifest.len() >= MAX_OPF_ITEMS {
+                        return Err(EpubError::invalid_opf(format!(
+                            "OPF manifest item count exceeds limit ({MAX_OPF_ITEMS})"
+                        )));
+                    }
                     let (item, extras) = item_from_attrs(attrs);
                     if !item.id.is_empty() {
                         let occ = *manifest_id_counts
@@ -392,6 +498,11 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         ));
                     }
                 } else if in_metadata && metadata_depth == 0 {
+                    if metadata.len() >= MAX_OPF_ITEMS {
+                        return Err(EpubError::invalid_opf(format!(
+                            "OPF metadata entry count exceeds limit ({MAX_OPF_ITEMS})"
+                        )));
+                    }
                     let attrs = read_attrs(&e)?;
                     metadata.push(make_meta_entry(&mut next_uid, qname, &local, attrs));
                 } else if in_metadata && metadata_depth > 0 {
@@ -404,6 +515,11 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         }
                     }
                 } else if in_manifest && local == "item" && open_elements.len() == 2 {
+                    if manifest.len() >= MAX_OPF_ITEMS {
+                        return Err(EpubError::invalid_opf(format!(
+                            "OPF manifest item count exceeds limit ({MAX_OPF_ITEMS})"
+                        )));
+                    }
                     let attrs = read_attrs(&e)?;
                     let (item, extras) = item_from_attrs(attrs);
                     if !item.id.is_empty() {
@@ -544,6 +660,8 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     "OPF XML parse error: {err}"
                 )))
             }
+            // Comments, PIs, and DocType declarations outside raw-captured
+            // sections (spine/guide/extra_sections) are intentionally ignored.
             _ => {}
         }
         buf.clear();
@@ -604,12 +722,24 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
 
     let mut pkg = BytesStart::new("package");
     for (k, v) in &doc.package_attrs {
+        if !crate::types::is_valid_xml_qname(k) {
+            return Err(EpubError::invalid_opf(format!(
+                "Invalid XML attribute name '{k}' on <package>"
+            )));
+        }
+        validate_xml10_text(&format!("attribute '{k}' on <package>"), v)?;
         pkg.push_attribute((k.as_str(), v.as_str()));
     }
     writer.write_event(Event::Start(pkg))?;
 
     let mut meta_open = BytesStart::new("metadata");
     for (k, v) in &doc.metadata_attrs {
+        if !crate::types::is_valid_xml_qname(k) {
+            return Err(EpubError::invalid_opf(format!(
+                "Invalid XML attribute name '{k}' on <metadata>"
+            )));
+        }
+        validate_xml10_text(&format!("attribute '{k}' on <metadata>"), v)?;
         meta_open.push_attribute((k.as_str(), v.as_str()));
     }
     writer.write_event(Event::Start(meta_open))?;
@@ -636,8 +766,10 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
                     entry.name
                 )));
             }
+            validate_xml10_text(&format!("attribute '{k}' on <{}>", entry.name), v)?;
             el.push_attribute((k.as_str(), v.as_str()));
         }
+        validate_xml10_text(&format!("element <{}>", entry.name), &entry.value)?;
         if entry.value.is_empty() && entry.kind != MetaKind::DublinCore {
             writer.write_event(Event::Empty(el))?;
         } else {
@@ -651,11 +783,15 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
     writer.write_event(Event::Start(BytesStart::new("manifest")))?;
     let mut manifest_id_counts: BTreeMap<&str, usize> = BTreeMap::new();
     for item in &doc.manifest {
+        validate_xml10_text("manifest item id", &item.id)?;
+        validate_xml10_text("manifest item href", &item.href)?;
+        validate_xml10_text("manifest item media-type", &item.media_type)?;
         let mut el = BytesStart::new("item");
         el.push_attribute(("id", item.id.as_str()));
         el.push_attribute(("href", item.href.as_str()));
         el.push_attribute(("media-type", item.media_type.as_str()));
         if let Some(props) = item.properties.as_deref().filter(|s| !s.is_empty()) {
+            validate_xml10_text("manifest item properties", props)?;
             el.push_attribute(("properties", props));
         }
         let occ = *manifest_id_counts
@@ -667,6 +803,16 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
                 if matches!(k.as_str(), "id" | "href" | "media-type" | "properties") {
                     continue;
                 }
+                if !crate::types::is_valid_xml_qname(k) {
+                    return Err(EpubError::invalid_opf(format!(
+                        "Invalid XML attribute name '{k}' on <item id=\"{}\">",
+                        item.id
+                    )));
+                }
+                validate_xml10_text(
+                    &format!("attribute '{k}' on <item id=\"{}\">", item.id),
+                    v,
+                )?;
                 el.push_attribute((k.as_str(), v.as_str()));
             }
         }

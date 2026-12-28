@@ -313,6 +313,7 @@ pub fn property_attr_for_item(index: usize, custom_name: &str) -> String {
 
 /// Random UUID v4 without an extra dependency: mixes OS-seeded `RandomState`
 /// entropy with time + pid + atomic counter via splitmix64.
+/// Not cryptographically secure; intended for local `urn:uuid:` book IDs.
 pub fn new_uuid_v4() -> String {
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
@@ -540,10 +541,20 @@ pub fn serialize_prefs(prefs: &Prefs) -> String {
 }
 
 pub fn load_saved_prefs() -> Prefs {
-    prefs_path()
-        .and_then(|p| fs::read_to_string(p).ok())
-        .map(|s| parse_prefs(&s))
-        .unwrap_or_default()
+    let Some(path) = prefs_path() else {
+        return Prefs::default();
+    };
+    match fs::read_to_string(&path) {
+        Ok(content) => parse_prefs(&content),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Prefs::default(),
+        Err(err) => {
+            eprintln!(
+                "nufolio: failed to read preferences from {}: {err}",
+                path.display()
+            );
+            Prefs::default()
+        }
+    }
 }
 
 pub fn save_prefs(prefs: &Prefs) -> std::io::Result<()> {
@@ -789,6 +800,22 @@ pub enum ValidationIssue {
     DanglingUniqueIdentifier {
         uid: String,
     },
+    /// Two metadata elements share the same XML `id` attribute.
+    DuplicateMetadataId {
+        id: String,
+    },
+    /// A `<spine><itemref idref="...">` does not match any manifest item ID.
+    DanglingSpineIdref {
+        idref: String,
+    },
+    /// A manifest `href` uses a disallowed URI scheme (e.g. `file://`).
+    UnsafeManifestHref {
+        path: String,
+    },
+    /// A remote `http://`/`https://` manifest item lacks `properties="remote-resources"`.
+    MissingRemoteResourcesProperty {
+        id: String,
+    },
 }
 
 impl ValidationIssue {
@@ -811,6 +838,18 @@ impl ValidationIssue {
                     ("fix", tr.validation_fix),
                 ],
             ),
+            Self::DuplicateMetadataId { id } => {
+                fill(tr.validation_duplicate_meta_id, &[("id", id)])
+            }
+            Self::DanglingSpineIdref { idref } => {
+                fill(tr.validation_dangling_spine_idref, &[("idref", idref)])
+            }
+            Self::UnsafeManifestHref { path } => {
+                fill(tr.validation_unsafe_href, &[("path", path)])
+            }
+            Self::MissingRemoteResourcesProperty { id } => {
+                fill(tr.validation_missing_remote_resources, &[("id", id)])
+            }
         }
     }
 }
@@ -833,6 +872,16 @@ impl std::fmt::Display for ValidationIssue {
                  no element has id=\"{uid}\". Fix: select a dc:identifier row in All Tags, \
                  Add Property -> Id Attribute, set it to \"{uid}\" - or use the Fix button."
             ),
+            Self::DuplicateMetadataId { id } => write!(f, "Duplicate metadata ID: {id}"),
+            Self::DanglingSpineIdref { idref } => {
+                write!(f, "Spine itemref points to missing manifest item: {idref}")
+            }
+            Self::UnsafeManifestHref { path } => {
+                write!(f, "Disallowed manifest href scheme: {path}")
+            }
+            Self::MissingRemoteResourcesProperty { id } => {
+                write!(f, "Remote manifest item '{id}' is missing the remote-resources property")
+            }
         }
     }
 }
