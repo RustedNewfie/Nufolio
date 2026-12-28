@@ -51,6 +51,8 @@ enum PendingBookAction {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum TopModal {
+    AddMetadata,
+    AddProperty,
     Settings,
     About,
     RemoveImage,
@@ -158,6 +160,13 @@ pub struct App {
     pub(crate) prefs: Prefs,
     pub(crate) show_about: bool,
     pub(crate) show_settings: bool,
+    pub(crate) show_add_metadata: bool,
+    pub(crate) add_meta_selected: usize,
+    pub(crate) add_meta_custom: String,
+    pub(crate) show_add_property: bool,
+    pub(crate) add_prop_selected: usize,
+    pub(crate) add_prop_custom: String,
+    pub(crate) selected_entry_uid: Option<u64>,
     pub(super) settings_snapshot: Option<(Prefs, i18n::Language)>,
     pub(crate) pending_remove_image: Option<String>,
     pending_action: Option<PendingBookAction>,
@@ -247,6 +256,13 @@ impl App {
             prefs,
             show_about: false,
             show_settings: false,
+            show_add_metadata: false,
+            add_meta_selected: 0,
+            add_meta_custom: String::new(),
+            show_add_property: false,
+            add_prop_selected: 0,
+            add_prop_custom: String::new(),
+            selected_entry_uid: None,
             settings_snapshot: None,
             pending_remove_image: None,
             pending_action: None,
@@ -311,7 +327,11 @@ impl App {
     }
 
     fn top_modal(&self) -> Option<TopModal> {
-        if self.show_settings {
+        if self.show_add_metadata {
+            Some(TopModal::AddMetadata)
+        } else if self.show_add_property {
+            Some(TopModal::AddProperty)
+        } else if self.show_settings {
             Some(TopModal::Settings)
         } else if self.show_about {
             Some(TopModal::About)
@@ -334,12 +354,17 @@ impl App {
     fn any_modal_open(&self) -> bool {
         self.show_about
             || self.show_settings
+            || self.show_add_metadata
+            || self.show_add_property
             || self.pending_remove_image.is_some()
             || self.pending_validation_save.is_some()
             || (self.pending_action.is_some() && self.active_save.is_none())
     }
 
     fn reset_transient_book_state(&mut self) {
+        self.selected_entry_uid = None;
+        self.show_add_metadata = false;
+        self.show_add_property = false;
         self.pending_remove_image = None;
         self.pending_validation_save = None;
         self.text_edit_snapshot_taken = false;
@@ -1366,14 +1391,41 @@ impl App {
                 }
                 EditorTab::AllTags => {
                     let mut remove_idx: Option<usize> = None;
-                    let mut add_entry = false;
                     let mut text_change: Option<(usize, String, bool)> = None;
+                    let mut attr_change: Option<(usize, String, String)> = None;
+                    let mut attr_remove: Option<(usize, String)> = None;
                     let mut lost_focus = false;
-                    if ui.small_button(tr.btn_add_dc_entry).clicked() {
-                        add_entry = true;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.small_button(tr.btn_add_metadata).clicked() {
+                            self.show_add_metadata = true;
+                        }
+                        let can_add_property = self.selected_entry_uid.is_some()
+                            && self.book.as_ref().is_some_and(|b| {
+                                b.opf()
+                                    .metadata
+                                    .iter()
+                                    .any(|e| Some(e.uid) == self.selected_entry_uid)
+                            });
+                        if ui
+                            .add_enabled(
+                                can_add_property,
+                                egui::Button::new(tr.btn_add_property).small(),
+                            )
+                            .clicked()
+                        {
+                            self.show_add_property = true;
+                        }
+                    });
                     if let Some(book) = self.book.as_ref() {
-                        let rows: Vec<(u64, String, String, bool)> = book
+                        // (uid, label, value, is_content, editable attrs)
+                        #[allow(clippy::type_complexity)]
+                        let rows: Vec<(
+                            u64,
+                            String,
+                            String,
+                            bool,
+                            Vec<(String, String)>,
+                        )> = book
                             .opf()
                             .metadata
                             .iter()
@@ -1393,27 +1445,39 @@ impl App {
                                 } else {
                                     entry.value.clone()
                                 };
-                                (entry.uid, label, value, is_content)
+                                let attrs: Vec<(String, String)> = entry
+                                    .attrs
+                                    .iter()
+                                    .filter(|(k, _)| {
+                                        !matches!(k.as_str(), "name" | "content" | "property")
+                                    })
+                                    .map(|(k, v)| (k.clone(), v.clone()))
+                                    .collect();
+                                (entry.uid, label, value, is_content, attrs)
                             })
                             .collect();
                         egui::ScrollArea::vertical()
                             .id_salt("all_tags_scroll")
                             .show(ui, |ui| {
-                                for (idx, (uid, label, value, is_content)) in
+                                for (idx, (uid, label, value, is_content, attrs)) in
                                     rows.iter().enumerate()
                                 {
                                     ui.push_id(*uid, |ui| {
                                         ui.horizontal(|ui| {
+                                            let selected = self.selected_entry_uid == Some(*uid);
                                             let label_resp = ui
                                                 .add_sized(
                                                     [170.0, 20.0],
-                                                    egui::Label::new(
+                                                    egui::Button::selectable(
+                                                        selected,
                                                         egui::RichText::new(label.clone())
                                                             .monospace(),
-                                                    )
-                                                    .truncate(),
+                                                    ),
                                                 )
                                                 .on_hover_text(label.as_str());
+                                            if label_resp.clicked() {
+                                                self.selected_entry_uid = Some(*uid);
+                                            }
                                             let edit_w = (ui.available_width() - 40.0).max(120.0);
                                             let mut val = value.clone();
                                             let resp = ui
@@ -1448,6 +1512,44 @@ impl App {
                                                 remove_idx = Some(idx);
                                             }
                                         });
+                                        for (attr_name, attr_value) in attrs {
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(24.0);
+                                                ui.add_sized(
+                                                    [146.0, 20.0],
+                                                    egui::Label::new(
+                                                        egui::RichText::new(attr_name.clone())
+                                                            .monospace()
+                                                            .small(),
+                                                    )
+                                                    .truncate(),
+                                                )
+                                                .on_hover_text(attr_name.as_str());
+                                                let edit_w =
+                                                    (ui.available_width() - 40.0).max(120.0);
+                                                let mut val = attr_value.clone();
+                                                let resp = ui.add_sized(
+                                                    [edit_w, 20.0],
+                                                    egui::TextEdit::singleline(&mut val),
+                                                );
+                                                if resp.changed() {
+                                                    attr_change =
+                                                        Some((idx, attr_name.clone(), val));
+                                                }
+                                                self.text_edit_has_focus |= resp.has_focus();
+                                                lost_focus |= resp.lost_focus();
+                                                if ui
+                                                    .add_sized([24.0, 24.0], egui::Button::new("×"))
+                                                    .on_hover_text(format!(
+                                                        "{}: {attr_name}",
+                                                        tr.btn_remove_entry
+                                                    ))
+                                                    .clicked()
+                                                {
+                                                    attr_remove = Some((idx, attr_name.clone()));
+                                                }
+                                            });
+                                        }
                                     });
                                 }
                             });
@@ -1469,11 +1571,21 @@ impl App {
                                 }
                             }
                         }
-                        if add_entry {
+                        if let Some((idx, attr_name, val)) = attr_change {
+                            if !self.text_edit_snapshot_taken {
+                                book.push_undo_snapshot();
+                                self.text_edit_snapshot_taken = true;
+                            }
+                            if let Some(entry) = book.opf_mut().metadata.get_mut(idx) {
+                                entry.attrs.insert(attr_name, val);
+                            }
+                        }
+                        if let Some((idx, attr_name)) = attr_remove {
                             self.text_edit_snapshot_taken = false;
                             book.edit_opf(|opf| {
-                                let uid = opf.alloc_uid();
-                                opf.metadata.push(MetaEntry::new_dc(uid, "dc:subject", ""));
+                                if let Some(entry) = opf.metadata.get_mut(idx) {
+                                    entry.attrs.remove(&attr_name);
+                                }
                             });
                         }
                         if let Some(idx) = remove_idx {
@@ -1486,6 +1598,7 @@ impl App {
                         }
                     }
                 }
+
                 EditorTab::OpfXml => {
                     let opf_path = self.book.as_ref().map(|b| b.opf_path().to_string());
                     let copied_active = self.opf_xml_copied_at.is_some_and(|t| {
@@ -1995,6 +2108,8 @@ impl eframe::App for App {
         self.render_validation_dialog(&ctx, top_modal == Some(TopModal::Validation));
         self.render_unsaved_dialog(&ctx, top_modal == Some(TopModal::Unsaved));
         self.render_remove_image_dialog(&ctx, top_modal == Some(TopModal::RemoveImage));
+        self.render_add_metadata_window(&ctx, top_modal == Some(TopModal::AddMetadata));
+        self.render_add_property_window(&ctx, top_modal == Some(TopModal::AddProperty));
         self.render_about_window(&ctx, top_modal == Some(TopModal::About));
         self.render_settings_window(&ctx, top_modal == Some(TopModal::Settings));
     }

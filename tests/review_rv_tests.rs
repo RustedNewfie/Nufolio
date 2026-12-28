@@ -319,8 +319,8 @@ fn rv08_all_languages_define_localized_field_subject() {
             "{lang:?} has empty field_subject"
         );
         assert_ne!(
-            tr.field_subject, tr.btn_add_dc_entry,
-            "{lang:?} still aliases field_subject to btn_add_dc_entry"
+            tr.field_subject, tr.btn_add_metadata,
+            "{lang:?} still aliases field_subject to btn_add_metadata"
         );
     }
 }

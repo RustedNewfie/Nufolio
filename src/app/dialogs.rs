@@ -7,7 +7,10 @@ use super::{
 use crate::{
     error::EpubError,
     i18n,
-    types::{save_prefs, AppTheme, Prefs, APP_NAME, AUTHOR_EMAIL, AUTHOR_WEBSITE},
+    types::{
+        meta_entry_for_item, property_attr_for_item, save_prefs, AppTheme, Prefs, APP_NAME,
+        AUTHOR_EMAIL, AUTHOR_WEBSITE, META_PICKER_CUSTOM, PROP_PICKER_CUSTOM,
+    },
 };
 use eframe::egui;
 
@@ -343,6 +346,164 @@ impl App {
         self.show_settings = !closing;
         if !self.show_settings {
             self.settings_snapshot = None;
+        }
+    }
+
+    /// Sigil-style "Add Metadata" picker: scrollable element list with a
+    /// description of the highlighted item, Cancel/OK, double-click = OK.
+    pub(super) fn render_add_metadata_window(&mut self, ctx: &egui::Context, handle_escape: bool) {
+        if !self.show_add_metadata {
+            return;
+        }
+        let tr = self.lang.tr();
+        let mut open = true;
+        let mut confirmed = false;
+        let mut cancelled = false;
+        egui::Window::new(tr.add_metadata_title)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.set_min_width(420.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("add_metadata_list")
+                    .max_height(320.0)
+                    .show(ui, |ui| {
+                        let row_width = ui.available_width();
+                        for (idx, name) in tr.meta_item_names.iter().enumerate() {
+                            let resp = ui.add_sized(
+                                [row_width, ui.spacing().interact_size.y],
+                                egui::Button::selectable(self.add_meta_selected == idx, *name),
+                            );
+                            if resp.clicked() {
+                                self.add_meta_selected = idx;
+                            }
+                            if resp.double_clicked() {
+                                self.add_meta_selected = idx;
+                                confirmed = true;
+                            }
+                        }
+                    });
+                ui.add_space(6.0);
+                ui.label(tr.meta_item_descs[self.add_meta_selected]);
+                if self.add_meta_selected == META_PICKER_CUSTOM {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label(tr.label_custom_name);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.add_meta_custom)
+                                .hint_text("custom"),
+                        );
+                    });
+                }
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button(tr.btn_cancel).clicked() {
+                        cancelled = true;
+                    }
+                    if ui
+                        .add(primary_icon_button(None, tr.btn_ok, ui, true))
+                        .clicked()
+                    {
+                        confirmed = true;
+                    }
+                });
+            });
+        let esc = handle_escape
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if confirmed {
+            let idx = self.add_meta_selected;
+            let custom = self.add_meta_custom.clone();
+            if let Some(book) = self.book.as_mut() {
+                let mut new_uid = None;
+                book.edit_opf(|opf| {
+                    let uid = opf.alloc_uid();
+                    new_uid = Some(uid);
+                    opf.metadata.push(meta_entry_for_item(uid, idx, &custom));
+                });
+                self.selected_entry_uid = new_uid;
+            }
+            self.show_add_metadata = false;
+        } else if cancelled || esc || !open {
+            self.show_add_metadata = false;
+        }
+    }
+
+    /// Sigil-style "Add Property" picker for the selected All Tags entry.
+    pub(super) fn render_add_property_window(&mut self, ctx: &egui::Context, handle_escape: bool) {
+        if !self.show_add_property {
+            return;
+        }
+        let tr = self.lang.tr();
+        let mut open = true;
+        let mut confirmed = false;
+        let mut cancelled = false;
+        egui::Window::new(tr.add_property_title)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.set_min_width(420.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("add_property_list")
+                    .max_height(320.0)
+                    .show(ui, |ui| {
+                        let row_width = ui.available_width();
+                        for (idx, name) in tr.prop_item_names.iter().enumerate() {
+                            let resp = ui.add_sized(
+                                [row_width, ui.spacing().interact_size.y],
+                                egui::Button::selectable(self.add_prop_selected == idx, *name),
+                            );
+                            if resp.clicked() {
+                                self.add_prop_selected = idx;
+                            }
+                            if resp.double_clicked() {
+                                self.add_prop_selected = idx;
+                                confirmed = true;
+                            }
+                        }
+                    });
+                ui.add_space(6.0);
+                ui.label(tr.prop_item_descs[self.add_prop_selected]);
+                if self.add_prop_selected == PROP_PICKER_CUSTOM {
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label(tr.label_custom_name);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.add_prop_custom)
+                                .hint_text("custom"),
+                        );
+                    });
+                }
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button(tr.btn_cancel).clicked() {
+                        cancelled = true;
+                    }
+                    if ui
+                        .add(primary_icon_button(None, tr.btn_ok, ui, true))
+                        .clicked()
+                    {
+                        confirmed = true;
+                    }
+                });
+            });
+        let esc = handle_escape
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if confirmed {
+            let attr = property_attr_for_item(self.add_prop_selected, &self.add_prop_custom);
+            if let (Some(book), Some(uid)) = (self.book.as_mut(), self.selected_entry_uid) {
+                book.edit_opf(|opf| {
+                    if let Some(entry) = opf.metadata.iter_mut().find(|e| e.uid == uid) {
+                        entry.attrs.entry(attr).or_default();
+                    }
+                });
+            }
+            self.show_add_property = false;
+        } else if cancelled || esc || !open {
+            self.show_add_property = false;
         }
     }
 }

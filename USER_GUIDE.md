@@ -67,7 +67,7 @@ The left panel displays the **Cover Preview** alongside every image inside the E
 The right panel offers three synchronized views:
 
 1. **Metadata**: Structured form for core Dublin Core elements (Title, Author, Language, Identifier / ISBN / UUID, Publisher, Publication Date, Subjects, Rights, Description). Fields are repeatable: use **Add value** for additional creators/subjects/titles and **×** to remove a value. A **Validation** panel above the editor flags missing/empty identifier, title, or language, duplicate manifest IDs, missing manifest files, and dangling cover pointers; saving with validation problems asks for confirmation first. **Undo** (toolbar or Cmd/Ctrl+Z) reverts metadata, cover, and image changes.
-2. **All Tags**: Ordered raw table of every `<dc:*>` and `<meta>` entry inside `content.opf`, allowing you to add, edit, reorder, or delete individual tags while preserving unknown third-party metadata.
+2. **All Tags**: Ordered raw table of every `<dc:*>` and `<meta>` entry inside `content.opf`, allowing you to add, edit, reorder, or delete individual tags while preserving unknown third-party metadata. **Add Metadata** opens a Sigil-style picker (28 elements with descriptions: Author, identifiers by scheme, Series, Title for Sorting, Custom Element, …); select a row and use **Add Property** to attach attributes such as Role, File As, Event, Scheme, Id or XML Language. Attributes appear as editable sub-rows under each entry.
 3. **OPF XML**: Read-only live XML preview showing the exact serialized `<metadata>` and `<manifest>` that will be written on save, with a **Copy** button for the XML text.
 
 ## 5. Saving & Maximum Compression
