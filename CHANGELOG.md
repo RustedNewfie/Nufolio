@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.1.0] - Unreleased
 
+### Fixed
+- **macOS "Open With" now works:** the app bundle declares the EPUB document type (`org.idpf.epub-container`, Editor role) in `Info.plist`, so LaunchServices no longer rejects EPUBs with "Nufolio cannot open files in the EPUB publication format". Finder delivers opened files as a `kAEOpenDocuments` Apple Event (not argv), so a macOS-only `NSAppleEventManager` handler (`src/macos_open.rs`, objc2) queues the paths and `App::ui` opens them through the unsaved-changes guard — including opening another EPUB while Nufolio is already running.
+
 ### Changed
 - Updated `quick-xml` from 0.42 to 0.43 and adapted the OPF writer indent argument to the new `char` API (`Writer::new_with_indent`).
 - Bumped version from `0.0.9` to `0.1.0` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.1.0 (660×440) from scratch from the shared companion template.
