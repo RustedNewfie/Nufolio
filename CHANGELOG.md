@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.1.0] - Unreleased
 
 ### Added
+- **Picker multi-select:** in the Add Metadata and Add Property dialogs, click toggles items (`[x]`); OK adds every checked element/property in one undo step (highlighted item when nothing is checked). Web preview mirrors it.
 - **Sigil-style Add Metadata / Add Property in All Tags:** the placeholder "+ Add Dublin Core Entry" button (which only ever added `dc:subject`) is replaced by two picker dialogs with descriptions, translated into all 44 languages (native + web preview). Add Metadata offers Sigil's 28 elements (Author with `opf:role="aut"`, Contributor, Coverage, Creator, Custom Element with name field, Date and Creation/Modification/Publication variants, Description, Format, Identifier ASIN/Custom/DOI/ISBN/ISSN/UUID with prefilled `urn:uuid:`, Language, Publisher, Relation, Rights, Series / Series Index as `calibre:series(_index)`, Source, Subject, Title, Title for Sorting as `calibre:title_sort`, Type). Add Property applies Sigil's 8 properties (Custom Attribute, Custom Scheme, Event, File As, Id Attribute, Role, Scheme, XML Language) to the selected All Tags row; attributes now appear as editable/removable sub-rows under each entry. Double-click in a picker confirms.
 
 ### Fixed

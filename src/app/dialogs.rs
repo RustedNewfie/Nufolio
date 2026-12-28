@@ -351,6 +351,8 @@ impl App {
 
     /// Sigil-style "Add Metadata" picker: scrollable element list with a
     /// description of the highlighted item, Cancel/OK, double-click = OK.
+    /// Click toggles items for multi-select; OK adds every checked element
+    /// (or the highlighted one when nothing is checked) in one undo step.
     pub(super) fn render_add_metadata_window(&mut self, ctx: &egui::Context, handle_escape: bool) {
         if !self.show_add_metadata {
             return;
@@ -372,22 +374,32 @@ impl App {
                     .show(ui, |ui| {
                         let row_width = ui.available_width();
                         for (idx, name) in tr.meta_item_names.iter().enumerate() {
+                            let label = if self.add_meta_checked[idx] {
+                                format!("[x] {name}")
+                            } else {
+                                format!("[ ] {name}")
+                            };
                             let resp = ui.add_sized(
                                 [row_width, ui.spacing().interact_size.y],
-                                egui::Button::selectable(self.add_meta_selected == idx, *name),
+                                egui::Button::selectable(
+                                    self.add_meta_checked[idx] || self.add_meta_selected == idx,
+                                    label,
+                                ),
                             );
                             if resp.clicked() {
                                 self.add_meta_selected = idx;
+                                self.add_meta_checked[idx] = !self.add_meta_checked[idx];
                             }
                             if resp.double_clicked() {
                                 self.add_meta_selected = idx;
+                                self.add_meta_checked[idx] = true;
                                 confirmed = true;
                             }
                         }
                     });
                 ui.add_space(6.0);
                 ui.label(tr.meta_item_descs[self.add_meta_selected]);
-                if self.add_meta_selected == META_PICKER_CUSTOM {
+                if self.add_meta_checked[META_PICKER_CUSTOM] {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         ui.label(tr.label_custom_name);
@@ -413,14 +425,25 @@ impl App {
         let esc = handle_escape
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if confirmed {
-            let idx = self.add_meta_selected;
+            let mut items: Vec<usize> = self
+                .add_meta_checked
+                .iter()
+                .enumerate()
+                .filter(|(_, checked)| **checked)
+                .map(|(idx, _)| idx)
+                .collect();
+            if items.is_empty() {
+                items.push(self.add_meta_selected);
+            }
             let custom = self.add_meta_custom.clone();
             if let Some(book) = self.book.as_mut() {
                 let mut new_uid = None;
                 book.edit_opf(|opf| {
-                    let uid = opf.alloc_uid();
-                    new_uid = Some(uid);
-                    opf.metadata.push(meta_entry_for_item(uid, idx, &custom));
+                    for idx in items {
+                        let uid = opf.alloc_uid();
+                        new_uid = Some(uid);
+                        opf.metadata.push(meta_entry_for_item(uid, idx, &custom));
+                    }
                 });
                 self.selected_entry_uid = new_uid;
             }
@@ -452,22 +475,32 @@ impl App {
                     .show(ui, |ui| {
                         let row_width = ui.available_width();
                         for (idx, name) in tr.prop_item_names.iter().enumerate() {
+                            let label = if self.add_prop_checked[idx] {
+                                format!("[x] {name}")
+                            } else {
+                                format!("[ ] {name}")
+                            };
                             let resp = ui.add_sized(
                                 [row_width, ui.spacing().interact_size.y],
-                                egui::Button::selectable(self.add_prop_selected == idx, *name),
+                                egui::Button::selectable(
+                                    self.add_prop_checked[idx] || self.add_prop_selected == idx,
+                                    label,
+                                ),
                             );
                             if resp.clicked() {
                                 self.add_prop_selected = idx;
+                                self.add_prop_checked[idx] = !self.add_prop_checked[idx];
                             }
                             if resp.double_clicked() {
                                 self.add_prop_selected = idx;
+                                self.add_prop_checked[idx] = true;
                                 confirmed = true;
                             }
                         }
                     });
                 ui.add_space(6.0);
                 ui.label(tr.prop_item_descs[self.add_prop_selected]);
-                if self.add_prop_selected == PROP_PICKER_CUSTOM {
+                if self.add_prop_checked[PROP_PICKER_CUSTOM] {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         ui.label(tr.label_custom_name);
@@ -493,11 +526,26 @@ impl App {
         let esc = handle_escape
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if confirmed {
-            let attr = property_attr_for_item(self.add_prop_selected, &self.add_prop_custom);
+            let mut items: Vec<usize> = self
+                .add_prop_checked
+                .iter()
+                .enumerate()
+                .filter(|(_, checked)| **checked)
+                .map(|(idx, _)| idx)
+                .collect();
+            if items.is_empty() {
+                items.push(self.add_prop_selected);
+            }
+            let attrs: Vec<String> = items
+                .iter()
+                .map(|idx| property_attr_for_item(*idx, &self.add_prop_custom))
+                .collect();
             if let (Some(book), Some(uid)) = (self.book.as_mut(), self.selected_entry_uid) {
                 book.edit_opf(|opf| {
                     if let Some(entry) = opf.metadata.iter_mut().find(|e| e.uid == uid) {
-                        entry.attrs.entry(attr).or_default();
+                        for attr in attrs {
+                            entry.attrs.entry(attr).or_default();
+                        }
                     }
                 });
             }

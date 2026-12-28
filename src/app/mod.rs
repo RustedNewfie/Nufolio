@@ -162,9 +162,11 @@ pub struct App {
     pub(crate) show_settings: bool,
     pub(crate) show_add_metadata: bool,
     pub(crate) add_meta_selected: usize,
+    pub(crate) add_meta_checked: [bool; crate::types::META_PICKER_ITEMS],
     pub(crate) add_meta_custom: String,
     pub(crate) show_add_property: bool,
     pub(crate) add_prop_selected: usize,
+    pub(crate) add_prop_checked: [bool; crate::types::PROP_PICKER_ITEMS],
     pub(crate) add_prop_custom: String,
     pub(crate) selected_entry_uid: Option<u64>,
     pub(super) settings_snapshot: Option<(Prefs, i18n::Language)>,
@@ -258,9 +260,11 @@ impl App {
             show_settings: false,
             show_add_metadata: false,
             add_meta_selected: 0,
+            add_meta_checked: [false; crate::types::META_PICKER_ITEMS],
             add_meta_custom: String::new(),
             show_add_property: false,
             add_prop_selected: 0,
+            add_prop_checked: [false; crate::types::PROP_PICKER_ITEMS],
             add_prop_custom: String::new(),
             selected_entry_uid: None,
             settings_snapshot: None,
@@ -1397,6 +1401,7 @@ impl App {
                     let mut lost_focus = false;
                     ui.horizontal(|ui| {
                         if ui.small_button(tr.btn_add_metadata).clicked() {
+                            self.add_meta_checked = [false; crate::types::META_PICKER_ITEMS];
                             self.show_add_metadata = true;
                         }
                         let can_add_property = self.selected_entry_uid.is_some()
@@ -1413,6 +1418,7 @@ impl App {
                             )
                             .clicked()
                         {
+                            self.add_prop_checked = [false; crate::types::PROP_PICKER_ITEMS];
                             self.show_add_property = true;
                         }
                     });
