@@ -26,6 +26,19 @@ check_contains() {
 }
 
 check_contains "package.json" "\"version\": \"$cargo_ver\"" "package.json version"
+
+# Lockfile root versions: a stale root here (package-lock regressed to an
+# older release twice) breaks `npm ci` while every manifest looks synced.
+pkg_lock_ver="$(grep -m1 '"version":' package-lock.json | sed -E 's/.*"version": "([^"]+)".*/\1/')"
+if [[ "$pkg_lock_ver" != "$cargo_ver" ]]; then
+  echo "ERROR: package-lock.json root version out of sync (expected '$cargo_ver', found '$pkg_lock_ver')" >&2
+  fail=1
+fi
+cargo_lock_ver="$(awk '/^name = "nufolio-epub-editor"$/{getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)"
+if [[ "$cargo_lock_ver" != "$cargo_ver" ]]; then
+  echo "ERROR: Cargo.lock root version out of sync (expected '$cargo_ver', found '$cargo_lock_ver')" >&2
+  fail=1
+fi
 check_contains "README.md" "v$cargo_ver" "README.md version reference"
 check_contains "USER_GUIDE.md" "v$cargo_ver" "USER_GUIDE.md version reference"
 check_contains "SKILL.md" "$cargo_ver" "SKILL.md version reference"

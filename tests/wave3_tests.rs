@@ -243,7 +243,8 @@ fn rev13_write_max_compressed_epub_rejects_too_many_entries() {
 
 #[test]
 fn rst01_svg_doctype_entity_rejected() {
-    let svg = br#"<!DOCTYPE svg [<!ENTITY x "boom">]><svg xmlns="http://www.w3.org/2000/svg"></svg>"#;
+    let svg =
+        br#"<!DOCTYPE svg [<!ENTITY x "boom">]><svg xmlns="http://www.w3.org/2000/svg"></svg>"#;
     let err = validate_imported_image("image/svg+xml", svg).unwrap_err();
     assert!(matches!(err, EpubError::ImageRejected { .. }), "{err}");
 }
@@ -346,7 +347,10 @@ fn rst10_validate_reports_duplicate_meta_id_dangling_spine_and_remote_hrefs() {
   <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
 </container>"#;
     let mut entries = BTreeMap::new();
-    entries.insert("META-INF/container.xml".into(), container.as_bytes().to_vec());
+    entries.insert(
+        "META-INF/container.xml".into(),
+        container.as_bytes().to_vec(),
+    );
     entries.insert("OEBPS/content.opf".into(), opf.as_bytes().to_vec());
     entries.insert("OEBPS/text/ch1.xhtml".into(), b"<html/>".to_vec());
     let dir = tempdir().unwrap();
@@ -361,9 +365,7 @@ fn rst10_validate_reports_duplicate_meta_id_dangling_spine_and_remote_hrefs() {
     assert!(issues.contains(&ValidationIssue::DanglingSpineIdref {
         idref: "missing_spine".into()
     }));
-    assert!(issues.contains(&ValidationIssue::MissingRemoteResourcesProperty {
-        id: "rem".into()
-    }));
+    assert!(issues.contains(&ValidationIssue::MissingRemoteResourcesProperty { id: "rem".into() }));
     assert!(issues.contains(&ValidationIssue::UnsafeManifestHref {
         path: "file:///etc/passwd".into()
     }));

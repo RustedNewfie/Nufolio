@@ -336,9 +336,7 @@ pub fn new_uuid_v4() -> String {
         h.write_u64(nanos.rotate_left(17));
         h.finish()
     };
-    let mut state = seed_a
-        ^ seed_b.rotate_left(13)
-        ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut state = seed_a ^ seed_b.rotate_left(13) ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let mut next = move || {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = state;
@@ -844,9 +842,7 @@ impl ValidationIssue {
             Self::DanglingSpineIdref { idref } => {
                 fill(tr.validation_dangling_spine_idref, &[("idref", idref)])
             }
-            Self::UnsafeManifestHref { path } => {
-                fill(tr.validation_unsafe_href, &[("path", path)])
-            }
+            Self::UnsafeManifestHref { path } => fill(tr.validation_unsafe_href, &[("path", path)]),
             Self::MissingRemoteResourcesProperty { id } => {
                 fill(tr.validation_missing_remote_resources, &[("id", id)])
             }
@@ -880,7 +876,10 @@ impl std::fmt::Display for ValidationIssue {
                 write!(f, "Disallowed manifest href scheme: {path}")
             }
             Self::MissingRemoteResourcesProperty { id } => {
-                write!(f, "Remote manifest item '{id}' is missing the remote-resources property")
+                write!(
+                    f,
+                    "Remote manifest item '{id}' is missing the remote-resources property"
+                )
             }
         }
     }
