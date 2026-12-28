@@ -22,9 +22,10 @@ EPUBs in code (`tests/corpus_tests.rs`).
    parsing/serialization beyond ASCII. EPUB 2/3, cover, series, and refines
    variants remain covered by the synthetic corpus cases in
    `tests/corpus_tests.rs`.
-3. **Structural EPUB validation**: the CI job `EPUBCheck (corpus sample)`
-   mirrors Nuflow's — pinned EPUBCheck 5.4.0 (SHA-256 verified) run on
-   `tests/corpus/pl/pan-tadeusz.epub`.
+3. **Structural EPUB validation**: the CI job `EPUBCheck (saved corpus round-trip)`
+   mirrors Nuflow's — pinned EPUBCheck 5.4.0 (SHA-256 verified) run across all
+   exported round-tripped bundled corpus EPUBs (`target/epubcheck-saved/*.epub`,
+   exported by the bundled-corpus test with `NUFOLIO_EXPORT_SAVED_DIR`).
 
 For larger ad-hoc runs, the env-gated external runner still applies:
 `NUFOLIO_CORPUS_DIR=/path/to/epubs cargo test --test corpus_tests -- --nocapture`.

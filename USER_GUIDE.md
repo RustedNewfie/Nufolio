@@ -1,4 +1,4 @@
-# Nufolio User Guide (`v0.1.0`)
+# Nufolio User Guide (`v0.1.0`, unreleased — latest published download is v0.0.9; artifact names below are for the upcoming release)
 
 Welcome to **Nufolio - EPUB Metadata & Cover Editor**, a focused single-book editor modeled on Sigil's EPUB 2 & 3 metadata standards and Nuflow's crisp monochrome E-Ink interface.
 
@@ -46,8 +46,9 @@ Verify downloads against `SHA256SUMS.txt` published with each release.
 ## 2. Opening an EPUB
 
 Nufolio edits **one `.epub` file at a time**:
-- Click **Open EPUB** in the top toolbar (or on the empty drop screen), or
-- Drag and drop an `.epub` file directly onto the Nufolio window.
+- Click **Open EPUB** in the top toolbar (or on the empty drop screen),
+- Drag and drop an `.epub` file directly onto the Nufolio window, or
+- Use the operating system's **Open With** entry for an `.epub` file (Finder on macOS, Explorer on Windows — registered by the installer as an optional task, on by default, without changing your existing default EPUB handler — or your Linux file manager). This also works when Nufolio is not yet running, and opening another EPUB while it is running goes through the same unsaved-changes warning.
 
 If you have unsaved edits in the currently open book, Nufolio warns before replacing them.
 
@@ -67,7 +68,7 @@ The left panel displays the **Cover Preview** alongside every image inside the E
 The right panel offers three synchronized views:
 
 1. **Metadata**: Structured form for core Dublin Core elements (Title, Author, Language, Identifier / ISBN / UUID, Publisher, Publication Date, Subjects, Rights, Description). Fields are repeatable: use **Add value** for additional creators/subjects/titles and **×** to remove a value. A **Validation** panel above the editor flags missing/empty identifier, title, or language, duplicate manifest IDs, missing manifest files, and dangling cover pointers, and a package `unique-identifier` that matches no metadata `id` (that message explains the mismatch and offers a one-click **Fix** button that sets the `id` on the first `dc:identifier`); saving with validation problems asks for confirmation first. **Undo** (toolbar or Cmd/Ctrl+Z) reverts metadata, cover, and image changes.
-2. **All Tags**: Ordered raw table of every `<dc:*>` and `<meta>` entry inside `content.opf`, allowing you to add, edit, reorder, or delete individual tags while preserving unknown third-party metadata. **Add Metadata** opens a Sigil-style picker (28 elements with descriptions: Author, identifiers by scheme, Series, Title for Sorting, Custom Element, …); select a row and use **Add Property** to attach attributes such as Role, File As, Event, Scheme, Id or XML Language. Attributes appear as editable sub-rows under each entry.
+2. **All Tags**: Ordered raw table of every `<dc:*>` and `<meta>` entry inside `content.opf`, allowing you to add, edit, reorder, or delete individual tags while preserving unknown third-party metadata. **Add Metadata** opens a Sigil-style picker (28 elements with descriptions: Author, identifiers by scheme, Series, Title for Sorting, Custom Element, …); select a row and use **Add Property** (8 properties) to attach attributes such as Role, File As, Event, Scheme, Id or XML Language. In both pickers, clicking toggles items for **multi-select** (`[x]`); **OK** adds every checked element/property in one undo step (or just the highlighted item when nothing is checked), and double-click confirms. Attributes appear as editable sub-rows under each entry.
 3. **OPF XML**: Read-only live XML preview showing the exact serialized `<metadata>` and `<manifest>` that will be written on save, with a **Copy** button for the XML text.
 
 ## 5. Saving & Maximum Compression
@@ -81,7 +82,8 @@ On every save, Nufolio writes `mimetype` **first and uncompressed (`Stored`)** p
 ## 6. Settings & Themes
 
 Open **Settings** from the toolbar (or `Nufolio → Settings…` on macOS):
+- Pick the **interface language** from the dropdown of all 44 languages (native-script names with painted vector flags); the choice is persisted in `settings.cfg` and the macOS menu refreshes live.
 - Switch live between **Paper (Light)** and **Inverted (Dark)**.
 - Toggle automatic **`dcterms:modified`** UTC timestamp updates on save (EPUB 3).
 - Toggle **EPUB 2 `<meta name="cover">` fallback** for EPUB 3 compatibility.
-- Click **Save Default** to persist settings in `settings.cfg`, or reset to the defaults from the same dialog.
+- Click **Apply** to use the settings for this session only, **Save Default** to persist them in `settings.cfg`, or reset to the defaults from the same dialog; closing the dialog without Apply/Save Default reverts to the values from when it opened.

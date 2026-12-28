@@ -25,10 +25,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **macOS "Open With" now works:** the app bundle declares the EPUB document type (`org.idpf.epub-container`, Editor role) in `Info.plist`, so LaunchServices no longer rejects EPUBs with "Nufolio cannot open files in the EPUB publication format". Finder delivers opened files as a `kAEOpenDocuments` Apple Event (not argv), so a macOS-only `NSAppleEventManager` handler (`src/macos_open.rs`, objc2) queues the paths and `App::ui` opens them through the unsaved-changes guard — including opening another EPUB while Nufolio is already running.
 
 ### Changed
+- **Documentation sync (2026-12-28):** README/USER_GUIDE/SKILL.md now document Open With/file association, picker multi-select, the 44-language Settings picker and Apply semantics, pre-built installation (Gatekeeper/SmartScreen/AppImage/SHA-256) in README, actual test counts (120 integration + 4 unit Rust tests, 48 web-preview tests), and that v0.1.0 is unreleased (latest download v0.0.9); CHANGELOG release dates corrected (0.0.9/0.0.8/0.0.6 dated, 0.0.7/0.0.5/0.0.4 marked skipped); corpus EPUBCheck description synced to the saved-corpus round-trip job.
 - Updated `quick-xml` from 0.42 to 0.43 and adapted the OPF writer indent argument to the new `char` API (`Writer::new_with_indent`).
 - Bumped version from `0.0.9` to `0.1.0` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.1.0 (660×440) from scratch from the shared companion template.
 
-## [0.0.9] - Unreleased
+## [0.0.9] - 2026-12-27
 
 ### Added
 - README i18n badge (`i18n | 44 languages`, shields.io flat-square), matching the companion apps.
@@ -44,7 +45,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 - Bumped version from `0.0.8` to `0.0.9` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.0.9 (660×440).
 
-## [0.0.8] - Unreleased
+## [0.0.8] - 2026-12-26
 
 ### Fixed
 - **CI repair (2026-12-26):** applied `cargo fmt` and fixed clippy `type_complexity` on the cached remove-image warnings field by introducing a `CachedRemoveWarnings` type alias.
@@ -52,7 +53,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 - Bumped version from `0.0.7` to `0.0.8` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.0.8 (660×440).
 
-## [0.0.7] - Unreleased
+## [0.0.7] - Skipped (never released)
 
 ### Fixed
 - **CI repair (2026-12-25):** synced `Cargo.lock` root version to `0.0.7`, applied `cargo fmt`, and fixed clippy `unnecessary-to-owned` in save-worker log line.
@@ -61,7 +62,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Bumped application, installer, web preview, and documentation version from `0.0.6` to `0.0.7`.
 - Regenerated the DMG installer background for v0.0.7 (660×440).
 
-## [0.0.6] - Unreleased
+## [0.0.6] - 2026-12-24
 
 ### Added
 - **Bundled corpus fixtures + EPUBCheck CI job (companion parity with Nuflow/Nuframe):** `tests/corpus/` now ships 8 public-domain/CC0 EPUB fixtures (a lean subset of Nuflow's corpus: `pl`, `en`, `de`, `el`, `ru`, `hy`, `ka`, `vi` — see `tests/corpus/CORPUS.md` and `tests/corpus/LICENSE-CORPUS.md`), exercised by a new bundled-corpus round-trip test (open, retitle, save, reopen, OCF invariants) alongside the existing synthetic/adversarial/external corpus tests. CI gains an `EPUBCheck (corpus sample)` job mirroring Nuflow's (pinned EPUBCheck 5.4.0 with SHA-256 verification, run on `tests/corpus/pl/pan-tadeusz.epub`).
@@ -91,7 +92,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Synced the `package-lock.json` root version to `0.0.6` (was still `0.0.4`).
 - Raised declared `rust-version` from 1.92 to **1.96** to match the locked dependency floor (`parlance` 0.1.2 requires Rust 1.96; `eframe`/`egui` 0.38.1 require 1.95); README/USER_GUIDE toolchain requirements updated to 1.96+.
 
-## [0.0.5] - 2026-12-22
+## [0.0.5] - Skipped (never released; bumped 2026-12-22)
 
 ### Fixed
 - **Secure image decoding:** explicit limits on image dimensions and decoder memory allocation prevent resource exhaustion from crafted images (native + web preview), with regression tests (40 total).
@@ -112,7 +113,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 - Bumped application, installer, web preview, and documentation version from `0.0.4` to `0.0.5`.
 
-## [0.0.4] - 2026-12-22
+## [0.0.4] - Skipped (never released; bumped 2026-12-22)
 
 ### Added
 - README banner (`assets/banner.png`), centered section links, and shields.io badges (CI, release, downloads, license, Rust, platforms).
