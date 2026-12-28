@@ -149,3 +149,90 @@ fn formats_bytes_resolves_mimes_and_toggles_manifest_properties() {
     };
     assert_eq!(zero_report.savings_pct(), 0.0);
 }
+
+#[test]
+fn meta_picker_items_create_sigil_entries() {
+    use nufolio_epub_editor::types::{
+        meta_entry_for_item, property_attr_for_item, MetaKind, META_PICKER_ITEMS, PROP_PICKER_ITEMS,
+    };
+    #[allow(clippy::type_complexity)]
+    let expected: [(usize, &str, Option<(&str, &str)>); 28] = [
+        (0, "dc:creator", Some(("opf:role", "aut"))),
+        (1, "dc:contributor", None),
+        (2, "dc:coverage", None),
+        (3, "dc:creator", None),
+        (4, "dc:custom", None),
+        (5, "dc:date", None),
+        (6, "dc:date", Some(("opf:event", "creation"))),
+        (7, "dc:date", Some(("opf:event", "modification"))),
+        (8, "dc:date", Some(("opf:event", "publication"))),
+        (9, "dc:description", None),
+        (10, "dc:format", None),
+        (11, "dc:identifier", Some(("opf:scheme", "ASIN"))),
+        (12, "dc:identifier", Some(("opf:scheme", ""))),
+        (13, "dc:identifier", Some(("opf:scheme", "DOI"))),
+        (14, "dc:identifier", Some(("opf:scheme", "ISBN"))),
+        (15, "dc:identifier", Some(("opf:scheme", "ISSN"))),
+        (16, "dc:identifier", None),
+        (17, "dc:language", None),
+        (18, "dc:publisher", None),
+        (19, "dc:relation", None),
+        (20, "dc:rights", None),
+        (21, "meta", Some(("name", "calibre:series"))),
+        (22, "meta", Some(("name", "calibre:series_index"))),
+        (23, "dc:source", None),
+        (24, "dc:subject", None),
+        (25, "dc:title", None),
+        (26, "meta", Some(("name", "calibre:title_sort"))),
+        (27, "dc:type", None),
+    ];
+    assert_eq!(expected.len(), META_PICKER_ITEMS);
+    for (idx, name, attr) in expected {
+        let entry = meta_entry_for_item(1, idx, "");
+        assert_eq!(entry.name, name, "item {idx}");
+        if let Some((k, v)) = attr {
+            assert_eq!(
+                entry.attrs.get(k).map(String::as_str),
+                Some(v),
+                "item {idx}"
+            );
+        }
+        if name == "meta" {
+            assert_eq!(entry.kind, MetaKind::Meta, "item {idx}");
+            assert!(entry.attrs.contains_key("content"), "item {idx}");
+        }
+    }
+    // Custom element name, with and without dc: prefix.
+    assert_eq!(meta_entry_for_item(1, 4, "rating").name, "dc:rating");
+    assert_eq!(meta_entry_for_item(1, 4, "dc:rating").name, "dc:rating");
+    // UUID identifier is prefilled and well-formed.
+    let uuid_entry = meta_entry_for_item(1, 16, "");
+    assert!(
+        uuid_entry.value.starts_with("urn:uuid:"),
+        "{}",
+        uuid_entry.value
+    );
+    assert_eq!(uuid_entry.value.len(), "urn:uuid:".len() + 36);
+    assert_ne!(
+        meta_entry_for_item(1, 16, "").value,
+        meta_entry_for_item(1, 16, "").value
+    );
+    let props = [
+        "custom",
+        "opf:scheme",
+        "opf:event",
+        "opf:file-as",
+        "id",
+        "opf:role",
+        "opf:scheme",
+        "xml:lang",
+    ];
+    assert_eq!(props.len(), PROP_PICKER_ITEMS);
+    for (idx, attr) in props.iter().enumerate() {
+        assert_eq!(property_attr_for_item(idx, ""), *attr, "prop {idx}");
+    }
+    assert_eq!(
+        property_attr_for_item(0, "opf:custom-thing"),
+        "opf:custom-thing"
+    );
+}

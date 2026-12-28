@@ -183,6 +183,119 @@ impl MetaEntry {
     }
 }
 
+/// Number of items in the Sigil-style "Add Metadata" picker. Item names and
+/// descriptions live in i18n (`meta_item_names` / `meta_item_descs`), in the
+/// same order as [`meta_entry_for_item`].
+pub const META_PICKER_ITEMS: usize = 28;
+/// Index of the "Custom Element" picker item (name comes from the user).
+pub const META_PICKER_CUSTOM: usize = 4;
+/// Number of items in the Sigil-style "Add Property" picker.
+pub const PROP_PICKER_ITEMS: usize = 8;
+/// Index of the "Custom Attribute" picker item.
+pub const PROP_PICKER_CUSTOM: usize = 0;
+
+fn dc_with_attr(uid: u64, tag: &str, attr: &str, attr_value: &str) -> MetaEntry {
+    let mut entry = MetaEntry::new_dc(uid, tag, "");
+    entry.attrs.insert(attr.into(), attr_value.into());
+    entry
+}
+
+/// Build the metadata entry created by "Add Metadata" picker item `index`
+/// (Sigil order). `custom_name` is only used for the Custom Element item.
+pub fn meta_entry_for_item(uid: u64, index: usize, custom_name: &str) -> MetaEntry {
+    match index {
+        0 => dc_with_attr(uid, "dc:creator", "opf:role", "aut"), // Author
+        1 => MetaEntry::new_dc(uid, "dc:contributor", ""),
+        2 => MetaEntry::new_dc(uid, "dc:coverage", ""),
+        3 => MetaEntry::new_dc(uid, "dc:creator", ""),
+        4 => {
+            let name = custom_name.trim().trim_start_matches("dc:");
+            let name = if name.is_empty() { "custom" } else { name };
+            MetaEntry::new_dc(uid, &format!("dc:{name}"), "")
+        }
+        5 => MetaEntry::new_dc(uid, "dc:date", ""),
+        6 => dc_with_attr(uid, "dc:date", "opf:event", "creation"),
+        7 => dc_with_attr(uid, "dc:date", "opf:event", "modification"),
+        8 => dc_with_attr(uid, "dc:date", "opf:event", "publication"),
+        9 => MetaEntry::new_dc(uid, "dc:description", ""),
+        10 => MetaEntry::new_dc(uid, "dc:format", ""),
+        11 => dc_with_attr(uid, "dc:identifier", "opf:scheme", "ASIN"),
+        12 => dc_with_attr(uid, "dc:identifier", "opf:scheme", ""),
+        13 => dc_with_attr(uid, "dc:identifier", "opf:scheme", "DOI"),
+        14 => dc_with_attr(uid, "dc:identifier", "opf:scheme", "ISBN"),
+        15 => dc_with_attr(uid, "dc:identifier", "opf:scheme", "ISSN"),
+        16 => MetaEntry::new_dc(uid, "dc:identifier", &format!("urn:uuid:{}", new_uuid_v4())),
+        17 => MetaEntry::new_dc(uid, "dc:language", ""),
+        18 => MetaEntry::new_dc(uid, "dc:publisher", ""),
+        19 => MetaEntry::new_dc(uid, "dc:relation", ""),
+        20 => MetaEntry::new_dc(uid, "dc:rights", ""),
+        21 => MetaEntry::new_meta_epub2(uid, "calibre:series", ""),
+        22 => MetaEntry::new_meta_epub2(uid, "calibre:series_index", ""),
+        23 => MetaEntry::new_dc(uid, "dc:source", ""),
+        24 => MetaEntry::new_dc(uid, "dc:subject", ""),
+        25 => MetaEntry::new_dc(uid, "dc:title", ""),
+        26 => MetaEntry::new_meta_epub2(uid, "calibre:title_sort", ""),
+        _ => MetaEntry::new_dc(uid, "dc:type", ""),
+    }
+}
+
+/// Attribute name set by "Add Property" picker item `index` (Sigil order).
+/// `custom_name` is only used for the Custom Attribute item.
+pub fn property_attr_for_item(index: usize, custom_name: &str) -> String {
+    match index {
+        0 => {
+            let name = custom_name.trim();
+            if name.is_empty() {
+                "custom".to_string()
+            } else {
+                name.to_string()
+            }
+        }
+        1 => "opf:scheme".to_string(), // Custom Scheme
+        2 => "opf:event".to_string(),
+        3 => "opf:file-as".to_string(),
+        4 => "id".to_string(),
+        5 => "opf:role".to_string(),
+        6 => "opf:scheme".to_string(), // Scheme
+        _ => "xml:lang".to_string(),
+    }
+}
+
+/// Random UUID v4 without an extra dependency (time + pid + counter hashed
+/// with a splitmix64-style mixer; uniqueness is what matters here).
+pub fn new_uuid_v4() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let mut state = nanos
+        ^ (std::process::id() as u64).rotate_left(32)
+        ^ COUNTER.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
+    let mut next = move || {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    let mut bytes = [0u8; 16];
+    bytes[..8].copy_from_slice(&next().to_be_bytes());
+    bytes[8..].copy_from_slice(&next().to_be_bytes());
+    bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
+    bytes[8] = (bytes[8] & 0x3f) | 0x80; // variant 10xx
+    let h: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        h[0..4].join(""),
+        h[4..6].join(""),
+        h[6..8].join(""),
+        h[8..10].join(""),
+        h[10..16].join("")
+    )
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManifestItem {
     pub id: String,

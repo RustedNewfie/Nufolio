@@ -35,6 +35,68 @@ import {
 } from './i18n';
 import { type EInkTokens } from './themeTokens';
 
+
+// Sigil-style picker mappings, mirroring meta_entry_for_item /
+// property_attr_for_item in src/types.rs.
+function metaEntryForItem(
+  uid: number,
+  index: number,
+  customName: string,
+): { uid: number; kind: 'dc' | 'meta'; name: string; value: string; attrs: Record<string, string> } {
+  const dc = (name: string, attrs: Record<string, string> = {}, value = '') => ({
+    uid, kind: 'dc' as const, name, value, attrs,
+  });
+  const meta2 = (name: string) => ({
+    uid, kind: 'meta' as const, name: 'meta', value: '', attrs: { name, content: '' },
+  });
+  switch (index) {
+    case 0: return dc('dc:creator', { 'opf:role': 'aut' });
+    case 1: return dc('dc:contributor');
+    case 2: return dc('dc:coverage');
+    case 3: return dc('dc:creator');
+    case 4: {
+      const name = customName.trim().replace(/^dc:/, '') || 'custom';
+      return dc(`dc:${name}`);
+    }
+    case 5: return dc('dc:date');
+    case 6: return dc('dc:date', { 'opf:event': 'creation' });
+    case 7: return dc('dc:date', { 'opf:event': 'modification' });
+    case 8: return dc('dc:date', { 'opf:event': 'publication' });
+    case 9: return dc('dc:description');
+    case 10: return dc('dc:format');
+    case 11: return dc('dc:identifier', { 'opf:scheme': 'ASIN' });
+    case 12: return dc('dc:identifier', { 'opf:scheme': '' });
+    case 13: return dc('dc:identifier', { 'opf:scheme': 'DOI' });
+    case 14: return dc('dc:identifier', { 'opf:scheme': 'ISBN' });
+    case 15: return dc('dc:identifier', { 'opf:scheme': 'ISSN' });
+    case 16: return dc('dc:identifier', {}, `urn:uuid:${crypto.randomUUID()}`);
+    case 17: return dc('dc:language');
+    case 18: return dc('dc:publisher');
+    case 19: return dc('dc:relation');
+    case 20: return dc('dc:rights');
+    case 21: return meta2('calibre:series');
+    case 22: return meta2('calibre:series_index');
+    case 23: return dc('dc:source');
+    case 24: return dc('dc:subject');
+    case 25: return dc('dc:title');
+    case 26: return meta2('calibre:title_sort');
+    default: return dc('dc:type');
+  }
+}
+
+function propertyAttrForItem(index: number, customName: string): string {
+  switch (index) {
+    case 0: return customName.trim() || 'custom';
+    case 1: return 'opf:scheme';
+    case 2: return 'opf:event';
+    case 3: return 'opf:file-as';
+    case 4: return 'id';
+    case 5: return 'opf:role';
+    case 6: return 'opf:scheme';
+    default: return 'xml:lang';
+  }
+}
+
 export type EditorTab = 'metadata' | 'tags' | 'xml';
 
 interface MetadataPanelProps {
@@ -109,6 +171,10 @@ export function MetadataPanel({
     ghostBtn,
   } = tokens;
   const [copiedXml, setCopiedXml] = useState(false);
+  const [picker, setPicker] = useState<'metadata' | 'property' | null>(null);
+  const [pickerSelected, setPickerSelected] = useState(0);
+  const [pickerCustom, setPickerCustom] = useState('');
+  const [selectedEntryUid, setSelectedEntryUid] = useState<number | null>(null);
   const [copyError, setCopyError] = useState(false);
 
   const titleMainEntry = book.opf.metadata.find(
@@ -150,6 +216,39 @@ export function MetadataPanel({
   const copyTimerRef = useRef<number | null>(null);
   const focusNewUidRef = useRef<number | null>(null);
   const pendingMoveFocusRef = useRef<{ uid: number; preferred: 'up' | 'down' } | null>(null);
+
+  const confirmPicker = () => {
+    if (picker === 'metadata') {
+      focusNewUidRef.current = book.opf.nextUid;
+      setSelectedEntryUid(book.opf.nextUid);
+      onMutateBook((prev) => ({
+        ...prev,
+        opf: {
+          ...prev.opf,
+          nextUid: prev.opf.nextUid + 1,
+          metadata: [
+            ...prev.opf.metadata,
+            metaEntryForItem(prev.opf.nextUid, pickerSelected, pickerCustom),
+          ],
+        },
+      }));
+    } else if (picker === 'property' && selectedEntryUid !== null) {
+      const attr = propertyAttrForItem(pickerSelected, pickerCustom);
+      onMutateBook((prev) => ({
+        ...prev,
+        opf: {
+          ...prev.opf,
+          metadata: prev.opf.metadata.map((m) =>
+            m.uid === selectedEntryUid && !(attr in m.attrs)
+              ? { ...m, attrs: { ...m.attrs, [attr]: '' } }
+              : m,
+          ),
+        },
+      }));
+    }
+    setPicker(null);
+  };
+
   const nestedWarnings = getNestedFlattenWarnings(book.opf);
   const modifiedStamp = getMetaProperty(book.opf, 'dcterms:modified');
 
@@ -732,68 +831,65 @@ export function MetadataPanel({
           <div className="flex flex-wrap items-center gap-2 mb-3">
             <button
               type="button"
-              onClick={() => {
-                focusNewUidRef.current = book.opf.nextUid;
-                onMutateBook((prev) => ({
-                  ...prev,
-                  opf: {
-                    ...prev.opf,
-                    nextUid: prev.opf.nextUid + 1,
-                    metadata: [
-                      ...prev.opf.metadata,
-                      {
-                        uid: prev.opf.nextUid,
-                        kind: 'dc',
-                        name: 'dc:subject',
-                        value: 'New Subject',
-                        attrs: {},
-                      },
-                    ],
-                  },
-                }));
-              }}
+              onClick={() => { setPickerSelected(0); setPickerCustom(''); setPicker('metadata'); }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{tr.btn_add_dc_entry}</span>
+              <span>{tr.btn_add_metadata}</span>
             </button>
             <button
               type="button"
-              onClick={() => {
-                focusNewUidRef.current = book.opf.nextUid;
-                onMutateBook((prev) => ({
-                  ...prev,
-                  opf: {
-                    ...prev.opf,
-                    nextUid: prev.opf.nextUid + 1,
-                    metadata: [
-                      ...prev.opf.metadata,
-                      prev.opf.version === '3.0'
-                        ? {
-                            uid: prev.opf.nextUid,
-                            kind: 'meta',
-                            name: 'meta',
-                            value: 'value',
-                            attrs: { property: 'schema:accessibilitySummary' },
-                          }
-                        : {
-                            uid: prev.opf.nextUid,
-                            kind: 'meta',
-                            name: 'meta',
-                            value: '',
-                            attrs: { name: 'custom:tag', content: 'value' },
-                          },
-                    ],
-                  },
-                }));
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}
+              disabled={selectedEntryUid === null}
+              onClick={() => { setPickerSelected(0); setPickerCustom(''); setPicker('property'); }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-bold border rounded-none cursor-pointer disabled:opacity-50 ${secondaryBtn}`}
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{ui.addMeta}</span>
+              <span>{tr.btn_add_property}</span>
             </button>
           </div>
-
+          {picker && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" role="dialog" aria-modal="true" aria-label={picker === 'metadata' ? tr.add_metadata_title : tr.add_property_title}>
+              <div className={`w-[420px] max-w-[92vw] border p-4 ${isDark ? 'bg-neutral-900 border-white/25 text-white' : 'bg-white border-black/25 text-black'}`}>
+                <div className="font-bold mb-3">{picker === 'metadata' ? tr.add_metadata_title : tr.add_property_title}</div>
+                <div className="overflow-y-auto max-h-[320px] border border-current/20">
+                  {(picker === 'metadata' ? tr.meta_item_names : tr.prop_item_names).map((name, idx) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => setPickerSelected(idx)}
+                      onDoubleClick={() => { setPickerSelected(idx); confirmPicker(); }}
+                      className={`block w-full text-left px-3 py-1.5 text-sm cursor-pointer ${pickerSelected === idx ? (isDark ? 'bg-white text-black' : 'bg-black text-white') : ''}`}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-sm mt-3 min-h-[40px]">
+                  {(picker === 'metadata' ? tr.meta_item_descs : tr.prop_item_descs)[pickerSelected]}
+                </p>
+                {pickerSelected === (picker === 'metadata' ? 4 : 0) && (
+                  <label className="flex items-center gap-2 text-sm mt-2">
+                    {tr.label_custom_name}
+                    <input
+                      type="text"
+                      value={pickerCustom}
+                      placeholder="custom"
+                      onChange={(e) => setPickerCustom(e.target.value)}
+                      className={`flex-1 px-2 py-1 border rounded-none ${inputClass}`}
+                    />
+                  </label>
+                )}
+                <div className="flex gap-2 mt-4">
+                  <button type="button" onClick={() => setPicker(null)} className={`px-3 py-1.5 text-xs font-bold border rounded-none cursor-pointer ${secondaryBtn}`}>
+                    {tr.btn_cancel}
+                  </button>
+                  <button type="button" onClick={confirmPicker} className={`px-3 py-1.5 text-xs font-bold border rounded-none cursor-pointer ${primaryBtn}`}>
+                    {tr.btn_ok}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           <div
             className={`overflow-y-auto max-h-[540px] divide-y ${
               isDark ? 'divide-white/15 border-white/25' : 'divide-black/15 border-black/25'
@@ -806,12 +902,20 @@ export function MetadataPanel({
                 .map(([k, v]) => `${k}="${v}"`)
                 .join(' ');
               const rowLabel = attrSummary ? `${entry.name} (${attrSummary})` : entry.name;
+              const editableAttrs = Object.entries(entry.attrs).filter(
+                ([k]) => !['name', 'content', 'property'].includes(k),
+              );
               return (
+                <div key={entry.uid}>
                 <div
-                  key={entry.uid}
                   className="p-2.5 flex flex-wrap sm:flex-nowrap items-center gap-2.5 text-xs"
                 >
-                  <div className="w-40 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEntryUid(entry.uid)}
+                    aria-pressed={selectedEntryUid === entry.uid}
+                    className={`w-40 shrink-0 text-left cursor-pointer px-1 py-0.5 ${selectedEntryUid === entry.uid ? (isDark ? 'bg-white text-black' : 'bg-black text-white') : ''}`}
+                  >
                     <div className="font-mono font-bold truncate" title={entry.name}>
                       {entry.name}
                     </div>
@@ -820,7 +924,7 @@ export function MetadataPanel({
                         {attrSummary}
                       </div>
                     )}
-                  </div>
+                  </button>
                   <input
                     type="text"
                     data-tag-uid={entry.uid}
@@ -886,6 +990,57 @@ export function MetadataPanel({
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
+                </div>
+                {editableAttrs.map(([attrName, attrValue]) => (
+                  <div key={attrName} className="px-2.5 pb-2 pl-10 flex items-center gap-2.5 text-xs">
+                    <div className="w-36 shrink-0 font-mono truncate" title={attrName}>{attrName}</div>
+                    <input
+                      type="text"
+                      aria-label={`${rowLabel} ${attrName}`}
+                      value={attrValue}
+                      onBlur={() => onCoalesceReset?.()}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        onMutateBook(
+                          (prev) => ({
+                            ...prev,
+                            opf: {
+                              ...prev.opf,
+                              metadata: prev.opf.metadata.map((m) =>
+                                m.uid === entry.uid
+                                  ? { ...m, attrs: { ...m.attrs, [attrName]: val } }
+                                  : m,
+                              ),
+                            },
+                          }),
+                          `tag-attr:${entry.uid}:${attrName}`,
+                        );
+                      }}
+                      className={`flex-1 min-w-[160px] px-2.5 py-1.5 min-h-[36px] text-xs font-mono border rounded-none ${inputClass}`}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`${tr.btn_remove_entry}: ${attrName}`}
+                      onClick={() =>
+                        onMutateBook((prev) => ({
+                          ...prev,
+                          opf: {
+                            ...prev.opf,
+                            metadata: prev.opf.metadata.map((m) => {
+                              if (m.uid !== entry.uid) return m;
+                              const attrs = { ...m.attrs };
+                              delete attrs[attrName];
+                              return { ...m, attrs };
+                            }),
+                          },
+                        }))
+                      }
+                      className={`inline-flex items-center justify-center w-8 h-8 border rounded-none cursor-pointer ${secondaryBtn}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
                 </div>
               );
             })}

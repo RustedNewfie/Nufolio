@@ -17,6 +17,7 @@ const ts = readFileSync(tsPath, 'utf8');
 const iface = ts.match(/export interface Translations \{([\s\S]*?)\n\}/);
 if (!iface) throw new Error('Translations interface not found');
 const keys = [...iface[1].matchAll(/^\s+(\w+): string;/gm)].map((m) => m[1]);
+const arrayKeys = [...iface[1].matchAll(/^\s+(\w+): string\[\];/gm)].map((m) => m[1]);
 const langs = [...ts.matchAll(/\{ code: '(\w+)', nativeName:/g)].map((m) => m[1]);
 if (langs.length !== 44) throw new Error(`expected 44 languages, found ${langs.length}`);
 
@@ -43,6 +44,11 @@ function rustTranslations(code) {
   for (const m of block.matchAll(/^[ \t]+(\w+):\s*("(?:[^"\\]|\\.)*"),$/gm)) {
     out[m[1]] = parseRustString(m[2]);
   }
+  for (const m of block.matchAll(/^[ \t]+(\w+): \[\n([\s\S]*?)\n[ \t]+\],$/gm)) {
+    out[m[1]] = [...m[2].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) =>
+      parseRustString(`"${x[1]}"`),
+    );
+  }
   return out;
 }
 
@@ -53,6 +59,12 @@ for (const code of langs) {
   for (const key of keys) {
     if (!(key in tr)) throw new Error(`Rust ${code} missing key ${key}`);
     lines.push(`    ${key}: ${JSON.stringify(tr[key])},`);
+  }
+  for (const key of arrayKeys) {
+    if (!(key in tr)) throw new Error(`Rust ${code} missing array key ${key}`);
+    lines.push(`    ${key}: [`);
+    for (const value of tr[key]) lines.push(`      ${JSON.stringify(value)},`);
+    lines.push('    ],');
   }
   lines.push('  },');
 }
