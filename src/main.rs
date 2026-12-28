@@ -9,6 +9,9 @@ use std::path::PathBuf;
 
 fn main() -> eframe::Result<()> {
     // Finder delivers opened EPUBs as an Apple Event, not argv (macOS only).
+    // Install early for the cold-launch event, and again in App::new:
+    // AppKit overwrites the registration during NSApplication launch, which
+    // otherwise shows "cannot open files in the EPUB publication format".
     #[cfg(target_os = "macos")]
     nufolio_epub_editor::macos_open::install();
     let initial_epub = std::env::args_os().skip(1).map(PathBuf::from).find(|path| {

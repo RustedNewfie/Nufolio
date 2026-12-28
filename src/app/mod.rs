@@ -186,7 +186,10 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         #[cfg(target_os = "macos")]
-        crate::macos_open::set_repaint_ctx(cc.egui_ctx.clone());
+        {
+            crate::macos_open::install();
+            crate::macos_open::set_repaint_ctx(cc.egui_ctx.clone());
+        }
         let mut fonts = egui::FontDefinitions::default();
         fonts.font_data.insert(
             "eink_bitter_regular".into(),

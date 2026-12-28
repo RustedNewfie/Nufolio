@@ -119,6 +119,10 @@ package_dmg() {
       <array>
         <string>org.idpf.epub-container</string>
       </array>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>epub</string>
+      </array>
     </dict>
   </array>
 </dict>
