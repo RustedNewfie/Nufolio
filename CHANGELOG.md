@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.1.0] - Unreleased
 
 ### Fixed
+- **Windows "Open With" registration:** the Inno Setup installer now registers the `Nufolio.EPUB` ProgID, `.epub` `OpenWithProgids`, and Capabilities/RegisteredApplications entries (optional installer task, on by default), so Explorer offers Nufolio for EPUB files and it appears in Settings > Default apps. The existing default EPUB handler is not changed. Linux already declared `MimeType=application/epub+zip` in the desktop file.
 - **macOS "Open With" now works:** the app bundle declares the EPUB document type (`org.idpf.epub-container`, Editor role) in `Info.plist`, so LaunchServices no longer rejects EPUBs with "Nufolio cannot open files in the EPUB publication format". Finder delivers opened files as a `kAEOpenDocuments` Apple Event (not argv), so a macOS-only `NSAppleEventManager` handler (`src/macos_open.rs`, objc2) queues the paths and `App::ui` opens them through the unsaved-changes guard — including opening another EPUB while Nufolio is already running.
 
 ### Changed
