@@ -217,4 +217,3 @@ fn imp06_validate_checks_case_insensitive_uri_schemes_and_rejects_script_or_mail
         "expected only javascript: and mailto: flagged, got {issues:?}"
     );
 }
-

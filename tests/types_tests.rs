@@ -301,8 +301,9 @@ fn imp18_load_prefs_from_surfaces_warning_on_unreadable_or_invalid_utf8_file() {
     let (prefs_bad, warn_bad) = load_prefs_from(&invalid_utf8);
     assert_eq!(prefs_bad, Prefs::default());
     assert!(
-        warn_bad.as_deref().is_some_and(|w| w.contains("corrupt.cfg")),
+        warn_bad
+            .as_deref()
+            .is_some_and(|w| w.contains("corrupt.cfg")),
         "expected warning with path, got {warn_bad:?}"
     );
 }
-

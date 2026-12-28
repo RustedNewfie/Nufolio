@@ -308,4 +308,3 @@ fn imp16_rejects_excessive_opf_attributes_and_invalid_raw_section_chars() {
     doc.spine_raw = "<spine><itemref idref=\"ch1\"/>\u{0007}</spine>".to_string();
     assert!(serialize_opf_document(&doc).is_err());
 }
-

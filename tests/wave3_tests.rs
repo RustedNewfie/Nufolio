@@ -479,7 +479,7 @@ fn imp24_large_archive_500_chapters_inventory_and_dangling_references() {
     let images = book.list_images();
     assert_eq!(images.len(), 11);
     assert_eq!(
-        images.iter().filter(|img| !img.in_manifest).count(),
+        images.iter().filter(|img| img.is_orphan).count(),
         1,
         "expected one orphan image: {images:?}"
     );
@@ -490,4 +490,3 @@ fn imp24_large_archive_500_chapters_inventory_and_dangling_references() {
         image: "OEBPS/images/img5.jpg".into(),
     }));
 }
-

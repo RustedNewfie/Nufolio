@@ -119,17 +119,27 @@ fn imp08_validation_and_xml_error_keys_are_localized_with_placeholders() {
             "{lang:?} validation_missing_remote_resources missing {{id}}"
         );
         if lang != Language::En {
-            assert_ne!(tr.validation_duplicate_meta_id, en.validation_duplicate_meta_id, "{lang:?}");
-            assert_ne!(tr.validation_dangling_spine_idref, en.validation_dangling_spine_idref, "{lang:?}");
-            assert_ne!(tr.validation_unsafe_href, en.validation_unsafe_href, "{lang:?}");
             assert_ne!(
-                tr.validation_missing_remote_resources,
-                en.validation_missing_remote_resources,
+                tr.validation_duplicate_meta_id, en.validation_duplicate_meta_id,
+                "{lang:?}"
+            );
+            assert_ne!(
+                tr.validation_dangling_spine_idref, en.validation_dangling_spine_idref,
+                "{lang:?}"
+            );
+            assert_ne!(
+                tr.validation_unsafe_href, en.validation_unsafe_href,
+                "{lang:?}"
+            );
+            assert_ne!(
+                tr.validation_missing_remote_resources, en.validation_missing_remote_resources,
                 "{lang:?}"
             );
             assert_ne!(tr.err_invalid_xml_name, en.err_invalid_xml_name, "{lang:?}");
-            assert_ne!(tr.err_invalid_xml_attr_name, en.err_invalid_xml_attr_name, "{lang:?}");
+            assert_ne!(
+                tr.err_invalid_xml_attr_name, en.err_invalid_xml_attr_name,
+                "{lang:?}"
+            );
         }
     }
 }
-

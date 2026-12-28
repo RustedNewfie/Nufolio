@@ -668,11 +668,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         if let Some(slice) = raw_xml.get(start..pos_after) {
                             let trimmed =
                                 format!("    {}", slice.trim_start_matches('\u{feff}').trim());
-                            track_raw_bytes(
-                                &mut raw_section_bytes,
-                                &trimmed,
-                                "manifest element",
-                            )?;
+                            track_raw_bytes(&mut raw_section_bytes, &trimmed, "manifest element")?;
                             manifest_unknown_raw.push(trimmed);
                         }
                     }
@@ -697,10 +693,8 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                                 if let Some(raw_el) =
                                     active_entry_start.and_then(|s| raw_xml.get(s..pos_after))
                                 {
-                                    let trimmed = raw_el
-                                        .trim_start_matches('\u{feff}')
-                                        .trim()
-                                        .to_string();
+                                    let trimmed =
+                                        raw_el.trim_start_matches('\u{feff}').trim().to_string();
                                     track_raw_bytes(
                                         &mut raw_section_bytes,
                                         &trimmed,
@@ -708,11 +702,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                                     )?;
                                     nested_meta_xml.insert(
                                         entry.uid,
-                                        (
-                                            entry.value.clone(),
-                                            entry.attrs.clone(),
-                                            trimmed,
-                                        ),
+                                        (entry.value.clone(), entry.attrs.clone(), trimmed),
                                     );
                                 }
                             }

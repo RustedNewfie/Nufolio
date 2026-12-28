@@ -269,12 +269,13 @@ fn decode_preview_color_image(
     if cancel.load(Ordering::Relaxed) {
         return Err("cancelled".to_string());
     }
-    let preview =
-        if decoded.width() > MAX_PREVIEW_TEXTURE_DIM || decoded.height() > MAX_PREVIEW_TEXTURE_DIM {
-            decoded.thumbnail(MAX_PREVIEW_TEXTURE_DIM, MAX_PREVIEW_TEXTURE_DIM)
-        } else {
-            decoded
-        };
+    let preview = if decoded.width() > MAX_PREVIEW_TEXTURE_DIM
+        || decoded.height() > MAX_PREVIEW_TEXTURE_DIM
+    {
+        decoded.thumbnail(MAX_PREVIEW_TEXTURE_DIM, MAX_PREVIEW_TEXTURE_DIM)
+    } else {
+        decoded
+    };
     if cancel.load(Ordering::Relaxed) {
         return Err("cancelled".to_string());
     }
@@ -912,8 +913,7 @@ impl App {
         if stale_selected {
             self.clear_pending_preview_decode();
         }
-        while let Ok((generation, path, decode_result)) = self.preview_worker.result_rx.try_recv()
-        {
+        while let Ok((generation, path, decode_result)) = self.preview_worker.result_rx.try_recv() {
             let matches_pending = self
                 .pending_preview_decode
                 .as_ref()
@@ -1011,8 +1011,7 @@ impl App {
         // IMP-09: reuse a single bounded PreviewDecodeWorker with generation tracking
         // so rapidly changing selection never spawns unbounded decoder threads.
         self.clear_pending_preview_decode();
-        self.pending_preview_decode =
-            Some(self.preview_worker.submit(path, bytes, ctx.clone()));
+        self.pending_preview_decode = Some(self.preview_worker.submit(path, bytes, ctx.clone()));
     }
 
     fn poll_dropped_files(&mut self, ctx: &egui::Context) {
@@ -1792,12 +1791,8 @@ impl App {
                                                     )
                                                     .labelled_by(attr_label_resp.id);
                                                 if resp.changed() {
-                                                    attr_change = Some((
-                                                        idx,
-                                                        *uid,
-                                                        attr_name.clone(),
-                                                        val,
-                                                    ));
+                                                    attr_change =
+                                                        Some((idx, *uid, attr_name.clone(), val));
                                                 }
                                                 self.text_edit_has_focus |= resp.has_focus();
                                                 lost_focus |= resp.lost_focus();
@@ -2474,7 +2469,7 @@ impl eframe::App for App {
         });
 
         if !ui_blocked && ctx.input(|i| !i.raw.hovered_files.is_empty()) {
-            egui::Area::new(egui::Id::new("nufolio_drop_overlay"))
+            egui::Area::new(egui::Id::unique("nufolio_drop_overlay"))
                 .order(egui::Order::Foreground)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .interactable(false)
@@ -2576,7 +2571,10 @@ mod tests {
   <spine><itemref idref="ch1"/></spine>
 </package>"#;
         let mut entries = BTreeMap::new();
-        entries.insert("META-INF/container.xml".to_string(), container.as_bytes().to_vec());
+        entries.insert(
+            "META-INF/container.xml".to_string(),
+            container.as_bytes().to_vec(),
+        );
         entries.insert("OEBPS/content.opf".to_string(), opf.as_bytes().to_vec());
         entries.insert(
             "OEBPS/text/ch1.xhtml".to_string(),
@@ -2653,11 +2651,11 @@ mod tests {
     fn imp09_preview_worker_drops_stale_generations_and_rejects_cancelled_jobs() {
         let mut worker = PreviewDecodeWorker::new();
         let ctx = egui::Context::default();
+        // Valid 1x1 RGBA PNG (the previous fixture had a corrupt IDAT stream).
         let tiny_png = [
-            137u8, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0,
-            1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248,
-            207, 192, 80, 15, 0, 5, 1, 1, 0, 24, 221, 141, 176, 0, 0, 0, 0, 73, 69, 78, 68, 174,
-            66, 96, 130,
+            137u8, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+            8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2,
+            0, 0, 5, 0, 1, 122, 94, 171, 63, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
         ];
         let p1 = worker.submit("a.png".into(), tiny_png.to_vec(), ctx.clone());
         p1.cancel.store(true, Ordering::Relaxed);
@@ -2668,7 +2666,7 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .unwrap();
         assert_eq!(path, "b.png");
-        assert!(res.is_ok());
+        assert!(res.is_ok(), "decode failed: {:?}", res.err());
     }
 
     #[test]
