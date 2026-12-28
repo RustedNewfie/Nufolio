@@ -289,7 +289,20 @@ fn find_close_style_tag(rest_lower: &str, needle: &str) -> Option<usize> {
         if bytes[i..].starts_with(b"/*") {
             match rest_lower[i + 2..].find("*/") {
                 Some(rel) => {
-                    i += 2 + rel + 2;
+                    let comment_end = i + 2 + rel;
+                    // A `</style>` inside a comment that closes right after it
+                    // is literal CSS text; if markup intervenes before `*/`,
+                    // the comment was never closed inside the style block and
+                    // the closing tag is real (IMP-10 recovery).
+                    if let Some(nrel) =
+                        find_needle_boundary(&rest_lower[i + 2..comment_end], needle_bytes)
+                    {
+                        let needle_pos = i + 2 + nrel;
+                        if rest_lower[needle_pos + needle_bytes.len()..comment_end].contains('<') {
+                            return Some(needle_pos);
+                        }
+                    }
+                    i = comment_end + 2;
                     continue;
                 }
                 None => {
@@ -307,6 +320,41 @@ fn find_close_style_tag(rest_lower: &str, needle: &str) -> Option<usize> {
                 if bytes[i] == b'\\' && i + 1 < bytes.len() {
                     i += 2;
                     continue;
+                }
+                // IMP-10: a `</style>` before the closing quote is literal
+                // only when the quote closes right after it with no markup
+                // in between; otherwise the quote was never closed inside
+                // the style block (the next quote is an attribute quote in
+                // the trailing XHTML) and the closing tag is real.
+                if bytes[i..].starts_with(needle_bytes)
+                    && bytes
+                        .get(i + needle_bytes.len())
+                        .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>')
+                {
+                    let mut j = i + needle_bytes.len();
+                    let mut literal_close = None;
+                    while j < bytes.len() {
+                        if bytes[j] == b'\\' && j + 1 < bytes.len() {
+                            j += 2;
+                            continue;
+                        }
+                        if bytes[j] == q {
+                            literal_close = Some(j);
+                            break;
+                        }
+                        if bytes[j] == b'<' {
+                            break;
+                        }
+                        j += 1;
+                    }
+                    match literal_close {
+                        Some(close) => {
+                            i = close + 1;
+                            closed = true;
+                            break;
+                        }
+                        None => return Some(i),
+                    }
                 }
                 if bytes[i] == q {
                     i += 1;

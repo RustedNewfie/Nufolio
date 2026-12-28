@@ -265,4 +265,3 @@ fn imp10_extract_document_references_recovers_from_unclosed_style_comment_or_quo
     let refs_quote = extract_document_references("OEBPS/text/ch1.xhtml", unclosed_quote);
     assert_eq!(refs_quote, vec!["OEBPS/images/cover.png".to_string()]);
 }
-
