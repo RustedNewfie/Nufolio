@@ -93,7 +93,10 @@ define_class!(
     }
 );
 
-/// Register the `kAEOpenDocuments` handler. Call once, before `run_native`.
+/// Register the `kAEOpenDocuments` handler. Must be called after
+/// NSApplication has launched (e.g. from `App::new`): AppKit installs its
+/// own open-documents dispatch during launch and overwrites earlier
+/// registrations, which surfaces as "cannot open files in the ... format".
 pub fn install() {
     static HANDLER: OnceLock<Retained<OpenDocumentsHandler>> = OnceLock::new();
     let handler = HANDLER.get_or_init(|| unsafe { msg_send![OpenDocumentsHandler::alloc(), init] });
