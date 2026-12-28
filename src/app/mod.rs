@@ -1192,6 +1192,11 @@ impl App {
             }
         }
         let mut close_book_clicked = false;
+        let mut fix_unique_id_clicked = false;
+        let has_dc_identifier = self
+            .book
+            .as_ref()
+            .is_some_and(|b| b.opf().metadata.iter().any(|m| m.name == "dc:identifier"));
         eink_card_frame(ui).show(ui, |ui| {
             let prev_tab = self.active_tab;
             ui.horizontal(|ui| {
@@ -1218,10 +1223,18 @@ impl App {
                     }
                 });
                 for issue in issues {
-                    ui.colored_label(
-                        log_line_color(LogKind::Error, self.prefs.theme.is_dark()),
-                        issue.localize(tr),
-                    );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.colored_label(
+                            log_line_color(LogKind::Error, self.prefs.theme.is_dark()),
+                            issue.localize(tr),
+                        );
+                        if matches!(issue, ValidationIssue::DanglingUniqueIdentifier { .. })
+                            && has_dc_identifier
+                            && ui.small_button(tr.validation_fix).clicked()
+                        {
+                            fix_unique_id_clicked = true;
+                        }
+                    });
                 }
                 for name in flatten {
                     ui.colored_label(
@@ -1663,6 +1676,11 @@ impl App {
                 }
             }
         });
+        if fix_unique_id_clicked {
+            if let Some(book) = self.book.as_mut() {
+                book.fix_dangling_unique_identifier();
+            }
+        }
         if close_book_clicked {
             let ctx = ui.ctx().clone();
             self.request_action(PendingBookAction::CloseBook, &ctx);

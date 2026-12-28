@@ -703,11 +703,25 @@ pub const MARC_RELATORS: &[(&str, &str)] = &[
 /// field/id/path; rendering is localized.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ValidationIssue {
-    MissingField { field: String },
-    EmptyField { field: String },
-    DuplicateManifestId { id: String },
-    MissingManifestFile { path: String },
-    DanglingCover { id: String },
+    MissingField {
+        field: String,
+    },
+    EmptyField {
+        field: String,
+    },
+    DuplicateManifestId {
+        id: String,
+    },
+    MissingManifestFile {
+        path: String,
+    },
+    DanglingCover {
+        id: String,
+    },
+    /// Package `unique-identifier` points at an id no metadata entry has.
+    DanglingUniqueIdentifier {
+        uid: String,
+    },
 }
 
 impl ValidationIssue {
@@ -720,6 +734,9 @@ impl ValidationIssue {
                 fill(tr.validation_missing_file, &[("path", path)])
             }
             Self::DanglingCover { id } => fill(tr.validation_dangling_cover, &[("id", id)]),
+            Self::DanglingUniqueIdentifier { uid } => {
+                fill(tr.validation_dangling_unique_id, &[("uid", uid)])
+            }
         }
     }
 }
@@ -736,6 +753,12 @@ impl std::fmt::Display for ValidationIssue {
             Self::DanglingCover { id } => {
                 write!(f, "Cover points to missing manifest item: {id}")
             }
+            Self::DanglingUniqueIdentifier { uid } => write!(
+                f,
+                "Package unique-identifier=\"{uid}\" does not match any metadata entry: \
+                 no element has id=\"{uid}\". Fix: select a dc:identifier row in All Tags, \
+                 Add Property -> Id Attribute, set it to \"{uid}\" - or use the Fix button."
+            ),
         }
     }
 }

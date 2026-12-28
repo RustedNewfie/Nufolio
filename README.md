@@ -109,7 +109,7 @@ Release artifacts:
 
 ## Unit and regression tests
 
-The codebase includes **90 standalone integration tests** across 11 per-module files in `tests/`:
+The codebase includes **92 standalone integration tests** across 12 per-module files in `tests/`:
 
 - `tests/metadata_tests.rs` (8 tests): EPUB 3 parsing/round-trip preserving unknown `meta` entries, cover switching with EPUB 2 fallback for Sigil parity, EPUB 2 parsing + custom Dublin Core entries, XML special-character escaping with comments and self-closing sections, malformed-XML rejection + cover management without the EPUB 2 fallback, non-`<package>` root / multiple-root / missing-`<spine>` rejection, and CDATA + prefixed `<opf:spine>` (with closing whitespace) + nested metadata XML preservation.
 - `tests/cover_tests.rs` (9 tests): manifest/orphan image detection with XHTML reference counting, collision-free manifest path/ID generation, case-insensitive XHTML reference matching with boundaries, dotfile sanitization + default empty manifest image directory handling, and header-only PNG dimension extraction with invalid-bytes fallback.
@@ -121,6 +121,7 @@ The codebase includes **90 standalone integration tests** across 11 per-module f
 - `tests/wave3_tests.rs` (12 tests): lazy entry index + on-demand reads, streaming save storing media/deflating text, cancel leaving the original intact, undo across save, external-change Save-As from snapshot, and `proptest` properties (href resolver, percent-decoding, metadata round-trip, parser panic-freedom).
 - `tests/wave2_tests.rs` (10 tests): external-change/symlink/permission-safe save, unknown OPF section preservation, validation + undo, localized typed errors, shortcut dispatch, single-pass reference extraction, mimetype/rootfile/UTF-16/version handling, and single-resolver equivalence.
 - `tests/review_rv_tests.rs` (17 tests): review regression coverage (image rejection, localized strings, reference extraction).
+- `tests/validation_tests.rs` (2 tests): dangling package `unique-identifier` reported specifically and repaired by the one-click fix; matching identifier validates clean.
 - `tests/corpus_tests.rs` (4 tests): synthetic EPUB corpus round-trip with OCF and metadata invariants, adversarial corpus rejecting malformed and traversal archives cleanly, external real-world EPUB corpus round-tripping non-destructively, and the 8 bundled public-domain/CC0 fixtures in `tests/corpus/` (subset of Nuflow's corpus, see `tests/corpus/CORPUS.md`) opened, retitled, saved, and reopened. CI also runs a pinned EPUBCheck 5.4.0 job across all exported round-tripped bundled corpus EPUBs (`target/epubcheck-saved/*.epub`).
 
 The web preview adds **21 tests** in `src/preview/__tests__/editorHelpers.test.ts` (editor shortcuts, coalesced undo, subtitle/subject sync, Save-As filename validation, drop acceptance, modal stack, and localized preview strings), run with `npm test` in the Preview App (Web) CI job.
