@@ -48,7 +48,7 @@ Verify downloads against `SHA256SUMS.txt` published with each release.
 Nufolio edits **one `.epub` file at a time**:
 - Click **Open EPUB** in the top toolbar (or on the empty drop screen),
 - Drag and drop an `.epub` file directly onto the Nufolio window, or
-- Use the operating system's **Open With** entry for an `.epub` file (Finder on macOS, Explorer on Windows — registered by the installer as an optional task, on by default, without changing your existing default EPUB handler — or your Linux file manager). This also works when Nufolio is not yet running, and opening another EPUB while it is running goes through the same unsaved-changes warning.
+- Use the operating system's **Open With** entry for an `.epub` file (Finder on macOS, Explorer on Windows — registered by the installer as an optional task, on by default, without changing your existing default EPUB handler — or your Linux file manager). This also works when Nufolio is not yet running, and opening another EPUB while it is running goes through the same unsaved-changes warning. Selecting **several** EPUBs and choosing Open/Open With opens the first in the current window and every additional file in its own Nufolio instance (separate window per book); the same applies to dropping several EPUBs onto the window.
 
 If you have unsaved edits in the currently open book, Nufolio warns before replacing them.
 
