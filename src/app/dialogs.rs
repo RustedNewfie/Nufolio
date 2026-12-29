@@ -536,7 +536,7 @@ impl App {
         self.scroll_prop_to_selected = false;
     }
 
-    /// Sigil-style "Add Property" picker for the selected All Tags entry.
+    /// Sigil-style "Add Property" picker for the selected Metadata tags entry.
     pub(super) fn render_add_property_window(&mut self, ctx: &egui::Context, handle_escape: bool) {
         if !self.show_add_property {
             return;

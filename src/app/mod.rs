@@ -15,8 +15,9 @@ use crate::{
     i18n,
     metadata::has_invalid_xml10_char,
     types::{
-        format_bytes, load_saved_prefs_with_warning, ImageAsset, MetaEntry, MetaKind, Prefs,
-        SaveReport, ValidationIssue, APP_NAME, APP_SHORT_NAME,
+        format_bytes, load_saved_prefs_with_warning, metadata_attr_label, metadata_attr_value_hint,
+        metadata_entry_label, metadata_entry_raw_label, metadata_value_hint, ImageAsset, MetaKind,
+        Prefs, SaveReport, ValidationIssue, APP_NAME, APP_SHORT_NAME,
     },
 };
 use eframe::egui;
@@ -37,8 +38,7 @@ use theme::{
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum EditorTab {
     #[default]
-    Metadata,
-    AllTags,
+    MetadataTags,
     OpfXml,
 }
 
@@ -75,48 +75,62 @@ struct ActiveSave {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum ActiveTextField {
-    MetadataDc { tag: &'static str, index: usize },
-    AllTagsValue { uid: u64 },
-    AllTagsAttr { uid: u64, attr: String },
+    TagsValue { uid: u64 },
+    TagsAttr { uid: u64, attr: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct AllTagsRow {
-    uid: u64,
+struct MetadataTagsAttrRow {
+    /// Raw attribute name (`opf:role`), shown as the hover tooltip.
+    name: String,
+    /// Sigil-style human-readable localized label (`Role`).
     label: String,
     value: String,
-    is_content: bool,
-    attrs: Vec<(String, String)>,
+    /// Human-readable annotation for the raw value (`aut` -> "Author").
+    value_hint: Option<&'static str>,
 }
 
-fn build_all_tags_rows(book: &EpubBook) -> Vec<AllTagsRow> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct MetadataTagsRow {
+    uid: u64,
+    /// Sigil-style human-readable localized label (`Title`).
+    label: String,
+    /// Raw tag (`dc:title`, `meta[calibre:title_sort]`), hover tooltip.
+    raw_label: String,
+    value: String,
+    /// Human-readable annotation for the raw value (`pl` -> "Polish").
+    value_hint: Option<&'static str>,
+    is_content: bool,
+    attrs: Vec<MetadataTagsAttrRow>,
+}
+
+fn build_metadata_tags_rows(book: &EpubBook, tr: &i18n::Translations) -> Vec<MetadataTagsRow> {
     book.opf()
         .metadata
         .iter()
         .map(|entry| {
-            let label = match entry
-                .attrs
-                .get("name")
-                .or_else(|| entry.attrs.get("property"))
-            {
-                Some(attr) => format!("{}[{attr}]", entry.name),
-                None => entry.name.clone(),
-            };
             let is_content = entry.kind == MetaKind::Meta && entry.attrs.contains_key("content");
             let value = if is_content {
                 entry.attrs.get("content").cloned().unwrap_or_default()
             } else {
                 entry.value.clone()
             };
-            let attrs: Vec<(String, String)> = entry
+            let attrs: Vec<MetadataTagsAttrRow> = entry
                 .attrs
                 .iter()
                 .filter(|(k, _)| !matches!(k.as_str(), "name" | "content" | "property"))
-                .map(|(k, v)| (k.clone(), v.clone()))
+                .map(|(k, v)| MetadataTagsAttrRow {
+                    label: metadata_attr_label(k, v, tr),
+                    value_hint: metadata_attr_value_hint(k, v),
+                    name: k.clone(),
+                    value: v.clone(),
+                })
                 .collect();
-            AllTagsRow {
+            MetadataTagsRow {
                 uid: entry.uid,
-                label,
+                label: metadata_entry_label(entry, tr),
+                raw_label: metadata_entry_raw_label(entry),
+                value_hint: metadata_value_hint(entry, &value),
                 value,
                 is_content,
                 attrs,
@@ -392,7 +406,7 @@ pub struct App {
     cached_images: Vec<ImageAsset>,
     cached_validation: Option<(u64, Vec<ValidationIssue>, Vec<String>)>,
     cached_opf_xml: Option<(u64, Result<String, String>)>,
-    cached_all_tags: Option<(u64, Vec<AllTagsRow>)>,
+    cached_metadata_tags: Option<(u64, i18n::Language, Vec<MetadataTagsRow>)>,
     cached_remove_warnings: CachedRemoveWarnings,
     pending_preview_decode: Option<PendingPreviewDecode>,
     preview_worker: PreviewDecodeWorker,
@@ -474,7 +488,7 @@ impl App {
         Self {
             book: None,
             selected_image_path: None,
-            active_tab: EditorTab::Metadata,
+            active_tab: EditorTab::MetadataTags,
             lang,
             prefs,
             show_about: false,
@@ -502,7 +516,7 @@ impl App {
             cached_images: Vec::new(),
             cached_validation: None,
             cached_opf_xml: None,
-            cached_all_tags: None,
+            cached_metadata_tags: None,
             cached_remove_warnings: None,
             pending_preview_decode: None,
             preview_worker: PreviewDecodeWorker::new(),
@@ -601,10 +615,10 @@ impl App {
         self.pending_validation_save = None;
         self.close_requested_while_saving = false;
         self.active_edit_field = None;
-        self.cached_all_tags = None;
+        self.cached_metadata_tags = None;
         self.cached_remove_warnings = None;
         self.clear_pending_preview_decode();
-        self.active_tab = EditorTab::Metadata;
+        self.active_tab = EditorTab::MetadataTags;
     }
 
     pub fn open_epub_path(&mut self, path: &Path) {
@@ -636,7 +650,7 @@ impl App {
                 self.cached_images = images;
                 self.cached_validation = None;
                 self.cached_opf_xml = None;
-                self.cached_all_tags = None;
+                self.cached_metadata_tags = None;
                 self.push_log(LogKind::Info, msg);
             }
             Err(err) => {
@@ -671,7 +685,7 @@ impl App {
                 self.cached_images.clear();
                 self.cached_validation = None;
                 self.cached_opf_xml = None;
-                self.cached_all_tags = None;
+                self.cached_metadata_tags = None;
                 self.reset_transient_book_state();
                 self.push_log(LogKind::Info, self.lang.tr().log_closed);
             }
@@ -772,7 +786,7 @@ impl App {
                 self.book = Some(saved_book);
                 self.cached_validation = None;
                 self.cached_opf_xml = None;
-                self.cached_all_tags = None;
+                self.cached_metadata_tags = None;
                 let msg = i18n::fill(
                     self.lang.tr().log_saved,
                     &[
@@ -844,7 +858,7 @@ impl App {
         self.failed_preview_path = None;
         self.cached_validation = None;
         self.cached_opf_xml = None;
-        self.cached_all_tags = None;
+        self.cached_metadata_tags = None;
         self.cached_remove_warnings = None;
         self.refresh_image_cache();
         let selected_valid = self.selected_image_path.as_deref().is_some_and(|sel| {
@@ -1418,8 +1432,11 @@ impl App {
         eink_card_frame(ui).show(ui, |ui| {
             let prev_tab = self.active_tab;
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.active_tab, EditorTab::Metadata, tr.tab_metadata);
-                ui.selectable_value(&mut self.active_tab, EditorTab::AllTags, tr.tab_all_tags);
+                ui.selectable_value(
+                    &mut self.active_tab,
+                    EditorTab::MetadataTags,
+                    tr.tab_metadata_tags,
+                );
                 ui.selectable_value(&mut self.active_tab, EditorTab::OpfXml, tr.tab_opf_xml);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button(tr.btn_close_book).clicked() {
@@ -1464,187 +1481,7 @@ impl App {
             }
 
             match self.active_tab {
-                EditorTab::Metadata => {
-                    // NO-05 repeatable fields: every value of title/creator/
-                    // subject/language/... is editable, addable, removable.
-                    let is_dark = self.prefs.theme.is_dark();
-                    let mut text_change: Option<(&'static str, usize, String)> = None;
-                    let mut remove_idx: Option<usize> = None;
-                    let mut add_tag: Option<&'static str> = None;
-                    let mut lost_focus = false;
-                    if let Some(book) = self.book.as_ref() {
-                        let fields: [(&str, &'static str); 9] = [
-                            (tr.field_title, "dc:title"),
-                            (tr.field_author, "dc:creator"),
-                            (tr.field_language, "dc:language"),
-                            (tr.field_identifier, "dc:identifier"),
-                            (tr.field_publisher, "dc:publisher"),
-                            (tr.field_date, "dc:date"),
-                            (tr.field_rights, "dc:rights"),
-                            (tr.field_description, "dc:description"),
-                            (tr.field_subject, "dc:subject"),
-                        ];
-                        egui::ScrollArea::vertical()
-                            .id_salt("metadata_scroll")
-                            .show(ui, |ui| {
-                                for (label, tag) in fields {
-                                    let required =
-                                        matches!(tag, "dc:title" | "dc:language" | "dc:identifier");
-                                    let display_label = if required {
-                                        format!("{label} *")
-                                    } else {
-                                        label.to_string()
-                                    };
-                                    let label_resp = ui.label(display_label);
-                                    let indices: Vec<usize> = book
-                                        .opf()
-                                        .metadata
-                                        .iter()
-                                        .enumerate()
-                                        .filter(|(_, e)| {
-                                            e.kind == MetaKind::DublinCore && e.name == tag
-                                        })
-                                        .map(|(i, _)| i)
-                                        .collect();
-                                    if indices.is_empty() {
-                                        let mut val = String::new();
-                                        ui.push_id((tag, 0usize), |ui| {
-                                            ui.horizontal(|ui| {
-                                                let edit_w =
-                                                    (ui.available_width() - 40.0).max(120.0);
-                                                let resp = if tag == "dc:description" {
-                                                    ui.add_sized(
-                                                        [edit_w, 60.0],
-                                                        egui::TextEdit::multiline(&mut val),
-                                                    )
-                                                } else {
-                                                    ui.add_sized(
-                                                        [edit_w, 20.0],
-                                                        egui::TextEdit::singleline(&mut val),
-                                                    )
-                                                }
-                                                .labelled_by(label_resp.id);
-                                                if resp.changed() {
-                                                    add_tag = Some(tag);
-                                                    text_change = Some((tag, usize::MAX, val));
-                                                }
-                                                self.text_edit_has_focus |= resp.has_focus();
-                                                lost_focus |= resp.lost_focus();
-                                            });
-                                        });
-                                    }
-                                    for (pos, idx) in indices.into_iter().enumerate() {
-                                        let mut val = book.opf().metadata[idx].value.clone();
-                                        let bad_xml = has_invalid_xml10_char(&val);
-                                        ui.push_id((tag, pos), |ui| {
-                                            ui.horizontal(|ui| {
-                                                let edit_w =
-                                                    (ui.available_width() - 40.0).max(120.0);
-                                                let resp = if tag == "dc:description" {
-                                                    ui.add_sized(
-                                                        [edit_w, 60.0],
-                                                        egui::TextEdit::multiline(&mut val),
-                                                    )
-                                                } else {
-                                                    ui.add_sized(
-                                                        [edit_w, 20.0],
-                                                        egui::TextEdit::singleline(&mut val),
-                                                    )
-                                                }
-                                                .labelled_by(label_resp.id);
-                                                if resp.changed() {
-                                                    text_change = Some((tag, idx, val.clone()));
-                                                }
-                                                self.text_edit_has_focus |= resp.has_focus();
-                                                lost_focus |= resp.lost_focus();
-                                                let remove_resp = ui.add_sized(
-                                                    [24.0, 24.0],
-                                                    egui::Button::new("×"),
-                                                );
-                                                let remove_a11y =
-                                                    format!("{}: {label}", tr.btn_remove_entry);
-                                                remove_resp.widget_info(move || {
-                                                    egui::WidgetInfo::labeled(
-                                                        egui::accesskit::Role::Button,
-                                                        true,
-                                                        remove_a11y.clone(),
-                                                    )
-                                                });
-                                                if remove_resp
-                                                    .on_hover_text(format!(
-                                                        "{}: {label}",
-                                                        tr.btn_remove_entry
-                                                    ))
-                                                    .clicked()
-                                                {
-                                                    remove_idx = Some(idx);
-                                                }
-                                            });
-                                            if bad_xml {
-                                                ui.colored_label(
-                                                    log_line_color(LogKind::Error, is_dark),
-                                                    i18n::fill(
-                                                        tr.err_invalid_opf,
-                                                        &[("detail", "XML 1.0 control character")],
-                                                    ),
-                                                );
-                                            }
-                                        });
-                                    }
-                                    if ui.small_button(tr.btn_add_value).clicked() {
-                                        add_tag = Some(tag);
-                                    }
-                                    ui.add_space(4.0);
-                                }
-                            });
-                    }
-                    if lost_focus && text_change.is_none() {
-                        self.active_edit_field = None;
-                    }
-                    if let Some(book) = self.book.as_mut() {
-                        if let Some((tag, idx, val)) = text_change {
-                            if idx == usize::MAX {
-                                if let Some(tag) = add_tag.take() {
-                                    book.push_undo_snapshot();
-                                    let uid = book.opf_mut().alloc_uid();
-                                    let new_idx = book.opf().metadata.len();
-                                    book.opf_mut()
-                                        .metadata
-                                        .push(MetaEntry::new_dc(uid, tag, &val));
-                                    self.active_edit_field = Some(ActiveTextField::MetadataDc {
-                                        tag,
-                                        index: new_idx,
-                                    });
-                                }
-                            } else {
-                                let field = ActiveTextField::MetadataDc { tag, index: idx };
-                                if self.active_edit_field.as_ref() != Some(&field) {
-                                    book.push_undo_snapshot();
-                                    self.active_edit_field = Some(field);
-                                }
-                                if let Some(entry) = book.opf_mut().metadata.get_mut(idx) {
-                                    entry.value = val;
-                                }
-                            }
-                        }
-                        if let Some(tag) = add_tag {
-                            self.active_edit_field = None;
-                            book.edit_opf(|opf| {
-                                let uid = opf.alloc_uid();
-                                opf.metadata.push(MetaEntry::new_dc(uid, tag, ""));
-                            });
-                        }
-                        if let Some(idx) = remove_idx {
-                            self.active_edit_field = None;
-                            book.edit_opf(|opf| {
-                                if idx < opf.metadata.len() {
-                                    opf.metadata.remove(idx);
-                                }
-                            });
-                        }
-                    }
-                }
-                EditorTab::AllTags => {
+                EditorTab::MetadataTags => {
                     let is_dark = self.prefs.theme.is_dark();
                     let mut remove_idx: Option<usize> = None;
                     let mut text_change: Option<(usize, u64, String, bool)> = None;
@@ -1673,7 +1510,7 @@ impl App {
                             )
                             .on_disabled_hover_text(format!(
                                 "{} — {}",
-                                tr.btn_add_property, tr.tab_all_tags
+                                tr.btn_add_property, tr.tab_metadata_tags
                             ))
                             .clicked()
                         {
@@ -1686,24 +1523,32 @@ impl App {
                     });
                     if let Some(book) = self.book.as_ref() {
                         let rev = book.edit_revision();
-                        if self.cached_all_tags.as_ref().map(|(r, _)| *r) != Some(rev) {
-                            self.cached_all_tags = Some((rev, build_all_tags_rows(book)));
+                        if self
+                            .cached_metadata_tags
+                            .as_ref()
+                            .map(|(r, lang, _)| (*r, *lang))
+                            != Some((rev, self.lang))
+                        {
+                            self.cached_metadata_tags =
+                                Some((rev, self.lang, build_metadata_tags_rows(book, tr)));
                         }
                     }
-                    if let Some(cached_rows) = self.cached_all_tags.take() {
+                    if let Some(cached_rows) = self.cached_metadata_tags.take() {
                         egui::ScrollArea::vertical()
-                            .id_salt("all_tags_scroll")
+                            .id_salt("metadata_tags_scroll")
                             .show(ui, |ui| {
                                 for (
                                     idx,
-                                    AllTagsRow {
+                                    MetadataTagsRow {
                                         uid,
                                         label,
+                                        raw_label,
                                         value,
+                                        value_hint,
                                         is_content,
                                         attrs,
                                     },
-                                ) in cached_rows.1.iter().enumerate()
+                                ) in cached_rows.2.iter().enumerate()
                                 {
                                     ui.push_id(*uid, |ui| {
                                         let bad_value_xml = has_invalid_xml10_char(value);
@@ -1714,16 +1559,22 @@ impl App {
                                                     [170.0, 20.0],
                                                     egui::Button::selectable(
                                                         selected,
-                                                        egui::RichText::new(label.clone())
-                                                            .monospace(),
+                                                        egui::RichText::new(label.clone()),
                                                     )
                                                     .truncate(),
                                                 )
-                                                .on_hover_text(label.as_str());
+                                                .on_hover_text(raw_label.as_str());
                                             if label_resp.clicked() {
                                                 self.selected_entry_uid = Some(*uid);
                                             }
-                                            let edit_w = (ui.available_width() - 40.0).max(120.0);
+                                            let hint_w = value_hint
+                                                .map(|h| {
+                                                    (h.chars().count() as f32 * 7.0 + 12.0)
+                                                        .min(150.0)
+                                                })
+                                                .unwrap_or(0.0);
+                                            let edit_w =
+                                                (ui.available_width() - 40.0 - hint_w).max(120.0);
                                             let mut val = value.clone();
                                             let resp = ui
                                                 .add_sized(
@@ -1736,6 +1587,16 @@ impl App {
                                             }
                                             self.text_edit_has_focus |= resp.has_focus();
                                             lost_focus |= resp.lost_focus();
+                                            if let Some(hint) = value_hint {
+                                                ui.add_sized(
+                                                    [hint_w - 4.0, 20.0],
+                                                    egui::Label::new(
+                                                        egui::RichText::new(*hint).small(),
+                                                    )
+                                                    .truncate(),
+                                                )
+                                                .on_hover_text(*hint);
+                                            }
                                             let remove_resp =
                                                 ui.add_sized([24.0, 24.0], egui::Button::new("×"));
                                             let remove_a11y =
@@ -1766,7 +1627,13 @@ impl App {
                                                 ),
                                             );
                                         }
-                                        for (attr_name, attr_value) in attrs {
+                                        for attr_row in attrs {
+                                            let (attr_name, attr_label, attr_value, attr_hint) = (
+                                                &attr_row.name,
+                                                &attr_row.label,
+                                                &attr_row.value,
+                                                attr_row.value_hint,
+                                            );
                                             let bad_attr_xml = has_invalid_xml10_char(attr_value);
                                             ui.horizontal(|ui| {
                                                 ui.add_space(24.0);
@@ -1774,15 +1641,20 @@ impl App {
                                                     .add_sized(
                                                         [146.0, 20.0],
                                                         egui::Label::new(
-                                                            egui::RichText::new(attr_name.clone())
-                                                                .monospace()
+                                                            egui::RichText::new(attr_label.clone())
                                                                 .small(),
                                                         )
                                                         .truncate(),
                                                     )
                                                     .on_hover_text(attr_name.as_str());
-                                                let edit_w =
-                                                    (ui.available_width() - 40.0).max(120.0);
+                                                let hint_w = attr_hint
+                                                    .map(|h| {
+                                                        (h.chars().count() as f32 * 7.0 + 12.0)
+                                                            .min(150.0)
+                                                    })
+                                                    .unwrap_or(0.0);
+                                                let edit_w = (ui.available_width() - 40.0 - hint_w)
+                                                    .max(120.0);
                                                 let mut val = attr_value.clone();
                                                 let resp = ui
                                                     .add_sized(
@@ -1796,6 +1668,16 @@ impl App {
                                                 }
                                                 self.text_edit_has_focus |= resp.has_focus();
                                                 lost_focus |= resp.lost_focus();
+                                                if let Some(hint) = attr_hint {
+                                                    ui.add_sized(
+                                                        [hint_w - 4.0, 20.0],
+                                                        egui::Label::new(
+                                                            egui::RichText::new(hint).small(),
+                                                        )
+                                                        .truncate(),
+                                                    )
+                                                    .on_hover_text(hint);
+                                                }
                                                 let remove_resp = ui.add_sized(
                                                     [24.0, 24.0],
                                                     egui::Button::new("×"),
@@ -1838,14 +1720,14 @@ impl App {
                                     });
                                 }
                             });
-                        self.cached_all_tags = Some(cached_rows);
+                        self.cached_metadata_tags = Some(cached_rows);
                     }
                     if lost_focus && text_change.is_none() && attr_change.is_none() {
                         self.active_edit_field = None;
                     }
                     if let Some(book) = self.book.as_mut() {
                         if let Some((idx, uid, val, is_content)) = text_change {
-                            let field = ActiveTextField::AllTagsValue { uid };
+                            let field = ActiveTextField::TagsValue { uid };
                             if self.active_edit_field.as_ref() != Some(&field) {
                                 book.push_undo_snapshot();
                                 self.active_edit_field = Some(field);
@@ -1859,7 +1741,7 @@ impl App {
                             }
                         }
                         if let Some((idx, uid, attr_name, val)) = attr_change {
-                            let field = ActiveTextField::AllTagsAttr {
+                            let field = ActiveTextField::TagsAttr {
                                 uid,
                                 attr: attr_name.clone(),
                             };
@@ -2173,7 +2055,7 @@ impl App {
                 if book.fix_dangling_unique_identifier() {
                     self.cached_validation = None;
                     self.cached_opf_xml = None;
-                    self.cached_all_tags = None;
+                    self.cached_metadata_tags = None;
                 }
             }
         }
@@ -2505,7 +2387,7 @@ mod tests {
         App {
             book: None,
             selected_image_path: None,
-            active_tab: EditorTab::Metadata,
+            active_tab: EditorTab::MetadataTags,
             lang: i18n::Language::En,
             prefs: Prefs::default(),
             show_about: false,
@@ -2533,7 +2415,7 @@ mod tests {
             cached_images: Vec::new(),
             cached_validation: None,
             cached_opf_xml: None,
-            cached_all_tags: None,
+            cached_metadata_tags: None,
             cached_remove_warnings: None,
             pending_preview_decode: None,
             preview_worker: PreviewDecodeWorker::new(),
@@ -2670,12 +2552,13 @@ mod tests {
     }
 
     #[test]
-    fn imp11_top_modal_priority_and_build_all_tags_rows() {
+    fn imp11_top_modal_priority_and_build_metadata_tags_rows() {
         let (_dir, book) = sample_book();
-        let rows = build_all_tags_rows(&book);
+        let rows = build_metadata_tags_rows(&book, i18n::Language::En.tr());
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[0].label, "dc:identifier");
-        assert_eq!(rows[3].label, "meta[dcterms:modified]");
+        assert_eq!(rows[3].label, "Modified");
+        assert_eq!(rows[3].raw_label, "meta[dcterms:modified]");
         assert_eq!(rows[3].value, "2026-01-01T00:00:00Z");
 
         let mut app = test_app();

@@ -307,3 +307,109 @@ fn imp18_load_prefs_from_surfaces_warning_on_unreadable_or_invalid_utf8_file() {
         "expected warning with path, got {warn_bad:?}"
     );
 }
+
+#[test]
+fn metadata_tags_sigil_labels_hints_and_raw_tooltips() {
+    use nufolio_epub_editor::i18n::Language;
+    use nufolio_epub_editor::types::{
+        language_name, marc_role_name, metadata_attr_label, metadata_attr_value_hint,
+        metadata_entry_label, metadata_entry_raw_label, metadata_value_hint, MetaEntry,
+    };
+    let tr = Language::En.tr();
+    let dc = |tag: &str, value: &str| MetaEntry::new_dc(1, tag, value);
+    assert_eq!(metadata_entry_label(&dc("dc:title", "T"), tr), "Title");
+    assert_eq!(metadata_entry_label(&dc("dc:creator", "A"), tr), "Creator");
+    assert_eq!(
+        metadata_entry_label(&dc("dc:publisher", "P"), tr),
+        "Publisher"
+    );
+    assert_eq!(metadata_entry_label(&dc("dc:relation", ""), tr), "Relation");
+    assert_eq!(metadata_entry_label(&dc("dc:rights", ""), tr), "Rights");
+    assert_eq!(metadata_entry_label(&dc("dc:date", ""), tr), "Date");
+    assert_eq!(
+        metadata_entry_label(&dc("dc:language", "pl"), tr),
+        "Language"
+    );
+    assert_eq!(metadata_entry_label(&dc("dc:subject", ""), tr), "Subject");
+    assert_eq!(
+        metadata_entry_label(&dc("dc:description", ""), tr),
+        "Description"
+    );
+    assert_eq!(
+        metadata_entry_label(&dc("dc:contributor", ""), tr),
+        "Contributor"
+    );
+    assert_eq!(metadata_entry_label(&dc("dc:type", ""), tr), "Type");
+    assert_eq!(metadata_entry_label(&dc("dc:format", ""), tr), "Format");
+    assert_eq!(metadata_entry_label(&dc("dc:source", ""), tr), "Source");
+    assert_eq!(metadata_entry_label(&dc("dc:coverage", ""), tr), "Coverage");
+    // Sigil keeps the raw identifier name.
+    assert_eq!(
+        metadata_entry_label(&dc("dc:identifier", "urn:uuid:x"), tr),
+        "dc:identifier"
+    );
+    assert_eq!(metadata_entry_raw_label(&dc("dc:title", "T")), "dc:title");
+
+    let meta2 = |name: &str| MetaEntry::new_meta_epub2(2, name, "v");
+    assert_eq!(metadata_entry_label(&meta2("generator"), tr), "generator");
+    assert_eq!(
+        metadata_entry_label(&meta2("distributor"), tr),
+        "distributor"
+    );
+    assert_eq!(
+        metadata_entry_label(&meta2("calibre:title_sort"), tr),
+        "Title for Sorting"
+    );
+    assert_eq!(
+        metadata_entry_raw_label(&meta2("calibre:title_sort")),
+        "meta[calibre:title_sort]"
+    );
+    assert_eq!(metadata_entry_label(&meta2("calibre:series"), tr), "Series");
+    assert_eq!(
+        metadata_entry_label(&meta2("calibre:series_index"), tr),
+        "Series Index"
+    );
+
+    let role = MetaEntry::new_meta_epub3(3, "role", "aut", Some("#creator-1"));
+    assert_eq!(metadata_entry_label(&role, tr), "Role");
+    assert_eq!(metadata_value_hint(&role, "aut"), Some("Author"));
+    let file_as = MetaEntry::new_meta_epub3(4, "file-as", "Doe, Jane", Some("#creator-1"));
+    assert_eq!(metadata_entry_label(&file_as, tr), "File As");
+
+    assert_eq!(
+        metadata_attr_label("opf:file-as", "Doe, Jane", tr),
+        "File As"
+    );
+    assert_eq!(metadata_attr_label("opf:role", "aut", tr), "Role");
+    assert_eq!(metadata_attr_label("id", "uid", tr), "Id Attribute");
+    assert_eq!(metadata_attr_label("opf:scheme", "ISBN", tr), "Scheme");
+    assert_eq!(
+        metadata_attr_label("opf:scheme", "calibre", tr),
+        "Custom Scheme"
+    );
+    assert_eq!(metadata_attr_label("refines", "#creator-1", tr), "Refines");
+
+    // Hints annotate the raw code; the stored value is untouched.
+    assert_eq!(
+        metadata_value_hint(&dc("dc:language", "pl"), "pl"),
+        Some("Polish")
+    );
+    assert_eq!(language_name("pl-PL"), Some("Polish"));
+    assert_eq!(language_name("pol"), Some("Polish"));
+    assert_eq!(language_name("xx"), None);
+    assert_eq!(marc_role_name("aut"), Some("Author"));
+    assert_eq!(marc_role_name("edt"), Some("Editor"));
+    assert_eq!(marc_role_name("ill"), Some("Illustrator"));
+    assert_eq!(marc_role_name("trl"), Some("Translator"));
+    assert_eq!(marc_role_name("zzz"), None);
+    assert_eq!(metadata_attr_value_hint("opf:role", "aut"), Some("Author"));
+    assert_eq!(metadata_attr_value_hint("xml:lang", "pl"), Some("Polish"));
+
+    // Labels are localized, not English everywhere.
+    let pl = Language::Pl.tr();
+    assert_eq!(
+        metadata_entry_label(&dc("dc:title", "T"), pl),
+        pl.meta_item_names[25]
+    );
+    assert_ne!(pl.tab_metadata_tags, tr.tab_metadata_tags);
+}

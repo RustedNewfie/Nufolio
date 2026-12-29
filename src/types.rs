@@ -779,7 +779,318 @@ pub const MARC_RELATORS: &[(&str, &str)] = &[
     ("aft", "Author of afterword"),
     ("ctb", "Contributor"),
     ("pbl", "Publisher"),
+    ("adp", "Adapter"),
+    ("ann", "Annotator"),
+    ("art", "Artist"),
+    ("cmp", "Composer"),
+    ("cnd", "Conductor"),
+    ("cre", "Creator"),
+    ("dsr", "Designer"),
+    ("fmo", "Former owner"),
+    ("hnr", "Honoree"),
+    ("ive", "Interviewee"),
+    ("ivr", "Interviewer"),
+    ("lbt", "Librettist"),
+    ("lyr", "Lyricist"),
+    ("mus", "Musician"),
+    ("prf", "Performer"),
+    ("prt", "Printer"),
+    ("red", "Editorial director"),
+    ("rsp", "Respondent"),
+    ("sce", "Scenarist"),
+    ("sng", "Singer"),
+    ("spk", "Speaker"),
+    ("ths", "Thesis advisor"),
+    ("wst", "Writer of supplementary textual content"),
 ];
+
+/// Human-readable (English) name for a MARC relator code, e.g. `aut` ->
+/// "Author". Unknown codes return `None` so the UI shows the raw code.
+pub fn marc_role_name(code: &str) -> Option<&'static str> {
+    let code = code.trim().to_ascii_lowercase();
+    MARC_RELATORS
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, name)| *name)
+}
+
+/// Common language codes (ISO 639-1 and 639-2) with English names, used to
+/// annotate `dc:language` values Sigil-style (`pl` -> "Polish") without
+/// changing the stored raw code.
+pub const LANGUAGE_NAMES: &[(&str, &str)] = &[
+    ("en", "English"),
+    ("pl", "Polish"),
+    ("de", "German"),
+    ("fr", "French"),
+    ("es", "Spanish"),
+    ("it", "Italian"),
+    ("pt", "Portuguese"),
+    ("nl", "Dutch"),
+    ("ru", "Russian"),
+    ("uk", "Ukrainian"),
+    ("cs", "Czech"),
+    ("sk", "Slovak"),
+    ("hr", "Croatian"),
+    ("sr", "Serbian"),
+    ("sl", "Slovenian"),
+    ("bg", "Bulgarian"),
+    ("mk", "Macedonian"),
+    ("be", "Belarusian"),
+    ("el", "Greek"),
+    ("tr", "Turkish"),
+    ("sv", "Swedish"),
+    ("da", "Danish"),
+    ("nb", "Norwegian"),
+    ("no", "Norwegian"),
+    ("fi", "Finnish"),
+    ("is", "Icelandic"),
+    ("et", "Estonian"),
+    ("lv", "Latvian"),
+    ("lt", "Lithuanian"),
+    ("hu", "Hungarian"),
+    ("ro", "Romanian"),
+    ("ca", "Catalan"),
+    ("eu", "Basque"),
+    ("gl", "Galician"),
+    ("cy", "Welsh"),
+    ("ga", "Irish"),
+    ("mt", "Maltese"),
+    ("sq", "Albanian"),
+    ("vi", "Vietnamese"),
+    ("id", "Indonesian"),
+    ("ms", "Malay"),
+    ("fil", "Filipino"),
+    ("tl", "Filipino"),
+    ("sw", "Swahili"),
+    ("hy", "Armenian"),
+    ("ka", "Georgian"),
+    ("ja", "Japanese"),
+    ("ko", "Korean"),
+    ("zh", "Chinese"),
+    ("ar", "Arabic"),
+    ("he", "Hebrew"),
+    ("fa", "Persian"),
+    ("hi", "Hindi"),
+    ("bn", "Bengali"),
+    ("ta", "Tamil"),
+    ("te", "Telugu"),
+    ("th", "Thai"),
+    ("la", "Latin"),
+    ("eng", "English"),
+    ("pol", "Polish"),
+    ("deu", "German"),
+    ("ger", "German"),
+    ("fra", "French"),
+    ("fre", "French"),
+    ("spa", "Spanish"),
+    ("ita", "Italian"),
+    ("por", "Portuguese"),
+    ("nld", "Dutch"),
+    ("dut", "Dutch"),
+    ("rus", "Russian"),
+    ("ukr", "Ukrainian"),
+    ("ces", "Czech"),
+    ("cze", "Czech"),
+    ("slk", "Slovak"),
+    ("hrv", "Croatian"),
+    ("srp", "Serbian"),
+    ("slv", "Slovenian"),
+    ("bul", "Bulgarian"),
+    ("mkd", "Macedonian"),
+    ("bel", "Belarusian"),
+    ("ell", "Greek"),
+    ("gre", "Greek"),
+    ("tur", "Turkish"),
+    ("swe", "Swedish"),
+    ("dan", "Danish"),
+    ("nor", "Norwegian"),
+    ("nob", "Norwegian"),
+    ("fin", "Finnish"),
+    ("isl", "Icelandic"),
+    ("est", "Estonian"),
+    ("lav", "Latvian"),
+    ("lit", "Lithuanian"),
+    ("hun", "Hungarian"),
+    ("ron", "Romanian"),
+    ("rum", "Romanian"),
+    ("cat", "Catalan"),
+    ("eus", "Basque"),
+    ("baq", "Basque"),
+    ("glg", "Galician"),
+    ("cym", "Welsh"),
+    ("wel", "Welsh"),
+    ("gle", "Irish"),
+    ("mlt", "Maltese"),
+    ("sqi", "Albanian"),
+    ("alb", "Albanian"),
+    ("vie", "Vietnamese"),
+    ("ind", "Indonesian"),
+    ("msa", "Malay"),
+    ("may", "Malay"),
+    ("swa", "Swahili"),
+    ("hye", "Armenian"),
+    ("arm", "Armenian"),
+    ("kat", "Georgian"),
+    ("geo", "Georgian"),
+    ("jpn", "Japanese"),
+    ("kor", "Korean"),
+    ("zho", "Chinese"),
+    ("chi", "Chinese"),
+    ("ara", "Arabic"),
+    ("heb", "Hebrew"),
+    ("fas", "Persian"),
+    ("per", "Persian"),
+    ("hin", "Hindi"),
+    ("ben", "Bengali"),
+    ("tam", "Tamil"),
+    ("tel", "Telugu"),
+    ("tha", "Thai"),
+    ("lat", "Latin"),
+];
+
+/// English name for a language tag (`pl`, `pl-PL`, `pol` -> "Polish").
+/// Region/script subtags are ignored; unknown codes return `None`.
+pub fn language_name(code: &str) -> Option<&'static str> {
+    let primary = code
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    LANGUAGE_NAMES
+        .iter()
+        .find(|(c, _)| *c == primary)
+        .map(|(_, name)| *name)
+}
+
+/// Raw tag label for tooltips, e.g. `dc:title` or `meta[calibre:title_sort]`.
+pub fn metadata_entry_raw_label(entry: &MetaEntry) -> String {
+    match entry
+        .attrs
+        .get("name")
+        .or_else(|| entry.attrs.get("property"))
+    {
+        Some(attr) => format!("{}[{attr}]", entry.name),
+        None => entry.name.clone(),
+    }
+}
+
+/// Sigil-style human-readable, localized label for a metadata element.
+/// Reuses the localized Add Metadata / Add Property picker names
+/// (`meta_item_names` / `prop_item_names`) plus `tag_label_names` for the
+/// few labels the pickers do not have. `dc:identifier` intentionally keeps
+/// its raw name, as in Sigil; unknown elements keep their raw/bare name.
+pub fn metadata_entry_label(entry: &MetaEntry, tr: &Translations) -> String {
+    let meta = &tr.meta_item_names;
+    let prop = &tr.prop_item_names;
+    let tag = &tr.tag_label_names;
+    match entry.kind {
+        MetaKind::DublinCore => match entry.name.as_str() {
+            "dc:title" => meta[25].into(),
+            "dc:creator" => meta[3].into(),
+            "dc:contributor" => meta[1].into(),
+            "dc:coverage" => meta[2].into(),
+            "dc:date" => meta[5].into(),
+            "dc:description" => meta[9].into(),
+            "dc:format" => meta[10].into(),
+            "dc:language" => meta[17].into(),
+            "dc:publisher" => meta[18].into(),
+            "dc:relation" => meta[19].into(),
+            "dc:rights" => meta[20].into(),
+            "dc:source" => meta[23].into(),
+            "dc:subject" => meta[24].into(),
+            "dc:type" => meta[27].into(),
+            // Sigil shows the raw name for identifiers.
+            _ => entry.name.clone(),
+        },
+        MetaKind::Meta => {
+            if let Some(name) = entry.attrs.get("name") {
+                return match name.as_str() {
+                    "calibre:title_sort" => meta[26].into(),
+                    "calibre:series" => meta[21].into(),
+                    "calibre:series_index" => meta[22].into(),
+                    "calibre:author_sort" => tag[2].into(),
+                    "calibre:rating" => tag[3].into(),
+                    "cover" => tag[1].into(),
+                    "dcterms:modified" => tag[4].into(),
+                    // Sigil shows the bare name (generator, distributor, ...).
+                    other => other.to_string(),
+                };
+            }
+            if let Some(property) = entry.attrs.get("property") {
+                return match property.as_str() {
+                    "role" => prop[5].into(),
+                    "file-as" => prop[3].into(),
+                    "title-type" => tag[5].into(),
+                    "display-seq" => tag[6].into(),
+                    "belongs-to-collection" => tag[7].into(),
+                    "group-position" => tag[8].into(),
+                    "alternate-script" => tag[9].into(),
+                    "dcterms:modified" => tag[4].into(),
+                    "calibre:title_sort" => meta[26].into(),
+                    "calibre:series" => meta[21].into(),
+                    "calibre:series_index" => meta[22].into(),
+                    other => other.to_string(),
+                };
+            }
+            entry.name.clone()
+        }
+        MetaKind::Link => tag[10].into(),
+        MetaKind::Other => entry.name.clone(),
+    }
+}
+
+/// Sigil-style human-readable, localized label for an attribute sub-row.
+/// A standard identifier scheme (ISBN, DOI, ...) is "Scheme"; anything
+/// else (e.g. a calibre scheme) is "Custom Scheme", as in Sigil.
+pub fn metadata_attr_label(attr: &str, value: &str, tr: &Translations) -> String {
+    let prop = &tr.prop_item_names;
+    match attr {
+        "id" => prop[4].into(),
+        "opf:file-as" | "file-as" => prop[3].into(),
+        "opf:role" | "role" => prop[5].into(),
+        "opf:scheme" | "scheme" => {
+            const STANDARD: &[&str] = &[
+                "isbn", "issn", "doi", "asin", "uuid", "urn", "url", "uri", "pmid",
+            ];
+            if STANDARD.contains(&value.trim().to_ascii_lowercase().as_str()) {
+                prop[6].into()
+            } else {
+                prop[1].into()
+            }
+        }
+        "opf:event" | "event" => prop[2].into(),
+        "xml:lang" => prop[7].into(),
+        "lang" => tr.meta_item_names[17].into(),
+        "refines" => tr.tag_label_names[0].into(),
+        other => other.to_string(),
+    }
+}
+
+/// Human-readable annotation shown next to an element's raw editable value
+/// (`pl` -> "Polish", a `role` refinement `aut` -> "Author"). The stored
+/// value is never rewritten; unknown codes get no annotation.
+pub fn metadata_value_hint(entry: &MetaEntry, value: &str) -> Option<&'static str> {
+    if entry.kind == MetaKind::DublinCore && entry.name == "dc:language" {
+        return language_name(value);
+    }
+    if entry.kind == MetaKind::Meta
+        && entry.attrs.get("property").map(String::as_str) == Some("role")
+    {
+        return marc_role_name(value);
+    }
+    None
+}
+
+/// Human-readable annotation for an attribute sub-row value
+/// (`opf:role="aut"` -> "Author", `xml:lang="pl"` -> "Polish").
+pub fn metadata_attr_value_hint(attr: &str, value: &str) -> Option<&'static str> {
+    match attr {
+        "opf:role" | "role" => marc_role_name(value),
+        "xml:lang" | "lang" => language_name(value),
+        _ => None,
+    }
+}
 
 /// Pre-save validation issue (NO-05). `detail` carries the offending
 /// field/id/path; rendering is localized.
@@ -836,7 +1147,7 @@ impl ValidationIssue {
                 tr.validation_dangling_unique_id,
                 &[
                     ("uid", uid),
-                    ("tab", tr.tab_all_tags),
+                    ("tab", tr.tab_metadata_tags),
                     ("add_prop", tr.btn_add_property),
                     ("id_attr", tr.prop_item_names[4]),
                     ("fix", tr.validation_fix),
@@ -871,7 +1182,7 @@ impl std::fmt::Display for ValidationIssue {
             Self::DanglingUniqueIdentifier { uid } => write!(
                 f,
                 "Package unique-identifier=\"{uid}\" does not match any metadata entry: \
-                 no element has id=\"{uid}\". Fix: select a dc:identifier row in All Tags, \
+                 no element has id=\"{uid}\". Fix: select a dc:identifier row in Metadata tags, \
                  Add Property -> Id Attribute, set it to \"{uid}\" - or use the Fix button."
             ),
             Self::DuplicateMetadataId { id } => write!(f, "Duplicate metadata ID: {id}"),
