@@ -39,7 +39,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
 - **Custom Newfoundland Dog Icon & Native Integration:**
   - 512×512 monochrome line-art icon depicting a fluffy Newfoundland dog inspecting a book label with a magnifying glass (`assets/icon.png`), macOS `.icns`, and 7-resolution Windows `assets/icon.ico` embedded via `build.rs`.
   - Native macOS menu bar via `muda` (app menu: `About`, `Settings…`, `Services`, `Hide`/`Hide Others`/`Show All`, `Quit`; `File`: `Open…`, `Save`, `Save As…`; `Edit`: `Undo`). macOS/Windows/Linux file association for `.epub` (Open With; the Windows installer registration is an optional task, on by default, and does not change the existing default handler).
-  - Nuflow-style About dialog with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, and `Made with ♥ by RustedNewfie`.
+  - Nuflow-style About dialog (520pt wide, so the full app name fits on one line) with `RustedNewfie.github.io`, `RustedNewfie@iCloud.com`, companion-app links (**Nuflow** · **Nuframe**), and `Made with ♥ by RustedNewfie`.
 
 ## Metadata and cover handling
 

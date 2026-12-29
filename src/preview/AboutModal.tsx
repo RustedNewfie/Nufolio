@@ -51,7 +51,7 @@ export function AboutModal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={`border-[1.5px] max-w-md w-full rounded-none font-eink ui-modal-card ${frameClass}`}
+        className={`border-[1.5px] max-w-[520px] w-full rounded-none font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className={`px-5 py-3.5 border-b flex items-center justify-between ${dividerClass}`}>
@@ -134,6 +134,30 @@ export function AboutModal({
                 <span className="sr-only">{ui.opensInNewTab}</span>
                 <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               </a>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <span className="font-bold">{tr.label_companion_apps}</span>
+              <span className="inline-flex items-center gap-2">
+                <a
+                  href="https://github.com/RustedNewfie/Nuflow"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:underline ui-focus"
+                >
+                  Nuflow
+                  <span className="sr-only">{ui.opensInNewTab}</span>
+                </a>
+                <span aria-hidden="true">·</span>
+                <a
+                  href="https://github.com/RustedNewfie/Nuframe"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:underline ui-focus"
+                >
+                  Nuframe
+                  <span className="sr-only">{ui.opensInNewTab}</span>
+                </a>
+              </span>
             </div>
           </div>
 
