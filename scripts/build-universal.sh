@@ -104,6 +104,57 @@ package_dmg() {
   <key>CFBundleIdentifier</key><string>io.github.rustednewfie.nufolio-epub-editor</string>
   <key>CFBundleName</key><string>Nufolio</string>
   <key>CFBundleDisplayName</key><string>Nufolio</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <!-- Declare all 44 UI languages (Language::ALL in src/i18n/mod.rs, same order)
+       so macOS system panels and the per-app language setting can match them;
+       without this, macOS treats the bundle as English-only. -->
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>es</string>
+    <string>fr</string>
+    <string>pt</string>
+    <string>de</string>
+    <string>tr</string>
+    <string>pl</string>
+    <string>cs</string>
+    <string>sv</string>
+    <string>fi</string>
+    <string>nb</string>
+    <string>da</string>
+    <string>sk</string>
+    <string>sl</string>
+    <string>hr</string>
+    <string>it</string>
+    <string>nl</string>
+    <string>hu</string>
+    <string>ro</string>
+    <string>lt</string>
+    <string>lv</string>
+    <string>et</string>
+    <string>is</string>
+    <string>ca</string>
+    <string>eu</string>
+    <string>gl</string>
+    <string>cy</string>
+    <string>ga</string>
+    <string>mt</string>
+    <string>sq</string>
+    <string>vi</string>
+    <string>id</string>
+    <string>ms</string>
+    <string>fil</string>
+    <string>sw</string>
+    <string>uk</string>
+    <string>bg</string>
+    <string>sr</string>
+    <string>ru</string>
+    <string>be</string>
+    <string>mk</string>
+    <string>el</string>
+    <string>hy</string>
+    <string>ka</string>
+  </array>
   <key>CFBundlePackageType</key><string>APPL</string>
   <!-- Note: CFBundleShortVersionString keeps the semver string (App Store submissions
        require numeric-only X.Y.Z, matching CFBundleVersion above). -->
