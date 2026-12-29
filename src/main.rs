@@ -14,14 +14,18 @@ fn main() -> eframe::Result<()> {
     // otherwise shows "cannot open files in the EPUB publication format".
     #[cfg(target_os = "macos")]
     nufolio_epub_editor::macos_open::install();
-    let initial_epub = std::env::args_os().skip(1).map(PathBuf::from).find(|path| {
-        !path.to_string_lossy().starts_with('-')
-            && path.is_file()
-            && path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
-    });
+    // Multi-select Open/Open With (Windows/Linux argv, macOS `open --args`):
+    // first EPUB in this window, every additional one in its own instance.
+    let (paths, is_instance) = nufolio_epub_editor::open_instances::epub_args(
+        std::env::args_os().skip(1).map(PathBuf::from),
+    );
+    let (initial_epub, extra) = nufolio_epub_editor::open_instances::plan(paths, is_instance);
+    for (path, err) in nufolio_epub_editor::open_instances::spawn_instances(&extra) {
+        eprintln!(
+            "nufolio: could not open {} in a new instance: {err}",
+            path.display()
+        );
+    }
 
     let icon = load_app_icon_data();
     let options = eframe::NativeOptions {
