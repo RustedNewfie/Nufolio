@@ -4,7 +4,12 @@ All notable changes to **Nufolio - EPUB Metadata & Cover Editor** are documented
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - Unreleased
+## [0.2.0] - Unreleased
+
+### Changed
+- Bumped version from `0.1.0` to `0.2.0` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.2.0 (660×440) from scratch from the shared companion template.
+
+## [0.1.0] - 2026-12-29
 
 ### Added
 - **GitHub star request in About (2026-12-29):** the About window (native + web preview) now carries an E-Ink card under the companion-app links — "Financial support is never expected. A star on GitHub helps more people discover Nufolio and makes a real difference to its development." — with a primary **★ Star Nufolio on GitHub** button opening https://github.com/RustedNewfie/Nufolio (modeled on Vorssaint's About, restyled to the shared E-Ink layout instead of its dark card). New `Translations` fields `about_star_text` + `btn_star_github` in all 44 languages; preview locale snapshot regenerated.
