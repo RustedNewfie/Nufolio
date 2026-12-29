@@ -90,7 +90,7 @@ export function EInkEditorPreview({
   const undoStack = docState.history;
   const [images, setImages] = useState<ImageAsset[]>([]);
   const [selectedImgPath, setSelectedImgPath] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<EditorTab>('metadata');
+  const [activeTab, setActiveTab] = useState<EditorTab>('tags');
   const [showSaveAs, setShowSaveAs] = useState(false);
   const [saveAsName, setSaveAsName] = useState('');
   const [pendingRemove, setPendingRemove] = useState<ImageAsset | null>(null);
@@ -319,7 +319,7 @@ export function EInkEditorPreview({
         editCoalesceKeyRef.current = null;
         saveEpochRef.current += 1;
         setDocState({ book: opened, history: [] });
-        setActiveTab('metadata');
+        setActiveTab('tags');
         pushLog(
           'info',
           fillTemplate(tr.log_opened, {
@@ -364,7 +364,7 @@ export function EInkEditorPreview({
             editCoalesceKeyRef.current = null;
             saveEpochRef.current += 1;
             setDocState({ book: sample, history: [] });
-            setActiveTab('metadata');
+            setActiveTab('tags');
             pushLog(
               'info',
               fillTemplate(tr.log_opened, {
@@ -937,7 +937,6 @@ export function EInkEditorPreview({
             <MetadataPanel
               book={book}
               activeTab={activeTab}
-              autoUpdateModified={prefs.autoUpdateModified}
               opfXml={opfXml}
               validationIssues={validationIssues}
               tokens={tokens}

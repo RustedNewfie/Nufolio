@@ -17,6 +17,8 @@ fn exposes_all_44_nuflow_languages_with_unique_codes() {
         assert!(!tr.btn_save.is_empty());
         assert!(!tr.btn_save_as.is_empty());
         assert!(!tr.btn_close_book.is_empty());
+        assert!(!tr.tab_metadata_tags.trim().is_empty());
+        assert!(tr.tag_label_names.iter().all(|v| !v.trim().is_empty()));
         assert!(!tr.unsaved_title.is_empty());
         assert!(!tr.unsaved_prompt.is_empty());
         assert!(!tr.btn_discard.is_empty());
@@ -75,7 +77,10 @@ fn dangling_unique_id_message_uses_localized_placeholders() {
         }
         let msg = issue.localize(tr);
         assert!(msg.contains("bookid"), "{lang:?} dropped uid");
-        assert!(msg.contains(tr.tab_all_tags), "{lang:?} missing tab label");
+        assert!(
+            msg.contains(tr.tab_metadata_tags),
+            "{lang:?} missing tab label"
+        );
         assert!(
             msg.contains(tr.btn_add_property),
             "{lang:?} missing add_prop label"

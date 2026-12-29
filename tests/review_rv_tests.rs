@@ -311,16 +311,18 @@ fn rv07_svg_and_svgz_validation_enforces_root_extension_and_doctype() {
 }
 
 #[test]
-fn rv08_all_languages_define_localized_field_subject() {
+fn rv08_all_languages_define_localized_subject_label() {
+    // The simple Metadata form tab is gone; dc:subject is labelled via the
+    // localized picker/tag names in the Metadata tags tab.
     for lang in Language::ALL {
         let tr = lang.tr();
         assert!(
-            !tr.field_subject.trim().is_empty(),
-            "{lang:?} has empty field_subject"
+            !tr.meta_item_names[24].trim().is_empty(),
+            "{lang:?} has empty subject label"
         );
         assert_ne!(
-            tr.field_subject, tr.btn_add_metadata,
-            "{lang:?} still aliases field_subject to btn_add_metadata"
+            tr.meta_item_names[24], tr.btn_add_metadata,
+            "{lang:?} still aliases subject label to btn_add_metadata"
         );
     }
 }

@@ -4,6 +4,13 @@ import {
   type UndoState,
   applyCoalescedMutation,
   formatRefCount,
+  languageName,
+  marcRoleName,
+  metadataAttrLabel,
+  metadataAttrValueHint,
+  metadataEntryLabel,
+  metadataEntryRawLabel,
+  metadataValueHint,
   normalizeSaveAsFilename,
   resolveEditorShortcut,
   setSubtitleInOpf,
@@ -11,7 +18,7 @@ import {
   syncSubjectsInOpf,
 } from '../editorHelpers';
 import type { EpubBook, OpfDocument } from '../epubEngine';
-import { type LangCode, getPreviewUiText } from '../i18n';
+import { type LangCode, getPreviewUiText, getTranslations } from '../i18n';
 import {
   getActiveModalDepth,
   isTopModalToken,
@@ -379,5 +386,71 @@ describe('getPreviewUiText localized overrides (UX-14)', () => {
         assert.notEqual(plValue, value, `pl.${key} fell back to English`);
       }
     }
+  });
+});
+
+describe('metadata tags Sigil labels and hints', () => {
+  const tr = getTranslations('en');
+  const dc = (name: string, value = '') => ({ uid: 1, kind: 'dc' as const, name, value, attrs: {} });
+  const meta2 = (name: string) => ({
+    uid: 2, kind: 'meta' as const, name: 'meta', value: '', attrs: { name, content: 'v' },
+  });
+
+  it('maps dc elements to human-readable labels, keeping dc:identifier raw', () => {
+    assert.equal(metadataEntryLabel(dc('dc:title'), tr), 'Title');
+    assert.equal(metadataEntryLabel(dc('dc:creator'), tr), 'Creator');
+    assert.equal(metadataEntryLabel(dc('dc:publisher'), tr), 'Publisher');
+    assert.equal(metadataEntryLabel(dc('dc:language', 'pl'), tr), 'Language');
+    assert.equal(metadataEntryLabel(dc('dc:relation'), tr), 'Relation');
+    assert.equal(metadataEntryLabel(dc('dc:rights'), tr), 'Rights');
+    assert.equal(metadataEntryLabel(dc('dc:date'), tr), 'Date');
+    assert.equal(metadataEntryLabel(dc('dc:identifier', 'urn:uuid:x'), tr), 'dc:identifier');
+    assert.equal(metadataEntryRawLabel(dc('dc:title')), 'dc:title');
+  });
+
+  it('maps meta names Sigil-style with raw tooltip labels', () => {
+    assert.equal(metadataEntryLabel(meta2('generator'), tr), 'generator');
+    assert.equal(metadataEntryLabel(meta2('distributor'), tr), 'distributor');
+    assert.equal(metadataEntryLabel(meta2('calibre:title_sort'), tr), 'Title for Sorting');
+    assert.equal(metadataEntryRawLabel(meta2('calibre:title_sort')), 'meta[calibre:title_sort]');
+    assert.equal(metadataEntryLabel(meta2('calibre:series'), tr), 'Series');
+    assert.equal(metadataEntryLabel(meta2('calibre:series_index'), tr), 'Series Index');
+  });
+
+  it('labels property refinements and attribute sub-rows', () => {
+    const role = {
+      uid: 3, kind: 'meta' as const, name: 'meta', value: 'aut',
+      attrs: { property: 'role', refines: '#creator-1' },
+    };
+    assert.equal(metadataEntryLabel(role, tr), 'Role');
+    assert.equal(metadataValueHint(role, 'aut'), 'Author');
+    assert.equal(metadataAttrLabel('opf:file-as', 'Doe, Jane', tr), 'File As');
+    assert.equal(metadataAttrLabel('opf:role', 'aut', tr), 'Role');
+    assert.equal(metadataAttrLabel('id', 'uid', tr), 'Id Attribute');
+    assert.equal(metadataAttrLabel('opf:scheme', 'ISBN', tr), 'Scheme');
+    assert.equal(metadataAttrLabel('opf:scheme', 'calibre', tr), 'Custom Scheme');
+    assert.equal(metadataAttrLabel('refines', '#creator-1', tr), 'Refines');
+  });
+
+  it('annotates raw language and role codes without rewriting them', () => {
+    assert.equal(metadataValueHint(dc('dc:language', 'pl'), 'pl'), 'Polish');
+    assert.equal(languageName('pl-PL'), 'Polish');
+    assert.equal(languageName('pol'), 'Polish');
+    assert.equal(languageName('xx'), null);
+    assert.equal(marcRoleName('aut'), 'Author');
+    assert.equal(marcRoleName('edt'), 'Editor');
+    assert.equal(marcRoleName('ill'), 'Illustrator');
+    assert.equal(marcRoleName('trl'), 'Translator');
+    assert.equal(marcRoleName('zzz'), null);
+    assert.equal(metadataAttrValueHint('opf:role', 'aut'), 'Author');
+    assert.equal(metadataAttrValueHint('xml:lang', 'pl'), 'Polish');
+  });
+
+  it('localizes the tab name and tag labels', () => {
+    const pl = getTranslations('pl');
+    assert.equal(tr.tab_metadata_tags, 'Metadata tags');
+    assert.notEqual(pl.tab_metadata_tags, tr.tab_metadata_tags);
+    assert.equal(pl.tag_label_names.length, 11);
+    assert.ok(pl.tag_label_names.every((v) => v.trim().length > 0));
   });
 });
