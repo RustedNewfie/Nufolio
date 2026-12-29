@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Documentation sync (2026-12-28):** README/USER_GUIDE/SKILL.md now document Open With/file association, picker multi-select, the 44-language Settings picker and Apply semantics, pre-built installation (Gatekeeper/SmartScreen/AppImage/SHA-256) in README, actual test counts (120 integration + 4 unit Rust tests, 48 web-preview tests), and that v0.1.0 is unreleased (latest download v0.0.9); CHANGELOG release dates corrected (0.0.9/0.0.8/0.0.6 dated, 0.0.7/0.0.5/0.0.4 marked skipped); corpus EPUBCheck description synced to the saved-corpus round-trip job.
 - Updated `quick-xml` from 0.42 to 0.43 and adapted the OPF writer indent argument to the new `char` API (`Writer::new_with_indent`).
 - Bumped version from `0.0.9` to `0.1.0` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.1.0 (660×440) from scratch from the shared companion template.
+- **Settings window wider by default:** 640pt (was capped at 520pt; web preview modal likewise 640px), so the save-behavior checkbox lines fit on one line without wrapping in Polish and other longer translations.
 
 ## [0.0.9] - 2026-12-27
 
