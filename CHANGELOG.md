@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.1.0] - Unreleased
 
 ### Added
+- **GitHub star request in About (2026-12-29):** the About window (native + web preview) now carries an E-Ink card under the companion-app links — "Financial support is never expected. A star on GitHub helps more people discover Nufolio and makes a real difference to its development." — with a primary **★ Star Nufolio on GitHub** button opening https://github.com/RustedNewfie/Nufolio (modeled on Vorssaint's About, restyled to the shared E-Ink layout instead of its dark card). New `Translations` fields `about_star_text` + `btn_star_github` in all 44 languages; preview locale snapshot regenerated.
 - **Multi-file Open/Open With:** selecting several EPUBs in Finder/Explorer/a Linux file manager (or passing several argv paths, or dropping several EPUBs) opens the first in the current window — through the unsaved-changes guard — and each additional file in a new Nufolio instance/window, instead of ignoring the extras. Spawned instances carry a marker flag so they never spawn further instances; on macOS a bundled app relaunches via `open -n` so each book gets a genuinely separate instance.
 
 ### Changed

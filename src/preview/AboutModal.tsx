@@ -161,6 +161,20 @@ export function AboutModal({
             </div>
           </div>
 
+          <div className={`border p-4 space-y-3 ${dividerClass}`}>
+            <p className="text-xs leading-relaxed">{tr.about_star_text}</p>
+            <a
+              href="https://github.com/RustedNewfie/Nufolio"
+              target="_blank"
+              rel="noreferrer"
+              className={`inline-flex items-center gap-2 px-4 py-2 min-h-[38px] text-xs font-bold border rounded-none cursor-pointer whitespace-nowrap ui-focus ${primaryBtn}`}
+            >
+              <span aria-hidden="true">&#x2605;</span>
+              <span>{tr.btn_star_github}</span>
+              <span className="sr-only">{ui.opensInNewTab}</span>
+            </a>
+          </div>
+
           <div className={`pt-4 border-t flex items-center justify-between gap-4 ${dividerClass}`}>
             <p className={`text-xs ${mutedClass}`}>{renderMadeWith(tr.label_made_with)}</p>
             <button
