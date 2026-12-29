@@ -12,7 +12,7 @@
   <a href="https://github.com/RustedNewfie/Nufolio/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/RustedNewfie/Nufolio/ci.yml?style=flat-square&label=CI&color=black" alt="CI"></a> <a href="https://github.com/RustedNewfie/Nufolio/releases/latest"><img src="https://img.shields.io/github/v/release/RustedNewfie/Nufolio?style=flat-square&label=release&color=black" alt="Latest release"></a> <a href="https://github.com/RustedNewfie/Nufolio/releases"><img src="https://img.shields.io/github/downloads/RustedNewfie/Nufolio/total?style=flat-square&label=downloads&color=grey" alt="Downloads"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-black?style=flat-square" alt="License: MIT"></a> <img src="https://img.shields.io/badge/Rust-1.96%2B-black?style=flat-square" alt="Rust"> <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-grey?style=flat-square" alt="macOS, Windows, Linux"> <img src="https://img.shields.io/badge/i18n-44_languages-black?style=flat-square" alt="44 languages">
 </p>
 
-A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file at a time (via button, drag-and-drop, or the OS **Open With** / file-association entry — Finder/Explorer/file manager, including cold launch on macOS), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **lazy streaming entries** (media stored, text at DEFLATE level 9).
+A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file per window (via button, drag-and-drop, or the OS **Open With** / file-association entry — Finder/Explorer/file manager, including cold launch on macOS; selecting several EPUBs opens each in its own Nufolio instance/window), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **lazy streaming entries** (media stored, text at DEFLATE level 9).
 
 > **v0.1.0 (unreleased; latest published download is v0.0.9):** Upcoming release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
@@ -117,7 +117,7 @@ Release artifacts:
 
 ## Unit and regression tests
 
-The codebase includes **121 standalone integration tests** across 12 per-module files in `tests/`, plus **4 unit tests** in `src/app/mod.rs` (125 Rust tests in total):
+The codebase includes **126 standalone integration tests** across 13 per-module files in `tests/`, plus **4 unit tests** in `src/app/mod.rs` (130 Rust tests in total):
 
 - `tests/metadata_tests.rs` (12 tests): EPUB 3 parsing/round-trip preserving unknown `meta` entries, cover switching with EPUB 2 fallback for Sigil parity, EPUB 2 parsing + custom Dublin Core entries, XML special-character escaping with comments and self-closing sections, malformed-XML rejection + cover management without the EPUB 2 fallback, non-`<package>` root / multiple-root / missing-`<spine>` rejection, and CDATA + prefixed `<opf:spine>` (with closing whitespace) + nested metadata XML preservation.
 - `tests/cover_tests.rs` (10 tests): manifest/orphan image detection with XHTML reference counting, collision-free manifest path/ID generation, case-insensitive XHTML reference matching with boundaries, dotfile sanitization + default empty manifest image directory handling, and header-only PNG dimension extraction with invalid-bytes fallback.
@@ -130,6 +130,7 @@ The codebase includes **121 standalone integration tests** across 12 per-module 
 - `tests/wave2_tests.rs` (10 tests): external-change/symlink/permission-safe save, unknown OPF section preservation, validation + undo, localized typed errors, shortcut dispatch, single-pass reference extraction, mimetype/rootfile/UTF-16/version handling, and single-resolver equivalence.
 - `tests/review_rv_tests.rs` (20 tests): review regression coverage (image rejection, localized strings, reference extraction).
 - `tests/validation_tests.rs` (5 tests): dangling package `unique-identifier` reported specifically and repaired by the one-click fix; matching identifier validates clean.
+- `tests/open_instances_tests.rs` (5 tests): multi-file Open/Open With planning (first file in this window, extras spawn instances, spawned instances never respawn, de-duplication), argv EPUB filtering, and macOS `.app` bundle detection.
 - `tests/corpus_tests.rs` (4 tests): synthetic EPUB corpus round-trip with OCF and metadata invariants, adversarial corpus rejecting malformed and traversal archives cleanly, external real-world EPUB corpus round-tripping non-destructively, and the 8 bundled public-domain/CC0 fixtures in `tests/corpus/` (subset of Nuflow's corpus, see `tests/corpus/CORPUS.md`) opened, retitled, saved, and reopened. CI also runs a pinned EPUBCheck 5.4.0 job across all exported round-tripped bundled corpus EPUBs (`target/epubcheck-saved/*.epub`).
 
 The web preview adds **53 tests** run with `npm test` in the Preview App (Web) CI job: **26** in `src/preview/__tests__/editorHelpers.test.ts` (editor shortcuts, coalesced undo, subtitle/subject sync, Save-As filename validation, drop acceptance, modal stack, localized preview strings, and Metadata tags Sigil labels/hints) and **27** in `src/preview/__tests__/epubEngine.test.ts` (XML/UTF-16 decoding, image sniffing and SVG/AVIF hardening, CSS URL scanning, OPF validation/serialization, streaming ZIP guards, and the cross-language parity vectors in `tests/fixtures/parity_vectors.tsv`).
@@ -148,7 +149,7 @@ bash scripts/check-version-sync.sh
 
 ## Safety and known limitations
 
-- Nufolio edits a single `.epub` file at a time; it is a focused single-book editor, not a batch tool (for batch optimization, see [Nuflow](https://github.com/RustedNewfie/Nuflow)).
+- Nufolio edits a single `.epub` file per window; opening several EPUBs at once (file-manager multi-select Open/Open With, several argv paths, or multi-file drag-and-drop) opens the first in the current window and each additional file in a new Nufolio instance. It is a focused single-book editor, not a batch tool (for batch optimization, see [Nuflow](https://github.com/RustedNewfie/Nuflow)).
 - **Save** writes back to the original file by default; the write goes through an atomic sibling temp file, so a partial write cannot corrupt the original `.epub`. Use **Save As** to keep the original untouched.
 - Removing an image counts XHTML references and cleans up cover pointers, but references constructed dynamically by scripts inside the book cannot be detected.
 - DRM-protected EPUBs are unsupported.
@@ -211,6 +212,7 @@ Nufolio/
 │   ├── error.rs                    # Typed EpubError API with 44-language localized rendering (NO-08)
 │   ├── types.rs                    # AppTheme, Settings & cross-platform prefs persistence
 │   ├── menu.rs                     # Localized macOS native menu (app/File/Edit: About/Settings/Open/Save/Save As/Undo/Hide/Quit)
+│   ├── open_instances.rs           # Multi-file Open With: extra EPUBs spawn new instances
 │   ├── macos_open.rs               # macOS Open With: kAEOpenDocuments Apple Event handler (cold + warm launch)
 │   ├── metadata.rs                 # Sigil-compatible EPUB 2 & 3 OPF metadata editor engine
 │   ├── cover.rs                    # Cover detection/switching & embedded image manager
