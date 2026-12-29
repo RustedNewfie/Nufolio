@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.1.0] - Unreleased
 
+### Added
+- **Multi-file Open/Open With:** selecting several EPUBs in Finder/Explorer/a Linux file manager (or passing several argv paths, or dropping several EPUBs) opens the first in the current window — through the unsaved-changes guard — and each additional file in a new Nufolio instance/window, instead of ignoring the extras. Spawned instances carry a marker flag so they never spawn further instances; on macOS a bundled app relaunches via `open -n` so each book gets a genuinely separate instance.
+
 ### Changed
 - **Metadata tags tab replaces the Metadata form and All Tags:** the simple structured **Metadata** form tab is removed; the former **All Tags** tab is renamed **Metadata tags** (all 44 languages, native + web preview) and is now the default view next to **OPF XML**. Rows show Sigil-style human-readable localized labels (Title, Creator, Publisher, Language, Relation, Rights, Date, Series, Title for Sorting, …; `dc:identifier` keeps its raw name as in Sigil, unknown `<meta>` entries show their bare name such as `generator`/`distributor`), with the raw tag (`dc:title`, `meta[calibre:title_sort]`) on hover. Attribute sub-rows stay indented under their element and are labelled File As / Role / Id Attribute / Scheme (standard schemes such as ISBN) / Custom Scheme (e.g. calibre) / Event / XML Language / Refines. Language and MARC role values remain editable raw codes, annotated beside the field (`pl` → Polish, `aut` → Author; unknown codes show no annotation), so saving never rewrites them. The MARC relator list grew from 12 to 35 codes.
 

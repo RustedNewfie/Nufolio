@@ -1028,6 +1028,19 @@ impl App {
         self.pending_preview_decode = Some(self.preview_worker.submit(path, bytes, ctx.clone()));
     }
 
+    fn spawn_extra_instances(&mut self, extra: &[PathBuf]) {
+        for (path, err) in crate::open_instances::spawn_instances(extra) {
+            let tr = self.lang.tr();
+            self.push_log(
+                LogKind::Error,
+                i18n::fill(
+                    tr.log_open_failed,
+                    &[("err", &format!("{}: {err}", path.display()))],
+                ),
+            );
+        }
+    }
+
     fn poll_dropped_files(&mut self, ctx: &egui::Context) {
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -1039,12 +1052,13 @@ impl App {
         if dropped.is_empty() {
             return;
         }
-        if let Some(first) = dropped.into_iter().find(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.eq_ignore_ascii_case("epub"))
-                .unwrap_or(false)
-        }) {
+        let epubs: Vec<PathBuf> = dropped
+            .into_iter()
+            .filter(|p| crate::open_instances::is_epub_path(p))
+            .collect();
+        let (first, extra) = crate::open_instances::plan(epubs, false);
+        if let Some(first) = first {
+            self.spawn_extra_instances(&extra);
             self.request_action(PendingBookAction::OpenPath(first), ctx);
         } else {
             let tr = self.lang.tr();
@@ -2197,20 +2211,15 @@ impl eframe::App for App {
             self.poll_dropped_files(&ctx);
             #[cfg(target_os = "macos")]
             {
-                let mut pending = crate::macos_open::take_pending();
+                // Finder multi-select: first EPUB here (unsaved-changes
+                // guard applies), each additional one in a new instance.
+                let pending = crate::macos_open::take_pending();
                 if !pending.is_empty() {
-                    let first = pending.remove(0);
-                    if !pending.is_empty() {
-                        self.push_log(
-                            LogKind::Warning,
-                            format!(
-                                "Opening '{}'; ignored {} additional file(s) (single-book editor).",
-                                first.display(),
-                                pending.len()
-                            ),
-                        );
+                    let (first, extra) = crate::open_instances::plan(pending, false);
+                    self.spawn_extra_instances(&extra);
+                    if let Some(first) = first {
+                        self.request_action(PendingBookAction::OpenPath(first), &ctx);
                     }
-                    self.request_action(PendingBookAction::OpenPath(first), &ctx);
                 }
             }
         }
