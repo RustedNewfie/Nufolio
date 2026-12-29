@@ -230,7 +230,7 @@ export function SettingsModal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={`border-[1.5px] max-w-lg w-full max-h-[90vh] overflow-y-auto rounded-none font-eink ui-modal-card ${frameClass}`}
+        className={`border-[1.5px] max-w-[640px] w-full max-h-[90vh] overflow-y-auto rounded-none font-eink ui-modal-card ${frameClass}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className={`px-5 py-3.5 border-b flex items-center justify-between sticky top-0 z-10 ${frameClass} ${dividerClass}`}>

@@ -174,8 +174,10 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .open(&mut open)
             .show(ctx, |ui| {
-                ui.set_min_width(320.0);
-                ui.set_max_width(520.0);
+                // 640pt so the longest save-behavior checkbox lines
+                // (e.g. Polish) fit on one line without wrapping.
+                ui.set_min_width(640.0);
+                ui.set_max_width(640.0);
                 ui.horizontal(|ui| {
                     draw_icon(ui, self.icons.as_ref().map(|i| &i.translate), 17.0);
                     ui.heading(tr.settings_lang_heading);
