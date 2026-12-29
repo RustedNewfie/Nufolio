@@ -1,6 +1,64 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Logging (hybrid, unified across the Nu* companion apps):
+#   default    concise progress: version, archs, signing, DMG paths,
+#              sizes and SHA-256; tool chatter (cargo/rustup/codesign/
+#              hdiutil, incl. hdiutil deprecation warnings) is suppressed
+#              and only shown (deprecation lines stripped) on failure.
+#   VERBOSE=1  show all tool output exactly as the tools emit it.
+VERBOSE="${VERBOSE:-0}"
+
+log() {
+  printf '==> %s\n' "$*"
+}
+
+# Drop hdiutil/macOS deprecation advisory lines, keep everything else.
+filter_deprecations() {
+  grep -Eiv 'is deprecated|deprecation warning' "$1" || true
+}
+
+# Run a noisy command: silent on success unless VERBOSE=1; on failure,
+# replay its captured output (deprecation lines stripped) and fail.
+run_quiet() {
+  if [[ "$VERBOSE" == "1" ]]; then
+    "$@"
+    return
+  fi
+  local log_file status=0
+  log_file="$(mktemp "${TMPDIR:-/tmp}/nufolio-build.XXXXXX")"
+  "$@" >"$log_file" 2>&1 || status=$?
+  if [[ "$status" -ne 0 ]]; then
+    filter_deprecations "$log_file" >&2
+  fi
+  rm -f "$log_file"
+  return "$status"
+}
+
+file_size_bytes() {
+  stat -f%z "$1" 2>/dev/null || stat -c%s "$1"
+}
+
+human_size() {
+  awk -v bytes="$1" 'BEGIN {
+    split("B KiB MiB GiB", units, " ")
+    size = bytes; unit = 1
+    while (size >= 1024 && unit < 4) { size /= 1024; unit++ }
+    if (unit == 1) printf "%d %s", size, units[unit]
+    else printf "%.1f %s", size, units[unit]
+  }'
+}
+
+sha256_of() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    echo "unavailable (no shasum/sha256sum)"
+  fi
+}
+
 cd "$(dirname "$0")/.."
 
 version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
@@ -12,15 +70,34 @@ attached_dev=""
 
 mkdir -p "$dist_dir"
 
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
-cargo build --release --locked --target aarch64-apple-darwin
-cargo build --release --locked --target x86_64-apple-darwin
+log "Nufolio $version (bundle $bundle_version) — macOS DMGs: universal (arm64 + x86_64), apple-silicon (arm64), intel (x86_64)"
+log "Output directory: $dist_dir/  Signing: ad-hoc (no Developer ID / notarization)  VERBOSE=$VERBOSE"
+
+log "Ensuring Rust targets: aarch64-apple-darwin, x86_64-apple-darwin"
+run_quiet rustup target add aarch64-apple-darwin x86_64-apple-darwin
+log "Building release binary: aarch64-apple-darwin (arm64)"
+run_quiet cargo build --release --locked --target aarch64-apple-darwin
+log "Building release binary: x86_64-apple-darwin (x86_64)"
+run_quiet cargo build --release --locked --target x86_64-apple-darwin
 
 arm_bin="target/aarch64-apple-darwin/release/nufolio-epub-editor"
 intel_bin="target/x86_64-apple-darwin/release/nufolio-epub-editor"
+log "Binaries: $arm_bin, $intel_bin"
 
+# hdiutil with deprecation warnings stripped from stderr (stdout is
+# passed through untouched — attach output is parsed by the caller).
+# VERBOSE=1 shows hdiutil output exactly as emitted.
 hdiutil_clean() {
-  hdiutil "$@"
+  if [[ "$VERBOSE" == "1" ]]; then
+    hdiutil "$@"
+    return
+  fi
+  local err_file status=0
+  err_file="$(mktemp "${TMPDIR:-/tmp}/nufolio-hdiutil.XXXXXX")"
+  hdiutil "$@" 2>"$err_file" || status=$?
+  filter_deprecations "$err_file" >&2
+  rm -f "$err_file"
+  return "$status"
 }
 
 detach_mounted() {
@@ -49,15 +126,16 @@ icns_path="$stage_root/icon.icns"
 if [[ -f "assets/icon.png" ]] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
   iconset_dir="$stage_root/icon.iconset"
   mkdir -p "$iconset_dir"
+  log "Generating app icon: assets/icon.png -> icon.icns"
   for sz in 16 32 128 256 512; do
-    sips -z "$sz" "$sz" "assets/icon.png" --out "$iconset_dir/icon_${sz}x${sz}.png" >/dev/null
+    run_quiet sips -z "$sz" "$sz" "assets/icon.png" --out "$iconset_dir/icon_${sz}x${sz}.png"
     dbl=$((sz * 2))
     if [[ "$dbl" -le 512 ]]; then
-      sips -z "$dbl" "$dbl" "assets/icon.png" --out "$iconset_dir/icon_${sz}x${sz}@2x.png" >/dev/null
+      run_quiet sips -z "$dbl" "$dbl" "assets/icon.png" --out "$iconset_dir/icon_${sz}x${sz}@2x.png"
     fi
   done
   cp "assets/icon.png" "$iconset_dir/icon_512x512@2x.png"
-  iconutil -c icns "$iconset_dir" -o "$icns_path"
+  run_quiet iconutil -c icns "$iconset_dir" -o "$icns_path"
 fi
 
 package_dmg() {
@@ -67,6 +145,8 @@ package_dmg() {
   local out_bin="$app/Contents/MacOS/nufolio-epub-editor"
   local rw_dmg="$stage_root/$variant-rw.dmg"
   local dmg="$dist_dir/Nufolio-$version-$variant.dmg"
+
+  log "Packaging $variant: $app -> $dmg"
 
   if [[ -d "/Volumes/Nufolio" ]]; then
     detach_mounted "/Volumes/Nufolio" || true
@@ -184,10 +264,14 @@ package_dmg() {
 PLIST
 
   chmod +x "$out_bin"
-  lipo -archs "$out_bin"
+  local archs
+  archs="$(lipo -archs "$out_bin")"
+  log "Architectures ($variant): $archs  ($out_bin)"
   # Ad-hoc signature only (Developer ID signing/notarization not configured).
-  codesign --force --deep --sign - "$app"
-  codesign --verify --deep --strict "$app"
+  log "Signing (ad-hoc, no Developer ID): $app"
+  run_quiet codesign --force --deep --sign - "$app"
+  run_quiet codesign --verify --deep --strict "$app"
+  log "Signature verified ($variant): $app"
 
   ln -s /Applications "$stage_dir/Applications"
   if [[ -f "assets/dmg_background.png" ]]; then
@@ -199,7 +283,8 @@ PLIST
   fi
 
   rm -f "$rw_dmg" "$dmg"
-  hdiutil_clean create -volname "Nufolio" -srcfolder "$stage_dir" -ov -format UDRW -fs HFS+ "$rw_dmg" >/dev/null
+  log "Creating read-write DMG ($variant): $rw_dmg"
+  run_quiet hdiutil_clean create -volname "Nufolio" -srcfolder "$stage_dir" -ov -format UDRW -fs HFS+ "$rw_dmg"
 
   local attach_info="" vol_path="" vol_name=""
   attach_info="$(hdiutil_clean attach -readwrite -noverify -noautoopen "$rw_dmg" | grep -E '/Volumes/' | tail -n 1 || true)"
@@ -220,7 +305,7 @@ PLIST
       xcrun SetFile -a C "$vol_path" || true
     fi
     if [[ -f "$vol_path/.background/eink-bg.png" ]] && command -v osascript >/dev/null 2>&1; then
-      osascript <<OSA || echo "Note: Finder layout skipped ($variant); E-Ink background bundled in .background/eink-bg.png"
+      run_quiet osascript <<OSA || echo "Note: Finder layout skipped ($variant); E-Ink background bundled in .background/eink-bg.png"
 tell application "Finder"
   tell disk "$vol_name"
     open
@@ -249,11 +334,17 @@ OSA
     attached_dev=""
   fi
 
-  hdiutil_clean convert "$rw_dmg" -format UDZO -imagekey zlib-level=9 -o "$dmg" >/dev/null
+  log "Converting to compressed DMG ($variant): $dmg"
+  run_quiet hdiutil_clean convert "$rw_dmg" -format UDZO -imagekey zlib-level=9 -o "$dmg"
   rm -f "$rw_dmg"
-  echo "Created $variant DMG: $dmg"
+  local dmg_bytes
+  dmg_bytes="$(file_size_bytes "$dmg")"
+  log "Created $variant DMG: $dmg ($(human_size "$dmg_bytes"), $dmg_bytes bytes)"
+  log "SHA-256 ($variant): $(sha256_of "$dmg")  $dmg"
 }
 
 package_dmg universal
 package_dmg apple-silicon
 package_dmg intel
+
+log "Done: 3 DMGs in $dist_dir/ (Nufolio-$version-{universal,apple-silicon,intel}.dmg)"
