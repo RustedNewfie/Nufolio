@@ -87,7 +87,12 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .open(&mut open)
             .show(ctx, |ui| {
-                ui.set_min_width(340.0);
+                // 520pt so the heading ("Nufolio - EPUB Metadata & Cover
+                // Editor", ~333pt at the 18pt Heading style, plus the 40pt
+                // icon) fits on one line and the longest localized title
+                // bar text (Italian, ~470pt) is not truncated.
+                ui.set_min_width(520.0);
+                ui.set_max_width(520.0);
                 ui.horizontal(|ui| {
                     if let Some(handle) = self.app_icon_texture.as_ref() {
                         let sized =
@@ -127,6 +132,12 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(tr.about_spec_reference);
                     ui.hyperlink_to("Sigil-Ebook/Sigil", "https://github.com/Sigil-Ebook/Sigil");
+                });
+                ui.horizontal(|ui| {
+                    ui.label(tr.label_companion_apps);
+                    ui.hyperlink_to("Nuflow", "https://github.com/RustedNewfie/Nuflow");
+                    ui.label("·");
+                    ui.hyperlink_to("Nuframe", "https://github.com/RustedNewfie/Nuframe");
                 });
                 ui.add_space(6.0);
                 let body_font = ui

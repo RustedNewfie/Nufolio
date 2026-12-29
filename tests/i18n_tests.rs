@@ -22,6 +22,7 @@ fn exposes_all_44_nuflow_languages_with_unique_codes() {
         assert!(!tr.unsaved_title.is_empty());
         assert!(!tr.unsaved_prompt.is_empty());
         assert!(!tr.btn_discard.is_empty());
+        assert!(!tr.label_companion_apps.trim().is_empty());
         assert!(!tr.heading_cover_images.is_empty());
         assert!(!tr.heading_save_behavior.is_empty());
         assert!(!tr.err_cancelled.is_empty());

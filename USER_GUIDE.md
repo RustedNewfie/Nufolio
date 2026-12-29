@@ -86,3 +86,5 @@ Open **Settings** from the toolbar (or `Nufolio → Settings…` on macOS):
 - Toggle automatic **`dcterms:modified`** UTC timestamp updates on save (EPUB 3).
 - Toggle **EPUB 2 `<meta name="cover">` fallback** for EPUB 3 compatibility.
 - Click **Apply** to use the settings for this session only, **Save Default** to persist them in `settings.cfg`, or reset to the defaults from the same dialog; closing the dialog without Apply/Save Default reverts to the values from when it opened.
+
+The **About** dialog shows the version, website, e-mail, icon/spec credits, and links to the companion apps **Nuflow** and **Nuframe**.
