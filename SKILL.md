@@ -47,7 +47,7 @@ Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typo
 - Bundled corpus: `tests/corpus/` holds 8 public-domain/CC0 EPUB fixtures (lean subset of Nuflow's corpus; catalog in `tests/corpus/CORPUS.md`, license in `tests/corpus/LICENSE-CORPUS.md`), round-tripped by `bundled_corpus_fixtures_roundtrip_with_metadata_edit` in `tests/corpus_tests.rs`. CI runs pinned EPUBCheck 5.4.0 (SHA-256 verified) across all exported round-tripped corpus EPUBs (`target/epubcheck-saved/*.epub`).
 - `cargo clippy --locked --all-targets -- -D warnings`
 - `bash scripts/check-version-sync.sh` (also guards `Cargo.lock` and `package-lock.json` root versions against `Cargo.toml` — a regressed lockfile root broke `npm ci` twice)
-- `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`; hybrid logging unified across the Nu* apps — concise progress with archs/signing/DMG paths/sizes/SHA-256 by default, tool chatter and `hdiutil` deprecation warnings suppressed and replayed only on failure, `VERBOSE=1` shows all tool output)
+- `bash scripts/build-universal.sh` (3 macOS DMGs: `universal`, `apple-silicon`, `intel`; hybrid logging unified across the Nu* apps — concise progress with archs/signing/DMG paths/sizes/SHA-256 plus cargo's per-crate `Compiling` lines streamed under each architecture heading by default, other tool chatter and `hdiutil` deprecation warnings suppressed and replayed only on failure, `VERBOSE=1` shows all tool output exactly as emitted)
 - `bash scripts/build-appimage.sh` (Linux AppImage for `x86_64` or `aarch64`)
 - `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1` (Windows x64 portable `.zip` + Inno Setup `.exe`)
 

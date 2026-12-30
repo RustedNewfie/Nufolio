@@ -3,9 +3,11 @@ set -euo pipefail
 
 # Logging (hybrid, unified across the Nu* companion apps):
 #   default    concise progress: version, archs, signing, DMG paths,
-#              sizes and SHA-256; tool chatter (cargo/rustup/codesign/
-#              hdiutil, incl. hdiutil deprecation warnings) is suppressed
-#              and only shown (deprecation lines stripped) on failure.
+#              sizes and SHA-256, plus cargo's per-crate "Compiling"
+#              lines streamed live under each architecture heading;
+#              other tool chatter (rustup/codesign/hdiutil, incl.
+#              hdiutil deprecation warnings) is suppressed and only
+#              shown (deprecation lines stripped) on failure.
 #   VERBOSE=1  show all tool output exactly as the tools emit it.
 VERBOSE="${VERBOSE:-0}"
 
@@ -30,6 +32,33 @@ run_quiet() {
   "$@" >"$log_file" 2>&1 || status=$?
   if [[ "$status" -ne 0 ]]; then
     filter_deprecations "$log_file" >&2
+  fi
+  rm -f "$log_file"
+  return "$status"
+}
+
+# Run a cargo build: stream its per-crate "Compiling" lines live (the
+# caller logs the architecture heading first, so each arch's crates are
+# grouped under it) and suppress the rest on success. The full output
+# is captured; on failure it is replayed (deprecation lines stripped,
+# already-shown "Compiling" lines omitted) and the build fails.
+# VERBOSE=1 shows cargo output exactly as emitted.
+run_cargo_build() {
+  if [[ "$VERBOSE" == "1" ]]; then
+    "$@"
+    return
+  fi
+  local log_file status=0
+  log_file="$(mktemp "${TMPDIR:-/tmp}/nufolio-build.XXXXXX")"
+  ( set +o pipefail
+    "$@" 2>&1 | awk -v log_file="$log_file" '
+      { print >> log_file; fflush(log_file) }
+      /^[[:space:]]*Compiling / { print; fflush() }
+    '
+    exit "${PIPESTATUS[0]}"
+  ) || status=$?
+  if [[ "$status" -ne 0 ]]; then
+    filter_deprecations "$log_file" | grep -Ev '^[[:space:]]*Compiling ' >&2 || true
   fi
   rm -f "$log_file"
   return "$status"
@@ -76,9 +105,9 @@ log "Output directory: $dist_dir/  Signing: ad-hoc (no Developer ID / notarizati
 log "Ensuring Rust targets: aarch64-apple-darwin, x86_64-apple-darwin"
 run_quiet rustup target add aarch64-apple-darwin x86_64-apple-darwin
 log "Building release binary: aarch64-apple-darwin (arm64)"
-run_quiet cargo build --release --locked --target aarch64-apple-darwin
+run_cargo_build cargo build --release --locked --target aarch64-apple-darwin
 log "Building release binary: x86_64-apple-darwin (x86_64)"
-run_quiet cargo build --release --locked --target x86_64-apple-darwin
+run_cargo_build cargo build --release --locked --target x86_64-apple-darwin
 
 arm_bin="target/aarch64-apple-darwin/release/nufolio-epub-editor"
 intel_bin="target/x86_64-apple-darwin/release/nufolio-epub-editor"
