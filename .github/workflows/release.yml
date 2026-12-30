@@ -259,7 +259,8 @@ jobs:
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
           cd release-assets
-          sha256sum * > SHA256SUMS.txt
+          for f in *.dmg *.exe *.zip *.AppImage; do sha256sum "$f" > "${f}.sha256"; done
+          sha256sum *.dmg *.exe *.zip *.AppImage > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
       - name: Create GitHub Release
         env:
