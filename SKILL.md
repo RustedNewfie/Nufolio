@@ -1,9 +1,9 @@
 ---
 name: "nufolio-epub-editor"
-description: "Architecture, conventions, EPUB 2/3 metadata semantics, E-Ink UI tokens, and cross-platform build rules for Nufolio v0.2.0."
+description: "Architecture, conventions, EPUB 2/3 metadata semantics, E-Ink UI tokens, and cross-platform build rules for Nufolio v0.3.0."
 ---
 
-# Nufolio Engineering Guide (`v0.2.0`)
+# Nufolio Engineering Guide (`v0.3.0`)
 
 Nufolio mirrors the repository architecture, E-Ink monochrome theme system, typography, icon licensing, About dialog, and 3-DMG + Windows + Linux AppImage release pipeline of **`RustedNewfie/Nuflow`**.
 
