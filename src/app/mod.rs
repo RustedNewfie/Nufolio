@@ -1192,11 +1192,7 @@ impl App {
             }
             self.thumb_pending.remove(&path);
             let tex = decoded.map(|img| {
-                ctx.load_texture(
-                    format!("thumb_{path}"),
-                    img,
-                    egui::TextureOptions::LINEAR,
-                )
+                ctx.load_texture(format!("thumb_{path}"), img, egui::TextureOptions::LINEAR)
             });
             self.thumb_textures.insert(path, tex);
         }
@@ -1436,7 +1432,11 @@ impl App {
                 ui.add_space(12.0);
                 ui.label(bold_text(tr.heading_drop_epub, 18.0, palette.ink));
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new(tr.drop_hint).size(13.0).color(palette.muted));
+                ui.label(
+                    egui::RichText::new(tr.drop_hint)
+                        .size(13.0)
+                        .color(palette.muted),
+                );
                 ui.add_space(18.0);
                 let open_label = format!("{}…", tr.btn_open_epub);
                 if ui
@@ -1503,9 +1503,10 @@ impl App {
                 let avail_h = ui.available_height();
                 let preview_max_w = (inner_w - 40.0).clamp(160.0, 260.0);
                 let preview_max_h = (avail_h * 0.54).clamp(140.0, 340.0);
-                let selected_asset = self.selected_image_path.as_deref().and_then(|sel| {
-                    self.cached_images.iter().find(|a| a.archive_path == sel)
-                });
+                let selected_asset = self
+                    .selected_image_path
+                    .as_deref()
+                    .and_then(|sel| self.cached_images.iter().find(|a| a.archive_path == sel));
 
                 ui.vertical_centered(|ui| {
                     let frame_rect_min_h = preview_max_h.min(260.0);
@@ -1565,7 +1566,10 @@ impl App {
                             palette.muted,
                         );
                         ui.painter().galley(
-                            egui::pos2(rect.center().x - g.size().x * 0.5, icon_rect.bottom() + 8.0),
+                            egui::pos2(
+                                rect.center().x - g.size().x * 0.5,
+                                icon_rect.bottom() + 8.0,
+                            ),
                             g,
                             palette.muted,
                         );
@@ -1686,11 +1690,8 @@ impl App {
                             } else {
                                 card_border
                             };
-                            ui.painter().rect_filled(
-                                card_rect,
-                                egui::CornerRadius::ZERO,
-                                card_bg,
-                            );
+                            ui.painter()
+                                .rect_filled(card_rect, egui::CornerRadius::ZERO, card_bg);
                             ui.painter().rect_stroke(
                                 card_rect,
                                 egui::CornerRadius::ZERO,
@@ -1748,7 +1749,8 @@ impl App {
                                     card_rect.bottom(),
                                 ),
                             );
-                            let select_id = ui.id().with(("img_card_select", &asset.archive_path));
+                            let select_id =
+                                ui.scope_id().with(("img_card_select", &asset.archive_path));
                             let select_resp =
                                 ui.interact(left_rect, select_id, egui::Sense::click());
                             if select_resp.hovered() {
@@ -1784,15 +1786,9 @@ impl App {
                                 let aspect = if nat.y > 0.0 { nat.x / nat.y } else { 1.0 };
                                 let box_aspect = thumb_rect.width() / thumb_rect.height();
                                 let draw_size = if aspect > box_aspect {
-                                    egui::vec2(
-                                        thumb_rect.width(),
-                                        thumb_rect.width() / aspect,
-                                    )
+                                    egui::vec2(thumb_rect.width(), thumb_rect.width() / aspect)
                                 } else {
-                                    egui::vec2(
-                                        thumb_rect.height() * aspect,
-                                        thumb_rect.height(),
-                                    )
+                                    egui::vec2(thumb_rect.height() * aspect, thumb_rect.height())
                                 };
                                 let img_rect =
                                     egui::Rect::from_center_size(thumb_rect.center(), draw_size);
@@ -1800,7 +1796,8 @@ impl App {
                                     egui::pos2(0.0, 0.0),
                                     egui::pos2(1.0, 1.0),
                                 );
-                                ui.painter().image(tex.id(), img_rect, uv, egui::Color32::WHITE);
+                                ui.painter()
+                                    .image(tex.id(), img_rect, uv, egui::Color32::WHITE);
                             } else {
                                 paint_file_image_icon(
                                     ui.painter(),
@@ -1881,29 +1878,33 @@ impl App {
                             );
                             let remove_resp = ui.interact(
                                 remove_rect,
-                                ui.id().with(("img_remove", &asset.archive_path)),
+                                ui.scope_id().with(("img_remove", &asset.archive_path)),
                                 egui::Sense::click(),
                             );
                             let rem_hovered = remove_resp.hovered();
                             ui.painter().rect_filled(
                                 remove_rect,
                                 egui::CornerRadius::ZERO,
-                                if rem_hovered { card_btn_hover_bg } else { card_bg },
+                                if rem_hovered {
+                                    card_btn_hover_bg
+                                } else {
+                                    card_bg
+                                },
                             );
                             ui.painter().rect_stroke(
                                 remove_rect,
                                 egui::CornerRadius::ZERO,
                                 egui::Stroke::new(
                                     1.0_f32,
-                                    if rem_hovered { primary_fg } else { card_btn_border },
+                                    if rem_hovered {
+                                        primary_fg
+                                    } else {
+                                        card_btn_border
+                                    },
                                 ),
                                 egui::StrokeKind::Inside,
                             );
-                            paint_trash_icon(
-                                ui.painter(),
-                                remove_rect.shrink(7.0),
-                                primary_fg,
-                            );
+                            paint_trash_icon(ui.painter(), remove_rect.shrink(7.0), primary_fg);
                             if rem_hovered {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                             }
@@ -1939,21 +1940,29 @@ impl App {
                                 );
                                 let sc_resp = ui.interact(
                                     sc_rect,
-                                    ui.id().with(("img_set_cover", &asset.archive_path)),
+                                    ui.scope_id().with(("img_set_cover", &asset.archive_path)),
                                     egui::Sense::click(),
                                 );
                                 let sc_hovered = sc_resp.hovered();
                                 ui.painter().rect_filled(
                                     sc_rect,
                                     egui::CornerRadius::ZERO,
-                                    if sc_hovered { card_btn_hover_bg } else { card_bg },
+                                    if sc_hovered {
+                                        card_btn_hover_bg
+                                    } else {
+                                        card_bg
+                                    },
                                 );
                                 ui.painter().rect_stroke(
                                     sc_rect,
                                     egui::CornerRadius::ZERO,
                                     egui::Stroke::new(
                                         1.0_f32,
-                                        if sc_hovered { primary_fg } else { card_btn_border },
+                                        if sc_hovered {
+                                            primary_fg
+                                        } else {
+                                            card_btn_border
+                                        },
                                     ),
                                     egui::StrokeKind::Inside,
                                 );

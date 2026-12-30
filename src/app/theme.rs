@@ -10,6 +10,7 @@ pub struct AppIcons {
     pub add_files: egui::TextureHandle,
     pub clear: egui::TextureHandle,
     pub folder: egui::TextureHandle,
+    #[allow(dead_code)]
     pub preview: egui::TextureHandle,
     pub compress: egui::TextureHandle,
     pub layout: egui::TextureHandle,
@@ -311,6 +312,7 @@ pub fn eink_visuals(theme: AppTheme) -> egui::Visuals {
 /// mirroring `src/preview/themeTokens.ts` without altering the top bar visuals.
 #[derive(Clone, Copy, Debug)]
 pub struct WorkspacePalette {
+    #[allow(dead_code)]
     pub is_dark: bool,
     pub bg: egui::Color32,
     pub subtle_bg: egui::Color32,
@@ -421,27 +423,51 @@ pub fn paint_image_plus_icon(p: &egui::Painter, rect: egui::Rect, color: egui::C
         egui::pos2(b.right() - b.width() * 0.14, b.bottom()),
     );
     // Top, left, bottom, right edges (leaving gap top-right for plus badge)
-    p.line_segment([frame.left_top(), egui::pos2(frame.center().x + 0.5, frame.top())], s);
+    p.line_segment(
+        [
+            frame.left_top(),
+            egui::pos2(frame.center().x + 0.5, frame.top()),
+        ],
+        s,
+    );
     p.line_segment([frame.left_top(), frame.left_bottom()], s);
     p.line_segment([frame.left_bottom(), frame.right_bottom()], s);
-    p.line_segment([egui::pos2(frame.right(), frame.center().y), frame.right_bottom()], s);
+    p.line_segment(
+        [
+            egui::pos2(frame.right(), frame.center().y),
+            frame.right_bottom(),
+        ],
+        s,
+    );
     // Tiny sun dot
     p.circle_filled(
-        egui::pos2(frame.left() + frame.width() * 0.32, frame.top() + frame.height() * 0.34),
+        egui::pos2(
+            frame.left() + frame.width() * 0.32,
+            frame.top() + frame.height() * 0.34,
+        ),
         1.1,
         color,
     );
     // Mountain zig-zag
     let m1 = egui::pos2(frame.left() + 1.0, frame.bottom() - 1.5);
-    let m2 = egui::pos2(frame.left() + frame.width() * 0.42, frame.top() + frame.height() * 0.56);
+    let m2 = egui::pos2(
+        frame.left() + frame.width() * 0.42,
+        frame.top() + frame.height() * 0.56,
+    );
     let m3 = egui::pos2(frame.right() - 1.0, frame.bottom() - 1.5);
     p.line_segment([m1, m2], s);
     p.line_segment([m2, m3], s);
     // Plus badge at top-right
     let pc = egui::pos2(b.right() - 2.0, b.top() + 2.2);
     let pr = 2.4_f32;
-    p.line_segment([egui::pos2(pc.x - pr, pc.y), egui::pos2(pc.x + pr, pc.y)], s);
-    p.line_segment([egui::pos2(pc.x, pc.y - pr), egui::pos2(pc.x, pc.y + pr)], s);
+    p.line_segment(
+        [egui::pos2(pc.x - pr, pc.y), egui::pos2(pc.x + pr, pc.y)],
+        s,
+    );
+    p.line_segment(
+        [egui::pos2(pc.x, pc.y - pr), egui::pos2(pc.x, pc.y + pr)],
+        s,
+    );
 }
 
 /// Paints a crisp Lucide-style `Trash2` icon.
@@ -488,8 +514,20 @@ pub fn paint_trash_icon(p: &egui::Painter, rect: egui::Rect, color: egui::Color3
     // Inner slats
     let sy0 = lid_y + h * 0.20;
     let sy1 = bot - h * 0.18;
-    p.line_segment([egui::pos2(c.x - w * 0.14, sy0), egui::pos2(c.x - w * 0.14, sy1)], s);
-    p.line_segment([egui::pos2(c.x + w * 0.14, sy0), egui::pos2(c.x + w * 0.14, sy1)], s);
+    p.line_segment(
+        [
+            egui::pos2(c.x - w * 0.14, sy0),
+            egui::pos2(c.x - w * 0.14, sy1),
+        ],
+        s,
+    );
+    p.line_segment(
+        [
+            egui::pos2(c.x + w * 0.14, sy0),
+            egui::pos2(c.x + w * 0.14, sy1),
+        ],
+        s,
+    );
 }
 
 /// Paints a crisp Lucide-style `Check` icon.
@@ -565,12 +603,7 @@ pub fn paint_arrow_down_icon(p: &egui::Painter, rect: egui::Rect, color: egui::C
 pub fn paint_file_image_icon(p: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
     let s = egui::Stroke::new(1.2_f32, color);
     let b = rect.shrink(rect.width().min(rect.height()) * 0.16);
-    p.rect_stroke(
-        b,
-        egui::CornerRadius::ZERO,
-        s,
-        egui::StrokeKind::Inside,
-    );
+    p.rect_stroke(b, egui::CornerRadius::ZERO, s, egui::StrokeKind::Inside);
     p.circle_filled(
         egui::pos2(b.left() + b.width() * 0.32, b.top() + b.height() * 0.32),
         (b.width() * 0.09).max(1.0),
@@ -615,11 +648,41 @@ pub fn paint_code_icon(p: &egui::Painter, rect: egui::Rect, color: egui::Color32
     let c = rect.center();
     let w = rect.width().min(rect.height()) * 0.42;
     let h = w * 0.62;
-    p.line_segment([egui::pos2(c.x - w, c.y), egui::pos2(c.x - w * 0.45, c.y - h)], s);
-    p.line_segment([egui::pos2(c.x - w, c.y), egui::pos2(c.x - w * 0.45, c.y + h)], s);
-    p.line_segment([egui::pos2(c.x + w, c.y), egui::pos2(c.x + w * 0.45, c.y - h)], s);
-    p.line_segment([egui::pos2(c.x + w, c.y), egui::pos2(c.x + w * 0.45, c.y + h)], s);
-    p.line_segment([egui::pos2(c.x - w * 0.14, c.y + h), egui::pos2(c.x + w * 0.14, c.y - h)], s);
+    p.line_segment(
+        [
+            egui::pos2(c.x - w, c.y),
+            egui::pos2(c.x - w * 0.45, c.y - h),
+        ],
+        s,
+    );
+    p.line_segment(
+        [
+            egui::pos2(c.x - w, c.y),
+            egui::pos2(c.x - w * 0.45, c.y + h),
+        ],
+        s,
+    );
+    p.line_segment(
+        [
+            egui::pos2(c.x + w, c.y),
+            egui::pos2(c.x + w * 0.45, c.y - h),
+        ],
+        s,
+    );
+    p.line_segment(
+        [
+            egui::pos2(c.x + w, c.y),
+            egui::pos2(c.x + w * 0.45, c.y + h),
+        ],
+        s,
+    );
+    p.line_segment(
+        [
+            egui::pos2(c.x - w * 0.14, c.y + h),
+            egui::pos2(c.x + w * 0.14, c.y - h),
+        ],
+        s,
+    );
 }
 
 /// Visual style parameters for [`workspace_icon_button`].
@@ -745,11 +808,7 @@ pub fn workspace_outline_button(
     let label_owned = label.to_string();
     let enabled = style.enabled;
     resp.widget_info(move || {
-        egui::WidgetInfo::labeled(
-            egui::accesskit::Role::Button,
-            enabled,
-            label_owned.clone(),
-        )
+        egui::WidgetInfo::labeled(egui::accesskit::Role::Button, enabled, label_owned.clone())
     });
     if hovered {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -795,11 +854,7 @@ pub fn workspace_ghost_button(
     }
     let label_owned = label.to_string();
     resp.widget_info(move || {
-        egui::WidgetInfo::labeled(
-            egui::accesskit::Role::Button,
-            true,
-            label_owned.clone(),
-        )
+        egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, label_owned.clone())
     });
     resp
 }
@@ -840,4 +895,3 @@ pub fn workspace_text_edit(
     })
     .inner
 }
-
