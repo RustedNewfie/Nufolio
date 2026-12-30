@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.2.0] - Unreleased
 
 ### Changed
-- **Hybrid build logging in `scripts/build-universal.sh`** (unified across the Nu* companion apps): by default the script prints concise progress — version, per-variant architectures (`lipo -archs`), ad-hoc signing/verification, DMG paths, sizes and SHA-256 — and suppresses tool chatter from `rustup`/`cargo`/`sips`/`iconutil`/`codesign`/`hdiutil`, including `hdiutil` deprecation warnings (captured output is replayed, deprecation lines stripped, only on failure). `VERBOSE=1 bash scripts/build-universal.sh` shows all tool output exactly as emitted. Build behaviour, commands and produced DMGs are unchanged.
+- **Hybrid build logging in `scripts/build-universal.sh`** (unified across the Nu* companion apps): by default the script prints concise progress — version, per-variant architectures (`lipo -archs`), ad-hoc signing/verification, DMG paths, sizes and SHA-256 — plus cargo's per-crate `Compiling` lines streamed live under each architecture (`aarch64-apple-darwin` / `x86_64-apple-darwin`) heading, and suppresses other tool chatter from `rustup`/`cargo`/`sips`/`iconutil`/`codesign`/`hdiutil`, including `hdiutil` deprecation warnings (captured output is replayed, deprecation lines stripped, only on failure). `VERBOSE=1 bash scripts/build-universal.sh` shows all tool output exactly as emitted. Build behaviour, commands and produced DMGs are unchanged.
 - Bumped version from `0.1.0` to `0.2.0` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.2.0 (660×440) from scratch from the shared companion template.
 
 ## [0.1.0] - 2026-12-29
