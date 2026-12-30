@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.2.0] - Unreleased
 
+### Added
+- **Background thumbnail decoder and workspace theme tokens:** image-inventory thumbnails are decoded on a bounded single background thread (UI stays responsive while cards populate), and workspace colors come from shared `WorkspacePalette` theme tokens in `src/app/theme.rs` for Paper/Inverted consistency.
+
+### Fixed
+- **CI repair (2026-12-30):** applied `cargo fmt`, restored the full cross-platform `package-lock.json` matching `package.json` 0.2.0 (it had regressed to the truncated 0.0.8 lockfile, breaking `npm ci`), and bumped `zbus` 5.19.0→5.19.2 / `zvariant` 5.15.1→5.15.2 in `Cargo.lock` for RUSTSEC-2026-0740/0741, matching the companion apps.
+
 ### Changed
 - **Hybrid build logging in `scripts/build-universal.sh`** (unified across the Nu* companion apps): by default the script prints concise progress — version, per-variant architectures (`lipo -archs`), ad-hoc signing/verification, DMG paths, sizes and SHA-256 — plus cargo's per-crate `Compiling` lines streamed live under each architecture (`aarch64-apple-darwin` / `x86_64-apple-darwin`) heading, and suppresses other tool chatter from `rustup`/`cargo`/`sips`/`iconutil`/`codesign`/`hdiutil`, including `hdiutil` deprecation warnings (captured output is replayed, deprecation lines stripped, only on failure). `VERBOSE=1 bash scripts/build-universal.sh` shows all tool output exactly as emitted. Build behaviour, commands and produced DMGs are unchanged.
 - Bumped version from `0.1.0` to `0.2.0` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.2.0 (660×440) from scratch from the shared companion template.

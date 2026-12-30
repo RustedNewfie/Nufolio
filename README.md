@@ -26,6 +26,7 @@ A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/
   - Adaptive handling of Dublin Core elements (`dc:title`, `dc:creator`, `dc:contributor`, `dc:language`, `dc:identifier`, `dc:publisher`, `dc:date`, `dc:subject`, `dc:description`, `dc:rights`), EPUB 3 refinements (`refines`, `property`, `scheme`), mandatory `dcterms:modified` UTC timestamps, EPUB 3 collections/series, EPUB 2 `calibre:series` / `opf:*` attributes, ordered **Metadata tags** table (Sigil-style human-readable labels such as Title/Creator/File As/Role with the raw tag on hover, `dc:identifier` kept raw, language and MARC role codes annotated e.g. `pl` → Polish, `aut` → Author, without changing the stored code) with Sigil-style **Add Metadata** / **Add Property** pickers (28 elements, 8 properties, descriptions in all 44 languages; click toggles multi-select `[x]`, OK adds every checked item in one undo step) and editable attribute sub-rows, and live **OPF XML** preview.
 - **Cover Preview & Image Manager:**
   - Prominent cover preview in the main window.
+  - Image-inventory thumbnails decode on a bounded background thread, so the UI stays responsive while cards populate; workspace colors use shared theme tokens for Paper/Inverted consistency.
   - Choose the active cover from any image inside the EPUB (manifest-tracked or orphan).
   - Add new PNG, JPEG, WebP, GIF, SVG, SVGZ, or AVIF images with automatic collision-free manifest IDs and paths.
   - Remove any image from the EPUB with XHTML reference counting and automatic cover pointer cleanup.
