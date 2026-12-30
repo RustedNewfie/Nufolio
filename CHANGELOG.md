@@ -4,7 +4,10 @@ All notable changes to **Nufolio - EPUB Metadata & Cover Editor** are documented
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-30
+
+### Changed
+- **Release asset parity:** releases now publish 15 files like the companion apps — 7 binaries, a per-file `*.sha256` checksum for each, and `SHA256SUMS.txt`.
 
 ### Added
 - **Background thumbnail decoder and workspace theme tokens:** image-inventory thumbnails are decoded on a bounded single background thread (UI stays responsive while cards populate), and workspace colors come from shared `WorkspacePalette` theme tokens in `src/app/theme.rs` for Paper/Inverted consistency.

@@ -41,7 +41,7 @@ Requires Rust **1.96+** and the system development libraries `libgtk-3-dev`, `li
 bash scripts/build-appimage.sh
 ```
 
-Verify downloads against `SHA256SUMS.txt` published with each release.
+Verify downloads against the per-file `*.sha256` checksum or `SHA256SUMS.txt` published with each release (15 files per release: 7 binaries + 7 per-file checksums + `SHA256SUMS.txt`).
 
 ## 2. Opening an EPUB
 
