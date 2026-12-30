@@ -14,7 +14,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file per window (via button, drag-and-drop, or the OS **Open With** / file-association entry — Finder/Explorer/file manager, including cold launch on macOS; selecting several EPUBs opens each in its own Nufolio instance/window), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **lazy streaming entries** (media stored, text at DEFLATE level 9).
 
-> **v0.2.0 (unreleased; latest published download is v0.1.0):** Upcoming release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.2.0 (latest published release, 2026-12-30):** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -55,7 +55,7 @@ The editor works directly on the book's OPF package document with Sigil-compatib
 
 ## Installation (pre-built downloads)
 
-Download the latest published release (**v0.1.0**; the `0.2.0` artifact names below are the upcoming release) from [GitHub Releases](https://github.com/RustedNewfie/Nufolio/releases/latest) and verify it against `SHA256SUMS.txt` published with each release. See [USER_GUIDE.md](USER_GUIDE.md) for full step-by-step instructions.
+Download the latest published release (**v0.2.0**) from [GitHub Releases](https://github.com/RustedNewfie/Nufolio/releases/latest) — 15 files per release (7 binaries, per-file `*.sha256` checksums, and `SHA256SUMS.txt`) — and verify downloads against the per-file `*.sha256` or `SHA256SUMS.txt`. See [USER_GUIDE.md](USER_GUIDE.md) for full step-by-step instructions.
 
 - **macOS:** open the `.dmg` (`universal`, `apple-silicon`, or `intel`) and drag **Nufolio.app** into **Applications**. The app is ad-hoc signed, so Gatekeeper may block the first launch: on macOS 15+ use **System Settings → Privacy & Security → Open Anyway** (the old right-click → **Open** shortcut no longer bypasses Gatekeeper), or run `xattr -dr com.apple.quarantine /Applications/Nufolio.app` in Terminal.
 - **Windows 11/10 (x64):** run the Inno Setup `.exe` installer (unsigned — SmartScreen: **More info** → **Run anyway**) or extract the portable `.zip`.
