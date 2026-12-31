@@ -308,3 +308,20 @@ fn imp16_rejects_excessive_opf_attributes_and_invalid_raw_section_chars() {
     doc.spine_raw = "<spine><itemref idref=\"ch1\"/>\u{0007}</spine>".to_string();
     assert!(serialize_opf_document(&doc).is_err());
 }
+
+#[test]
+fn aud13_unknown_xml_entity_reports_entity_and_position() {
+    let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:test</dc:identifier>
+    <dc:description>Hello&nbsp;world</dc:description>
+  </metadata>
+  <manifest/>
+  <spine/>
+</package>"#;
+    let err = parse_opf_document(xml.as_bytes()).unwrap_err().to_string();
+    assert!(err.contains("&nbsp;"), "expected entity name in: {err}");
+    assert!(err.contains("byte "), "expected byte position in: {err}");
+}
+

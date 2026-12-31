@@ -1,7 +1,8 @@
 use nufolio_epub_editor::{
     cover::{
         build_image_inventory, extract_document_references, next_unique_image_location,
-        next_unique_manifest_id, preview_image_limits, sniff_image_media_type, MAX_IMAGE_DIMENSION,
+        next_unique_manifest_id, preview_image_limits, sniff_image_media_type,
+        validate_imported_image, MAX_IMAGE_DIMENSION,
     },
     metadata::parse_opf_document,
     types::{checked_resolve_opf_href, is_safe_zip_path, percent_decode_path, resolve_opf_href},
@@ -265,3 +266,37 @@ fn imp10_extract_document_references_recovers_from_unclosed_style_comment_or_quo
     let refs_quote = extract_document_references("OEBPS/text/ch1.xhtml", unclosed_quote);
     assert_eq!(refs_quote, vec!["OEBPS/images/cover.png".to_string()]);
 }
+
+#[test]
+fn aud11_12_14_svg_root_notation_uri_schemes_and_dot_filenames() {
+    let ns_svg = br#"<svg:svg xmlns:svg="http://www.w3.org/2000/svg"></svg:svg>"#;
+    assert_eq!(sniff_image_media_type(ns_svg), Some("image/svg+xml"));
+    assert!(validate_imported_image("image/svg+xml", ns_svg).is_ok());
+
+    let multi_root = br#"<svg xmlns="http://www.w3.org/2000/svg"/><svg/>"#;
+    assert!(validate_imported_image("image/svg+xml", multi_root).is_err());
+
+    let ext_notation =
+        br#"<!DOCTYPE svg [ <!NOTATION n SYSTEM "http://example.com/x"> ]><svg/>"#;
+    assert!(validate_imported_image("image/svg+xml", ext_notation).is_err());
+
+    let xhtml = concat!(
+        r#"<html><body>"#,
+        r#"<img src="DATA:image/png;base64,AAA"/>"#,
+        r#"<a href="MAILTO:a@example.com">x</a>"#,
+        r#"<a href="JavaScript:void(0)">y</a>"#,
+        r#"<img src="../images/real.png"/>"#,
+        r#"</body></html>"#,
+    );
+    assert_eq!(
+        extract_document_references("OEBPS/text/ch1.xhtml", xhtml),
+        vec!["OEBPS/images/real.png".to_string()]
+    );
+
+    let opf = make_opf();
+    let entries = BTreeMap::new();
+    let (href, archive_path) = next_unique_image_location("OEBPS/content.opf", &opf, &entries, "..png");
+    assert_eq!(href, "images/image.png");
+    assert_eq!(archive_path, "OEBPS/images/image.png");
+}
+

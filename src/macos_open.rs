@@ -21,6 +21,7 @@ use objc2_foundation::{
     NSString,
 };
 use std::{
+    panic::{catch_unwind, AssertUnwindSafe},
     path::PathBuf,
     sync::{Mutex, OnceLock},
 };
@@ -29,6 +30,8 @@ use std::{
 const K_CORE_EVENT_CLASS: u32 = 0x6165_7674; // 'aevt'
 const K_AE_OPEN_DOCUMENTS: u32 = 0x6f64_6f63; // 'odoc'
 const KEY_DIRECT_OBJECT: u32 = 0x2d2d_2d2d; // '----'
+
+const MAX_PENDING_PATHS: usize = 256;
 
 static PENDING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static REPAINT_CTX: OnceLock<egui::Context> = OnceLock::new();
@@ -47,29 +50,34 @@ pub fn set_repaint_ctx(ctx: egui::Context) {
     let _ = REPAINT_CTX.set(ctx);
 }
 
-fn is_epub_path(path: &std::path::Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
-}
-
 fn queue_path(path: PathBuf) {
-    if !is_epub_path(&path) {
+    if !crate::open_instances::is_epub_path(&path) {
         eprintln!(
             "nufolio: ignoring non-EPUB file from macOS open event: {}",
             path.display()
         );
         return;
     }
-    {
+    let queued = {
         let mut queue = PENDING.lock().unwrap_or_else(|e| {
             eprintln!("nufolio: macOS open queue mutex was poisoned; recovering");
             e.into_inner()
         });
-        queue.push(path);
-    }
-    if let Some(ctx) = REPAINT_CTX.get() {
-        ctx.request_repaint();
+        if queue.len() >= MAX_PENDING_PATHS {
+            eprintln!(
+                "nufolio: macOS open queue full ({MAX_PENDING_PATHS}); dropping {}",
+                path.display()
+            );
+            false
+        } else {
+            queue.push(path);
+            true
+        }
+    };
+    if queued {
+        if let Some(ctx) = REPAINT_CTX.get() {
+            ctx.request_repaint();
+        }
     }
 }
 
@@ -92,14 +100,16 @@ define_class!(
     impl OpenDocumentsHandler {
         #[unsafe(method(willFinishLaunching:))]
         fn will_finish_launching(&self, _notification: &NSNotification) {
-            // Cold launch: AppKit decides open-documents dispatch during
-            // finishLaunching, before App::new runs. Re-register the Apple
-            // Event handler now and give winit's delegate the
-            // application:openFiles:/openFile: methods it lacks, so the
-            // queued odoc event is claimed instead of showing
-            // "cannot open files in the ... format".
-            install_ae_handler();
-            inject_delegate_open_methods();
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                // Cold launch: AppKit decides open-documents dispatch during
+                // finishLaunching, before App::new runs. Re-register the Apple
+                // Event handler now and give winit's delegate the
+                // application:openFiles:/openFile: methods it lacks, so the
+                // queued odoc event is claimed instead of showing
+                // "cannot open files in the ... format".
+                install_ae_handler();
+                inject_delegate_open_methods();
+            }));
         }
 
         #[unsafe(method(handleOpenDocuments:withReplyEvent:))]
@@ -108,25 +118,27 @@ define_class!(
             event: &NSAppleEventDescriptor,
             _reply: &NSAppleEventDescriptor,
         ) {
-            let Some(direct) = event.paramDescriptorForKeyword(KEY_DIRECT_OBJECT) else {
-                return;
-            };
-            let count = direct.numberOfItems();
-            if count == 0 {
-                // Single file sent as a bare descriptor instead of a list.
-                if let Some(path) = descriptor_path(&direct) {
-                    queue_path(path);
-                }
-                return;
-            }
-            // Apple Event lists are 1-based.
-            for index in 1..=count {
-                if let Some(item) = direct.descriptorAtIndex(index) {
-                    if let Some(path) = descriptor_path(&item) {
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                let Some(direct) = event.paramDescriptorForKeyword(KEY_DIRECT_OBJECT) else {
+                    return;
+                };
+                let count = direct.numberOfItems();
+                if count == 0 {
+                    // Single file sent as a bare descriptor instead of a list.
+                    if let Some(path) = descriptor_path(&direct) {
                         queue_path(path);
                     }
+                    return;
                 }
-            }
+                // Apple Event lists are 1-based.
+                for index in 1..=count {
+                    if let Some(item) = direct.descriptorAtIndex(index) {
+                        if let Some(path) = descriptor_path(&item) {
+                            queue_path(path);
+                        }
+                    }
+                }
+            }));
         }
     }
 );
@@ -158,35 +170,40 @@ extern "C" fn delegate_open_files(
     _app: &AnyObject,
     filenames: *const AnyObject,
 ) {
-    if filenames.is_null() {
-        return;
-    }
-    let (Some(ns_array_cls), Some(ns_string_cls)) =
-        (AnyClass::get(c"NSArray"), AnyClass::get(c"NSString"))
-    else {
-        return;
-    };
-    // SAFETY: checked non-null and verified class membership via isKindOfClass:
-    // before reading count/elements or dereferencing as NSString.
-    unsafe {
-        let is_array: Bool = msg_send![filenames, isKindOfClass: ns_array_cls];
-        if !is_array.as_bool() {
-            eprintln!("nufolio: application:openFiles: received non-NSArray payload");
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if filenames.is_null() {
             return;
         }
-        let count: usize = msg_send![filenames, count];
-        for index in 0..count {
-            let item: *const AnyObject = msg_send![filenames, objectAtIndex: index];
-            if item.is_null() {
-                continue;
+        let (Some(ns_array_cls), Some(ns_string_cls)) =
+            (AnyClass::get(c"NSArray"), AnyClass::get(c"NSString"))
+        else {
+            return;
+        };
+        // SAFETY: checked non-null and verified class membership via isKindOfClass:
+        // before reading count/elements or dereferencing as NSString.
+        unsafe {
+            let is_array: Bool = msg_send![filenames, isKindOfClass: ns_array_cls];
+            if !is_array.as_bool() {
+                eprintln!("nufolio: application:openFiles: received non-NSArray payload");
+                return;
             }
-            let is_string: Bool = msg_send![item, isKindOfClass: ns_string_cls];
-            if !is_string.as_bool() {
-                continue;
+            let count: usize = msg_send![filenames, count];
+            for index in 0..count {
+                let item: *const AnyObject = msg_send![filenames, objectAtIndex: index];
+                if item.is_null() {
+                    continue;
+                }
+                let is_string: Bool = msg_send![item, isKindOfClass: ns_string_cls];
+                if !is_string.as_bool() {
+                    continue;
+                }
+                let ns_str: &NSString = &*(item as *const NSString);
+                queue_path(PathBuf::from(ns_str.to_string()));
             }
-            let ns_str: &NSString = &*(item as *const NSString);
-            queue_path(PathBuf::from(ns_str.to_string()));
         }
+    }));
+    if result.is_err() {
+        eprintln!("nufolio: panic caught inside application:openFiles: callback");
     }
 }
 
@@ -197,26 +214,32 @@ extern "C" fn delegate_open_file(
     _app: &AnyObject,
     filename: *const AnyObject,
 ) -> Bool {
-    if filename.is_null() {
-        return Bool::NO;
-    }
-    let Some(ns_string_cls) = AnyClass::get(c"NSString") else {
-        return Bool::NO;
-    };
-    // SAFETY: checked non-null and verified NSString class membership.
-    unsafe {
-        let is_string: Bool = msg_send![filename, isKindOfClass: ns_string_cls];
-        if !is_string.as_bool() {
+    catch_unwind(AssertUnwindSafe(|| {
+        if filename.is_null() {
             return Bool::NO;
         }
-        let ns_str: &NSString = &*(filename as *const NSString);
-        let path = PathBuf::from(ns_str.to_string());
-        if !is_epub_path(&path) {
+        let Some(ns_string_cls) = AnyClass::get(c"NSString") else {
             return Bool::NO;
+        };
+        // SAFETY: checked non-null and verified NSString class membership.
+        unsafe {
+            let is_string: Bool = msg_send![filename, isKindOfClass: ns_string_cls];
+            if !is_string.as_bool() {
+                return Bool::NO;
+            }
+            let ns_str: &NSString = &*(filename as *const NSString);
+            let path = PathBuf::from(ns_str.to_string());
+            if !crate::open_instances::is_epub_path(&path) {
+                return Bool::NO;
+            }
+            queue_path(path);
         }
-        queue_path(path);
-    }
-    Bool::YES
+        Bool::YES
+    }))
+    .unwrap_or_else(|_| {
+        eprintln!("nufolio: panic caught inside application:openFile: callback");
+        Bool::NO
+    })
 }
 
 fn inject_delegate_open_methods() {

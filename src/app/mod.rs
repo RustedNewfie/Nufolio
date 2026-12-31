@@ -76,6 +76,22 @@ struct SaveProgress {
 struct ActiveSave {
     progress: Arc<SaveProgress>,
     rx: Receiver<EpubResult<(EpubBook, SaveReport)>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl ActiveSave {
+    fn take_and_join(&mut self) {
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for ActiveSave {
+    fn drop(&mut self) {
+        self.progress.cancel.store(true, Ordering::Relaxed);
+        self.take_and_join();
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -192,13 +208,15 @@ impl PreviewDecodeWorker {
         }
         let shared = Arc::clone(&self.shared);
         let tx = self.result_tx.clone();
-        self.thread = Some(std::thread::spawn(move || loop {
-            let job = {
-                let (lock, cvar) = &*shared;
-                let mut state = match lock.lock() {
-                    Ok(guard) => guard,
-                    Err(poisoned) => poisoned.into_inner(),
-                };
+        match std::thread::Builder::new()
+            .name("nufolio-preview".into())
+            .spawn(move || loop {
+                let job = {
+                    let (lock, cvar) = &*shared;
+                    let mut state = match lock.lock() {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
                 while !state.shutdown && state.next_job.is_none() {
                     state = match cvar.wait(state) {
                         Ok(guard) => guard,
@@ -221,7 +239,10 @@ impl PreviewDecodeWorker {
                 let _ = tx.send((job.generation, job.path, decode_result));
                 job.ctx.request_repaint();
             }
-        }));
+        }) {
+            Ok(handle) => self.thread = Some(handle),
+            Err(err) => eprintln!("nufolio: failed to spawn preview worker thread: {err}"),
+        }
     }
 
     fn submit(&mut self, path: String, bytes: Vec<u8>, ctx: egui::Context) -> PendingPreviewDecode {
@@ -255,16 +276,21 @@ impl PreviewDecodeWorker {
 
 impl Drop for PreviewDecodeWorker {
     fn drop(&mut self) {
-        let (lock, cvar) = &*self.shared;
-        let mut state = match lock.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        state.shutdown = true;
-        if let Some(pending) = state.next_job.take() {
-            pending.cancel.store(true, Ordering::Relaxed);
+        {
+            let (lock, cvar) = &*self.shared;
+            let mut state = match lock.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            state.shutdown = true;
+            if let Some(pending) = state.next_job.take() {
+                pending.cancel.store(true, Ordering::Relaxed);
+            }
+            cvar.notify_all();
         }
-        cvar.notify_all();
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -319,6 +345,7 @@ struct ThumbnailJob {
 struct ThumbnailWorkerShared {
     epoch: u64,
     queue: VecDeque<ThumbnailJob>,
+    queued_bytes: usize,
     shutdown: bool,
 }
 
@@ -349,34 +376,52 @@ impl ThumbnailWorker {
         }
         let shared = Arc::clone(&self.shared);
         let tx = self.result_tx.clone();
-        self.thread = Some(std::thread::spawn(move || loop {
-            let (job, current_epoch) = {
-                let (lock, cvar) = &*shared;
-                let mut state = match lock.lock() {
-                    Ok(guard) => guard,
-                    Err(poisoned) => poisoned.into_inner(),
-                };
-                while !state.shutdown && state.queue.is_empty() {
-                    state = match cvar.wait(state) {
+        match std::thread::Builder::new()
+            .name("nufolio-thumbs".into())
+            .spawn(move || loop {
+                let (job, current_epoch) = {
+                    let (lock, cvar) = &*shared;
+                    let mut state = match lock.lock() {
                         Ok(guard) => guard,
                         Err(poisoned) => poisoned.into_inner(),
                     };
+                    while !state.shutdown && state.queue.is_empty() {
+                        state = match cvar.wait(state) {
+                            Ok(guard) => guard,
+                            Err(poisoned) => poisoned.into_inner(),
+                        };
+                    }
+                    if state.shutdown {
+                        return;
+                    }
+                    let popped = state.queue.pop_front();
+                    if let Some(ref j) = popped {
+                        state.queued_bytes = state.queued_bytes.saturating_sub(j.bytes.len());
+                    }
+                    (popped, state.epoch)
+                };
+                let Some(job) = job else {
+                    continue;
+                };
+                if job.epoch != current_epoch {
+                    continue;
                 }
-                if state.shutdown {
-                    return;
-                }
-                (state.queue.pop_front(), state.epoch)
-            };
-            let Some(job) = job else {
-                continue;
-            };
-            if job.epoch != current_epoch {
-                continue;
-            }
-            let decoded = decode_thumbnail_color_image(&job.bytes);
-            let _ = tx.send((job.epoch, job.path, decoded));
-            job.ctx.request_repaint();
-        }));
+                let decoded = decode_thumbnail_color_image(&job.bytes);
+                let _ = tx.send((job.epoch, job.path, decoded));
+                job.ctx.request_repaint();
+            }) {
+            Ok(handle) => self.thread = Some(handle),
+            Err(err) => eprintln!("nufolio: failed to spawn thumbnail worker thread: {err}"),
+        }
+    }
+
+    fn queued_bytes(&self) -> usize {
+        let (lock, _) = &*self.shared;
+        let state = match lock.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        state.queued_bytes
     }
 
     fn submit(&mut self, path: String, bytes: Vec<u8>, ctx: egui::Context) {
@@ -386,6 +431,7 @@ impl ThumbnailWorker {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
+        state.queued_bytes = state.queued_bytes.saturating_add(bytes.len());
         state.queue.push_back(ThumbnailJob {
             epoch: self.epoch,
             path,
@@ -404,19 +450,26 @@ impl ThumbnailWorker {
         };
         state.epoch = self.epoch;
         state.queue.clear();
+        state.queued_bytes = 0;
     }
 }
 
 impl Drop for ThumbnailWorker {
     fn drop(&mut self) {
-        let (lock, cvar) = &*self.shared;
-        let mut state = match lock.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        state.shutdown = true;
-        state.queue.clear();
-        cvar.notify_all();
+        {
+            let (lock, cvar) = &*self.shared;
+            let mut state = match lock.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            state.shutdown = true;
+            state.queue.clear();
+            state.queued_bytes = 0;
+            cvar.notify_all();
+        }
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -716,6 +769,10 @@ impl App {
             .retain(|path, _| live.contains(path.as_str()));
         self.thumb_pending
             .retain(|path| live.contains(path.as_str()));
+        // Bump epoch so any in-flight decode for a deleted/replaced path
+        // cannot resurrect stale bytes after this refresh (AUD-04).
+        self.thumb_worker.reset();
+        self.thumb_pending.clear();
     }
 
     fn clear_pending_preview_decode(&mut self) {
@@ -914,20 +971,36 @@ impl App {
         let worker_progress = Arc::clone(&progress);
         let repaint_ctx = ctx.clone();
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let mut on_progress = |done: usize, total: usize| {
-                worker_progress.done.store(done, Ordering::Relaxed);
-                worker_progress.total.store(total, Ordering::Relaxed);
+        let handle = match std::thread::Builder::new()
+            .name("nufolio-save".into())
+            .spawn(move || {
+                let mut on_progress = |done: usize, total: usize| {
+                    worker_progress.done.store(done, Ordering::Relaxed);
+                    worker_progress.total.store(total, Ordering::Relaxed);
+                    repaint_ctx.request_repaint();
+                    !worker_progress.cancel.load(Ordering::Relaxed)
+                };
+                let result = book_clone
+                    .save_to_with_progress(&path, &prefs, &mut on_progress)
+                    .map(|report| (book_clone, report));
+                let _ = tx.send(result);
                 repaint_ctx.request_repaint();
-                !worker_progress.cancel.load(Ordering::Relaxed)
-            };
-            let result = book_clone
-                .save_to_with_progress(&path, &prefs, &mut on_progress)
-                .map(|report| (book_clone, report));
-            let _ = tx.send(result);
-            repaint_ctx.request_repaint();
+            }) {
+            Ok(h) => h,
+            Err(err) => {
+                let tr = self.lang.tr();
+                self.push_log(
+                    LogKind::Error,
+                    i18n::fill(tr.log_save_failed, &[("err", &err.to_string())]),
+                );
+                return;
+            }
+        };
+        self.active_save = Some(ActiveSave {
+            progress,
+            rx,
+            thread: Some(handle),
         });
-        self.active_save = Some(ActiveSave { progress, rx });
     }
 
     fn poll_active_save(&mut self, ctx: &egui::Context) {
@@ -936,7 +1009,9 @@ impl App {
         };
         match active.rx.try_recv() {
             Ok(Ok((saved_book, report))) => {
-                self.active_save = None;
+                if let Some(mut finished) = self.active_save.take() {
+                    finished.take_and_join();
+                }
                 let close_after = self.close_requested_while_saving;
                 self.close_requested_while_saving = false;
                 self.active_edit_field = None;
@@ -970,7 +1045,9 @@ impl App {
                 }
             }
             Ok(Err(err)) => {
-                self.active_save = None;
+                if let Some(mut finished) = self.active_save.take() {
+                    finished.take_and_join();
+                }
                 self.pending_action = None;
                 self.close_requested_while_saving = false;
                 self.active_edit_field = None;
@@ -988,7 +1065,9 @@ impl App {
                 ctx.request_repaint_after(Duration::from_millis(50));
             }
             Err(TryRecvError::Disconnected) => {
-                self.active_save = None;
+                if let Some(mut finished) = self.active_save.take() {
+                    finished.take_and_join();
+                }
                 self.pending_action = None;
                 self.close_requested_while_saving = false;
                 self.active_edit_field = None;
@@ -1050,6 +1129,7 @@ impl App {
                 Ok(id) => {
                     let msg = i18n::fill(self.lang.tr().log_image_added, &[("id", &id)]);
                     if let Some(item) = book.opf().manifest.iter().find(|i| i.id == id) {
+                        self.clear_pending_preview_decode();
                         self.selected_image_path =
                             Some(crate::types::resolve_opf_href(book.opf_path(), &item.href));
                         self.cover_texture = None;
@@ -1191,6 +1271,9 @@ impl App {
                 continue;
             }
             self.thumb_pending.remove(&path);
+            if !self.cached_images.iter().any(|a| a.archive_path == path) {
+                continue;
+            }
             let tex = decoded.map(|img| {
                 ctx.load_texture(format!("thumb_{path}"), img, egui::TextureOptions::LINEAR)
             });
@@ -1203,12 +1286,18 @@ impl App {
         if self.book.is_none() || self.cached_images.is_empty() {
             return;
         }
-        // Queue a modest batch per frame so large archives never stall the UI thread.
+        // Bound both in-flight jobs/bytes and total cached GPU textures so
+        // image-heavy archives cannot exhaust RAM or VRAM (AUD-03).
         const MAX_IN_FLIGHT: usize = 12;
-        if self.thumb_pending.len() >= MAX_IN_FLIGHT {
+        const MAX_THUMB_QUEUE_BYTES: usize = 32 * 1024 * 1024;
+        const MAX_THUMB_TEXTURES: usize = 256;
+        let gpu_textures = self.thumb_textures.values().filter(|v| v.is_some()).count();
+        if self.thumb_pending.len() >= MAX_IN_FLIGHT || gpu_textures >= MAX_THUMB_TEXTURES {
             return;
         }
         let mut to_queue = Vec::new();
+        let mut queued_bytes = self.thumb_worker.queued_bytes();
+        let remaining_slots = MAX_THUMB_TEXTURES.saturating_sub(gpu_textures);
         for asset in &self.cached_images {
             if self.thumb_textures.contains_key(&asset.archive_path)
                 || self.thumb_pending.contains(&asset.archive_path)
@@ -1223,21 +1312,43 @@ impl App {
                 self.thumb_textures.insert(asset.archive_path.clone(), None);
                 continue;
             }
+            if (!to_queue.is_empty() || queued_bytes > 0)
+                && queued_bytes.saturating_add(asset.size_bytes) > MAX_THUMB_QUEUE_BYTES
+            {
+                break;
+            }
+            queued_bytes = queued_bytes.saturating_add(asset.size_bytes);
             to_queue.push(asset.archive_path.clone());
-            if self.thumb_pending.len() + to_queue.len() >= MAX_IN_FLIGHT {
+            if self.thumb_pending.len() + to_queue.len() >= MAX_IN_FLIGHT
+                || to_queue.len() >= remaining_slots
+            {
                 break;
             }
         }
-        for path in to_queue {
-            let bytes = self
-                .book
-                .as_ref()
-                .and_then(|b| b.read_entry(&path).ok().flatten());
-            if let Some(bytes) = bytes {
-                self.thumb_pending.insert(path.clone());
-                self.thumb_worker.submit(path, bytes, ctx.clone());
-            } else {
-                self.thumb_textures.insert(path, None);
+        if to_queue.is_empty() {
+            return;
+        }
+        let entries = self
+            .book
+            .as_ref()
+            .map(|b| b.read_entries(&to_queue))
+            .unwrap_or_default();
+        for (path, read_result) in entries {
+            match read_result {
+                Ok(Some(bytes)) => {
+                    self.thumb_pending.insert(path.clone());
+                    self.thumb_worker.submit(path, bytes, ctx.clone());
+                }
+                Ok(None) => {
+                    self.thumb_textures.insert(path, None);
+                }
+                Err(err) => {
+                    self.push_log(
+                        LogKind::Error,
+                        format!("Thumbnail read failed for {path}: {err}"),
+                    );
+                    self.thumb_textures.insert(path, None);
+                }
             }
         }
     }
@@ -2525,7 +2636,13 @@ impl App {
                                                                     palette,
                                                                     label_id,
                                                                 );
+                                                                if resp.gained_focus() {
+                                                                    self.selected_entry_uid =
+                                                                        Some(*uid);
+                                                                }
                                                                 if resp.changed() {
+                                                                    self.selected_entry_uid =
+                                                                        Some(*uid);
                                                                     text_change = Some((
                                                                         idx,
                                                                         *uid,
@@ -3395,7 +3512,7 @@ impl eframe::App for App {
         let palette = WorkspacePalette::from_dark(self.prefs.theme.is_dark());
 
         egui::Panel::top("nufolio_header").show(ui, |ui| {
-            ui.add_enabled_ui(!modal_open, |ui| self.render_header(ui));
+            ui.add_enabled_ui(!ui_blocked, |ui| self.render_header(ui));
         });
 
         egui::Panel::bottom("nufolio_log")
@@ -3654,6 +3771,7 @@ mod tests {
                 cancel: AtomicBool::new(false),
             }),
             rx,
+            thread: None,
         });
         app.pending_action = Some(PendingBookAction::CloseBook);
         app.close_requested_while_saving = true;
@@ -3686,6 +3804,7 @@ mod tests {
                 cancel: AtomicBool::new(false),
             }),
             rx,
+            thread: None,
         });
         app.pending_action = Some(PendingBookAction::CloseBook);
         let report = SaveReport {
@@ -3743,5 +3862,30 @@ mod tests {
         assert_eq!(app.top_modal(), Some(TopModal::Settings));
         app.show_add_metadata = true;
         assert_eq!(app.top_modal(), Some(TopModal::AddMetadata));
+    }
+
+    #[test]
+    fn aud03_04_08_thumbnail_worker_resets_bytes_and_active_save_joins_cleanly() {
+        let mut worker = ThumbnailWorker::new();
+        let ctx = egui::Context::default();
+        worker.submit("a.png".into(), vec![0u8; 16], ctx);
+        worker.reset();
+        assert_eq!(worker.queued_bytes(), 0);
+        drop(worker);
+
+        let (tx, rx) = mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            drop(tx);
+        });
+        let active = ActiveSave {
+            progress: Arc::new(SaveProgress {
+                done: AtomicUsize::new(0),
+                total: AtomicUsize::new(1),
+                cancel: AtomicBool::new(false),
+            }),
+            rx,
+            thread: Some(handle),
+        };
+        drop(active);
     }
 }

@@ -10,7 +10,15 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    println!("cargo:rerun-if-env-changed=NUFOLIO_ALLOW_NO_WIN_RESOURCES");
     if let Err(err) = embed_windows_resources() {
+        let is_release = env::var("PROFILE").as_deref() == Ok("release");
+        let allow_skip = env::var("NUFOLIO_ALLOW_NO_WIN_RESOURCES").as_deref() == Ok("1");
+        if is_release && !allow_skip {
+            eprintln!("error: Windows resource embedding failed in release build: {err}");
+            eprintln!("note: Set NUFOLIO_ALLOW_NO_WIN_RESOURCES=1 to bypass this check.");
+            std::process::exit(1);
+        }
         println!("cargo:warning=Skipping Windows resource embedding: {err}");
     }
 }

@@ -31,7 +31,7 @@ run_quiet() {
   log_file="$(mktemp "${TMPDIR:-/tmp}/nufolio-build.XXXXXX")"
   "$@" >"$log_file" 2>&1 || status=$?
   if [[ "$status" -ne 0 ]]; then
-    filter_deprecations "$log_file" >&2
+    cat "$log_file" >&2
   fi
   rm -f "$log_file"
   return "$status"
@@ -58,7 +58,7 @@ run_cargo_build() {
     exit "${PIPESTATUS[0]}"
   ) || status=$?
   if [[ "$status" -ne 0 ]]; then
-    filter_deprecations "$log_file" | grep -Ev '^[[:space:]]*Compiling ' >&2 || true
+    grep -Ev '^[[:space:]]*Compiling ' "$log_file" >&2 || true
   fi
   rm -f "$log_file"
   return "$status"
@@ -131,13 +131,14 @@ hdiutil_clean() {
 
 detach_mounted() {
   local target="$1"
-  if [[ -n "$target" ]]; then
-    hdiutil_clean detach "$target" >/dev/null 2>&1 || {
-      hdiutil_clean detach -force "$target" >/dev/null 2>&1 || true
-      diskutil eject "$target" >/dev/null 2>&1 || true
-    }
+  if [[ -z "$target" ]]; then
+    return
   fi
-  if [[ -d "/Volumes/Nufolio" ]] || [[ -d "$target" ]]; then
+  hdiutil_clean detach "$target" >/dev/null 2>&1 || {
+    hdiutil_clean detach -force "$target" >/dev/null 2>&1 || true
+    diskutil eject "$target" >/dev/null 2>&1 || true
+  }
+  if [[ -d "$target" ]]; then
     hdiutil_clean detach "$target" >/dev/null 2>&1 || hdiutil_clean detach -force "$target" >/dev/null 2>&1 || true
   fi
 }
@@ -176,10 +177,6 @@ package_dmg() {
   local dmg="$dist_dir/Nufolio-$version-$variant.dmg"
 
   log "Packaging $variant: $app -> $dmg"
-
-  if [[ -d "/Volumes/Nufolio" ]]; then
-    detach_mounted "/Volumes/Nufolio" || true
-  fi
 
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   if [[ -f "$icns_path" ]]; then
@@ -320,9 +317,6 @@ PLIST
   if [[ -n "$attach_info" ]]; then
     attached_dev="$(echo "$attach_info" | awk '{print $1}')"
     vol_path="$(echo "$attach_info" | sed -E 's/^.*(\/Volumes\/.*)$/\1/')"
-  elif [[ -d "/Volumes/Nufolio" ]]; then
-    vol_path="/Volumes/Nufolio"
-    attached_dev="/Volumes/Nufolio"
   fi
 
   if [[ -n "$vol_path" ]]; then

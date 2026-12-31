@@ -58,3 +58,26 @@ fn bundle_path_detects_app_bundle_only() {
     assert_eq!(bundle_path(&p("/usr/local/bin/nufolio")), None);
     assert_eq!(bundle_path(&p("/opt/Nufolio/Contents/MacOS/nufolio")), None);
 }
+
+#[test]
+fn aud07_epub_args_accepts_hyphen_names_and_dedupes_canonical_paths() {
+    let dir = std::env::temp_dir().join(format!("nufolio-open-aud07-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let hyphen = dir.join("-book.epub");
+    let regular = dir.join("same.epub");
+    std::fs::write(&hyphen, b"x").unwrap();
+    std::fs::write(&regular, b"x").unwrap();
+    let dot_regular = dir.join(".").join("same.epub");
+    let (paths, is_instance) = epub_args(vec![
+        p("--"),
+        p(INSTANCE_FLAG),
+        hyphen.clone(),
+        regular.clone(),
+        dot_regular,
+    ]);
+    assert!(!is_instance, "marker after -- must not be treated as flag");
+    assert_eq!(paths, vec![hyphen, regular]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+

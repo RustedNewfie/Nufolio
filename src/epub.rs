@@ -270,6 +270,20 @@ impl EpubBook {
         let mut archive = None;
         self.read_entry_with_archive(&mut archive, path)
     }
+    /// Reads multiple entries in one pass, reusing a single open `ZipArchive`
+    /// handle instead of reopening the file per entry (AUD-03).
+    pub(crate) fn read_entries(&self, paths: &[String]) -> Vec<(String, Result<Option<Vec<u8>>>)> {
+        let mut archive = None;
+        paths
+            .iter()
+            .map(|path| {
+                (
+                    path.clone(),
+                    self.read_entry_with_archive(&mut archive, path),
+                )
+            })
+            .collect()
+    }
     /// Internal reader that reuses a single open `ZipArchive` across loops (RV-03).
     fn read_entry_with_archive(
         &self,
@@ -791,11 +805,23 @@ impl EpubBook {
                 ),
             });
         }
-        let current_total: u64 = self.entries.values().map(EntryData::size).sum();
-        if current_total.saturating_add(bytes.len() as u64) > MAX_TOTAL_UNCOMPRESSED_BYTES {
+        let current_total: u64 = self
+            .entries
+            .values()
+            .map(EntryData::size)
+            .try_fold(0u64, |acc, s| acc.checked_add(s))
+            .ok_or_else(|| EpubError::TooLarge {
+                detail: "EPUB total uncompressed size overflowed".to_string(),
+            })?;
+        let next_total = current_total
+            .checked_add(bytes.len() as u64)
+            .ok_or_else(|| EpubError::TooLarge {
+                detail: "EPUB total uncompressed size overflowed".to_string(),
+            })?;
+        if next_total > MAX_TOTAL_UNCOMPRESSED_BYTES {
             return Err(EpubError::TooLarge {
                 detail: format!(
-                    "Adding '{file_name}' would exceed the maximum total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
+                    "EPUB archive exceeds maximum allowed total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
                 ),
             });
         }
@@ -1055,14 +1081,23 @@ impl EpubBook {
             .filter(|p| !p.as_os_str().is_empty())
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
+        let parent_existed = parent_dir.exists();
         fs::create_dir_all(&parent_dir)?;
 
-        let mut tmp = NamedTempFile::new_in(&parent_dir).map_err(|e| EpubError::SaveFailed {
-            detail: format!(
-                "Unable to create temp file in {}: {e}",
-                parent_dir.display()
-            ),
-        })?;
+        let mut tmp = match NamedTempFile::new_in(&parent_dir) {
+            Ok(t) => t,
+            Err(e) => {
+                if !parent_existed {
+                    let _ = fs::remove_dir(&parent_dir);
+                }
+                return Err(EpubError::SaveFailed {
+                    detail: format!(
+                        "Unable to create temp file in {}: {e}",
+                        parent_dir.display()
+                    ),
+                });
+            }
+        };
         let entry_count = self.write_streaming(tmp.as_file_mut(), &opf_bytes, progress)?;
         tmp.as_file_mut().flush()?;
         tmp.as_file().sync_all()?;
@@ -1586,7 +1621,17 @@ fn resolve_save_target(target_path: &Path) -> PathBuf {
 fn same_file_path(a: &Path, b: &Path) -> bool {
     let ra = resolve_save_target(a);
     let rb = resolve_save_target(b);
-    ra == rb
+    if ra == rb {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(ma), Ok(mb)) = (fs::metadata(&ra), fs::metadata(&rb)) {
+            return ma.dev() == mb.dev() && ma.ino() == mb.ino();
+        }
+    }
+    false
 }
 
 #[cfg(unix)]

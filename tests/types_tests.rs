@@ -413,3 +413,25 @@ fn metadata_tags_sigil_labels_hints_and_raw_tooltips() {
     );
     assert_ne!(pl.tab_metadata_tags, tr.tab_metadata_tags);
 }
+
+#[test]
+fn aud14_save_report_delta_bytes_clamps_without_overflow() {
+    let max_pos = SaveReport {
+        path: PathBuf::from("a.epub"),
+        original_bytes: 0,
+        saved_bytes: u64::MAX,
+        compression_level: 9,
+        entry_count: 1,
+    };
+    assert_eq!(max_pos.delta_bytes(), i64::MAX);
+
+    let max_neg = SaveReport {
+        path: PathBuf::from("b.epub"),
+        original_bytes: u64::MAX,
+        saved_bytes: 0,
+        compression_level: 9,
+        entry_count: 1,
+    };
+    assert_eq!(max_neg.delta_bytes(), i64::MIN);
+}
+

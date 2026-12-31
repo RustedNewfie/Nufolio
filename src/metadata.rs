@@ -160,6 +160,7 @@ impl OpfDocument {
 
     /// Drops preserved extra manifest attributes for removed item IDs (NO-06),
     /// so a later import reusing an ID cannot resurrect stale attributes.
+    #[deprecated(note = "use purge_and_reindex_manifest_extra_attrs instead")]
     pub fn purge_manifest_extra_attrs(&mut self, ids: &[String]) {
         self.manifest_extra_attrs
             .retain(|(id, _), _| !ids.contains(id));
@@ -605,9 +606,13 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
             Ok(Event::GeneralRef(r)) => {
                 if let Some(entry) = active_entry.as_mut() {
                     let reference = format!("&{};", r.xml10_content());
+                    let pos = reader.buffer_position();
                     entry.value.push_str(
-                        &quick_xml::escape::unescape(&reference)
-                            .map_err(|e| EpubError::invalid_opf(e.to_string()))?,
+                        &quick_xml::escape::unescape(&reference).map_err(|e| {
+                            EpubError::invalid_opf(format!(
+                                "Unknown or invalid XML entity '{reference}' at byte {pos}: {e}"
+                            ))
+                        })?,
                     );
                 }
             }

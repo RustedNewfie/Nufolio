@@ -831,9 +831,12 @@ pub fn workspace_ghost_button(
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let hovered = resp.hovered();
     let color = if hovered { hover_fg } else { fg };
-    let draw_galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), font_id, color);
+    let draw_galley = if hovered && hover_fg != fg {
+        ui.painter()
+            .layout_no_wrap(label.to_string(), font_id, color)
+    } else {
+        galley
+    };
     let text_pos = egui::pos2(
         rect.center().x - draw_galley.size().x * 0.5,
         rect.center().y - draw_galley.size().y * 0.5,

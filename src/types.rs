@@ -56,6 +56,7 @@ pub enum EpubVersion {
 }
 
 impl EpubVersion {
+    #[deprecated(note = "use parse_opf_version instead")]
     pub fn from_opf_version(raw: &str) -> Self {
         Self::parse_opf_version(raw).unwrap_or(Self::V3)
     }
@@ -420,7 +421,8 @@ pub struct SaveReport {
 
 impl SaveReport {
     pub fn delta_bytes(&self) -> i64 {
-        self.saved_bytes as i64 - self.original_bytes as i64
+        let diff = i128::from(self.saved_bytes) - i128::from(self.original_bytes);
+        diff.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
     }
 
     pub fn savings_pct(&self) -> f64 {

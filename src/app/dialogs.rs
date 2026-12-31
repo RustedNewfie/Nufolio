@@ -476,34 +476,20 @@ impl App {
         custom_invalid = custom_active
             && !custom_raw.is_empty()
             && (custom_trimmed.is_empty() || !is_valid_xml_ncname(&custom_trimmed));
-        let esc = handle_escape
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if handle_escape && !custom_has_focus {
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)) {
-                let next = (self.add_meta_selected + 1).min(crate::types::META_PICKER_ITEMS - 1);
-                if next != self.add_meta_selected {
-                    self.add_meta_selected = next;
-                    self.scroll_meta_to_selected = true;
-                }
-            } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)) {
-                let prev = self.add_meta_selected.saturating_sub(1);
-                if prev != self.add_meta_selected {
-                    self.add_meta_selected = prev;
-                    self.scroll_meta_to_selected = true;
-                }
-            }
-        }
-        if handle_escape
-            && !custom_invalid
-            && !cancelled
-            && !confirmed
-            && !cancel_has_focus
-            && !ok_has_focus
-            && !any_checkbox_has_focus
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
-        {
-            confirmed = true;
-        }
+        let esc = handle_picker_keys(
+            ctx,
+            handle_escape,
+            custom_has_focus,
+            custom_invalid,
+            cancelled,
+            &mut confirmed,
+            cancel_has_focus,
+            ok_has_focus,
+            any_checkbox_has_focus,
+            &mut self.add_meta_selected,
+            &mut self.scroll_meta_to_selected,
+            crate::types::META_PICKER_ITEMS,
+        );
         if let Some(idx) = double_clicked_idx {
             let idx_custom_invalid = idx == META_PICKER_CUSTOM
                 && !custom_raw.is_empty()
@@ -657,34 +643,20 @@ impl App {
         let custom_trimmed = self.add_prop_custom.trim().to_owned();
         custom_invalid =
             custom_active && !custom_trimmed.is_empty() && !is_valid_xml_qname(&custom_trimmed);
-        let esc = handle_escape
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if handle_escape && !custom_has_focus {
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)) {
-                let next = (self.add_prop_selected + 1).min(crate::types::PROP_PICKER_ITEMS - 1);
-                if next != self.add_prop_selected {
-                    self.add_prop_selected = next;
-                    self.scroll_prop_to_selected = true;
-                }
-            } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)) {
-                let prev = self.add_prop_selected.saturating_sub(1);
-                if prev != self.add_prop_selected {
-                    self.add_prop_selected = prev;
-                    self.scroll_prop_to_selected = true;
-                }
-            }
-        }
-        if handle_escape
-            && !custom_invalid
-            && !cancelled
-            && !confirmed
-            && !cancel_has_focus
-            && !ok_has_focus
-            && !any_checkbox_has_focus
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
-        {
-            confirmed = true;
-        }
+        let esc = handle_picker_keys(
+            ctx,
+            handle_escape,
+            custom_has_focus,
+            custom_invalid,
+            cancelled,
+            &mut confirmed,
+            cancel_has_focus,
+            ok_has_focus,
+            any_checkbox_has_focus,
+            &mut self.add_prop_selected,
+            &mut self.scroll_prop_to_selected,
+            crate::types::PROP_PICKER_ITEMS,
+        );
         if let Some(idx) = double_clicked_idx {
             if !(idx == PROP_PICKER_CUSTOM
                 && !custom_trimmed.is_empty()
@@ -734,6 +706,52 @@ impl App {
 struct PickerListOutcome {
     double_clicked: Option<usize>,
     any_checkbox_has_focus: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_picker_keys(
+    ctx: &egui::Context,
+    handle_escape: bool,
+    custom_has_focus: bool,
+    custom_invalid: bool,
+    cancelled: bool,
+    confirmed: &mut bool,
+    cancel_has_focus: bool,
+    ok_has_focus: bool,
+    any_checkbox_has_focus: bool,
+    selected: &mut usize,
+    scroll_to_selected: &mut bool,
+    item_count: usize,
+) -> bool {
+    let esc =
+        handle_escape && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    if handle_escape && !custom_has_focus && item_count > 0 {
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)) {
+            let next = (*selected + 1).min(item_count - 1);
+            if next != *selected {
+                *selected = next;
+                *scroll_to_selected = true;
+            }
+        } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)) {
+            let prev = selected.saturating_sub(1);
+            if prev != *selected {
+                *selected = prev;
+                *scroll_to_selected = true;
+            }
+        }
+    }
+    if handle_escape
+        && !custom_invalid
+        && !cancelled
+        && !*confirmed
+        && !cancel_has_focus
+        && !ok_has_focus
+        && !any_checkbox_has_focus
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+    {
+        *confirmed = true;
+    }
+    esc
 }
 
 fn render_picker_list(

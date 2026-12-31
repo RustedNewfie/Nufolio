@@ -31,23 +31,31 @@ where
     I: IntoIterator<Item = PathBuf>,
 {
     let mut is_instance = false;
+    let mut end_of_options = false;
     let mut paths = Vec::new();
     for arg in args {
-        if arg.as_os_str() == INSTANCE_FLAG {
+        if !end_of_options && arg.as_os_str() == "--" {
+            end_of_options = true;
+        } else if !end_of_options && arg.as_os_str() == INSTANCE_FLAG {
             is_instance = true;
-        } else if !arg.to_string_lossy().starts_with('-') && arg.is_file() && is_epub_path(&arg) {
+        } else if arg.is_file() && is_epub_path(&arg) {
             paths.push(arg);
         }
     }
     (dedupe(paths), is_instance)
 }
 
-/// De-duplicate preserving order (same file selected twice opens once).
+/// De-duplicate preserving order (same file selected twice opens once),
+/// comparing canonical paths so `./book.epub` and `book.epub` or symlinks
+/// to the same file collapse to one entry.
 pub fn dedupe(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     paths
         .into_iter()
-        .filter(|path| seen.insert(path.clone()))
+        .filter(|path| {
+            let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+            seen.insert(key)
+        })
         .collect()
 }
 

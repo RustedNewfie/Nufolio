@@ -1,7 +1,10 @@
 use crate::{
     error::{EpubError, Result},
     metadata::OpfDocument,
-    types::{mime_for_image_path, resolve_archive_href, resolve_opf_href, ImageAsset},
+    types::{
+        checked_resolve_opf_href, mime_for_image_path, resolve_archive_href, resolve_opf_href,
+        ImageAsset,
+    },
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -56,7 +59,8 @@ pub(crate) fn build_image_inventory_lazy_mut(
         }
         let archive_path = resolve_opf_href(opf_path, &item.href);
         seen_paths.insert(archive_path.clone());
-        let size_bytes = sizes.get(&archive_path).copied().unwrap_or(0) as usize;
+        let size_bytes = usize::try_from(sizes.get(&archive_path).copied().unwrap_or(0))
+            .unwrap_or(usize::MAX);
         let dimensions = read(&archive_path).and_then(|d| decode_dimensions(&d));
         let xhtml_refs = references.count_for(&archive_path);
 
@@ -86,7 +90,7 @@ pub(crate) fn build_image_inventory_lazy_mut(
             href: path.clone(),
             archive_path: path.clone(),
             media_type: mime.to_string(),
-            size_bytes: *size as usize,
+            size_bytes: usize::try_from(*size).unwrap_or(usize::MAX),
             dimensions: read(path).and_then(|d| decode_dimensions(&d)),
             is_cover: false,
             is_orphan: true,
@@ -165,32 +169,11 @@ pub fn extract_document_references(doc_path: &str, text: &str) -> Vec<String> {
                 continue;
             }
             if bytes.get(i + 1) == Some(&b'!') {
-                i += 2;
-                let mut bracket_depth = 0usize;
-                let mut quote: Option<u8> = None;
-                while i < bytes.len() {
-                    let b = bytes[i];
-                    match quote {
-                        Some(q) => {
-                            if b == q {
-                                quote = None;
-                            }
-                        }
-                        None => {
-                            if b == b'"' || b == b'\'' {
-                                quote = Some(b);
-                            } else if b == b'[' {
-                                bracket_depth += 1;
-                            } else if b == b']' && bracket_depth > 0 {
-                                bracket_depth -= 1;
-                            } else if b == b'>' && bracket_depth == 0 {
-                                break;
-                            }
-                        }
-                    }
-                    i += 1;
+                if let Some((_, decl_end)) = skip_xml_declaration_bytes(bytes, i + 2) {
+                    i = decl_end;
+                } else {
+                    break;
                 }
-                i = (i + 1).min(bytes.len());
                 continue;
             }
             if bytes.get(i + 1) == Some(&b'?') {
@@ -383,14 +366,32 @@ fn find_close_style_tag(rest_lower: &str, needle: &str) -> Option<usize> {
     None
 }
 
+/// Returns `true` when `href` starts with a non-path URI scheme (RFC 3986,
+/// >= 2 ASCII chars before `/`, `\`, `?`, `#`, matching `uri_scheme` in
+/// `epub.rs` so Windows drive letters like `C:\` are not treated as schemes).
+fn has_uri_scheme(href: &str) -> bool {
+    let Some(colon) = href.find(':') else {
+        return false;
+    };
+    let candidate = &href[..colon];
+    if candidate.len() < 2 || candidate.contains(['/', '\\', '?', '#']) {
+        return false;
+    }
+    let mut bytes = candidate.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    first.is_ascii_alphabetic()
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+}
+
 fn push_resolved_ref(doc_path: &str, raw: &str, out: &mut Vec<String>, seen: &mut HashSet<String>) {
     let unescaped = unescape_xml_ref_value(raw);
     let cleaned = unescaped.trim().trim_matches(|c| c == '"' || c == '\'');
     if cleaned.is_empty()
         || cleaned.starts_with('#')
         || cleaned.contains("://")
-        || cleaned.starts_with("data:")
-        || cleaned.starts_with("mailto:")
+        || has_uri_scheme(cleaned)
     {
         return;
     }
@@ -539,8 +540,6 @@ fn parse_srcset_urls(val: &str) -> Vec<&str> {
 
 fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>, seen: &mut HashSet<String>) {
     let bytes = css.as_bytes();
-    let lower = css.to_ascii_lowercase();
-    let lower_bytes = lower.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
         // Skip CSS comments: /* ... */
@@ -568,7 +567,10 @@ fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>, seen: &mut Ha
             }
             continue;
         }
-        if lower_bytes[i..].starts_with(b"@import") {
+        if bytes
+            .get(i..i + 7)
+            .is_some_and(|s| s.eq_ignore_ascii_case(b"@import"))
+        {
             let prev_ok = i == 0
                 || !(bytes[i - 1].is_ascii_alphanumeric()
                     || matches!(bytes[i - 1], b'-' | b'_' | b'.'));
@@ -599,7 +601,10 @@ fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>, seen: &mut Ha
                 }
             }
         }
-        if lower_bytes[i..].starts_with(b"url(") {
+        if bytes
+            .get(i..i + 4)
+            .is_some_and(|s| s.eq_ignore_ascii_case(b"url("))
+        {
             let prev_ok = i == 0
                 || !(bytes[i - 1].is_ascii_alphanumeric()
                     || matches!(bytes[i - 1], b'-' | b'_' | b'.'));
@@ -815,7 +820,10 @@ pub fn next_unique_image_location_paths(
         Some((s, e)) => (s, e.to_ascii_lowercase()),
         None => (sanitized.as_str(), "png".into()),
     };
-    let stem = if raw_stem.trim_matches('_').is_empty() {
+    let stem = if raw_stem
+        .trim_matches(|c| c == '_' || c == '.')
+        .is_empty()
+    {
         "image"
     } else {
         raw_stem
@@ -842,12 +850,22 @@ pub fn next_unique_image_location_paths(
         } else {
             format!("{stem}-{attempt}.{ext}")
         };
-        let href = if image_dir.is_empty() {
-            candidate_name
-        } else {
-            format!("{image_dir}/{candidate_name}")
+        let (href, archive_path) = {
+            let candidate_href = if image_dir.is_empty() {
+                candidate_name.clone()
+            } else {
+                format!("{image_dir}/{candidate_name}")
+            };
+            match checked_resolve_opf_href(opf_path, &candidate_href) {
+                Some(resolved) => (candidate_href, resolved),
+                None => {
+                    let fallback_href = format!("images/{candidate_name}");
+                    let resolved = checked_resolve_opf_href(opf_path, &fallback_href)
+                        .unwrap_or_else(|| resolve_opf_href(opf_path, &fallback_href));
+                    (fallback_href, resolved)
+                }
+            }
         };
-        let archive_path = resolve_opf_href(opf_path, &href);
         if !existing_lower.contains(&archive_path.to_lowercase()) {
             return (href, archive_path);
         }
@@ -919,9 +937,61 @@ pub fn sniff_image_media_type(bytes: &[u8]) -> Option<&'static str> {
     None
 }
 
-/// Checks that an XML/UTF-8 document's root element is `<svg` after optional
-/// BOM, whitespace, XML declarations, comments, processing instructions, and
-/// `<!DOCTYPE ...>` declarations (RV-07).
+/// Scans past an XML `<!...>` declaration starting immediately after `<!`,
+/// respecting quoted strings and nested `[...]` internal DTD subsets.
+/// Returns `(header_end, end_after_gt)` where `header_end` stops at the
+/// first `[` (or `>` if there is no internal subset).
+fn skip_xml_declaration_bytes(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
+    let mut idx = start;
+    let mut bracket_depth = 0usize;
+    let mut quote: Option<u8> = None;
+    let mut header_end: Option<usize> = None;
+    while idx < bytes.len() {
+        let b = bytes[idx];
+        match quote {
+            Some(q) => {
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => {
+                if b == b'"' || b == b'\'' {
+                    quote = Some(b);
+                } else if b == b'[' {
+                    if header_end.is_none() {
+                        header_end = Some(idx);
+                    }
+                    bracket_depth += 1;
+                } else if b == b']' && bracket_depth > 0 {
+                    bracket_depth -= 1;
+                } else if b == b'>' && bracket_depth == 0 {
+                    return Some((header_end.unwrap_or(idx), idx + 1));
+                }
+            }
+        }
+        idx += 1;
+    }
+    None
+}
+
+/// Checks whether a qualified XML element name has local name `svg`
+/// (case-insensitive), allowing an optional valid namespace prefix (`svg:svg`).
+fn is_svg_local_name(qname: &str) -> bool {
+    match qname.split_once(':') {
+        Some((prefix, local)) => {
+            !prefix.is_empty()
+                && prefix
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                && local.eq_ignore_ascii_case("svg")
+        }
+        None => qname.eq_ignore_ascii_case("svg"),
+    }
+}
+
+/// Checks that an XML/UTF-8 document's root element is `<svg` (or `<prefix:svg`)
+/// after optional BOM, whitespace, XML declarations, comments, processing
+/// instructions, and `<!DOCTYPE ...>` declarations (RV-07 / AUD-11).
 fn is_svg_root_document(text: &str) -> bool {
     let mut s = text.trim_start_matches('\u{feff}').trim_start();
     loop {
@@ -940,36 +1010,7 @@ fn is_svg_root_document(text: &str) -> bool {
             .get(..9)
             .is_some_and(|head| head.eq_ignore_ascii_case(b"<!doctype"))
         {
-            // Skip past matching '>' respecting nested [...] internal subset and quotes.
-            let bytes = s.as_bytes();
-            let mut idx = 9usize;
-            let mut bracket_depth = 0usize;
-            let mut quote: Option<u8> = None;
-            let mut found_end = None;
-            while idx < bytes.len() {
-                let b = bytes[idx];
-                match quote {
-                    Some(q) => {
-                        if b == q {
-                            quote = None;
-                        }
-                    }
-                    None => {
-                        if b == b'"' || b == b'\'' {
-                            quote = Some(b);
-                        } else if b == b'[' {
-                            bracket_depth += 1;
-                        } else if b == b']' && bracket_depth > 0 {
-                            bracket_depth -= 1;
-                        } else if b == b'>' && bracket_depth == 0 {
-                            found_end = Some(idx + 1);
-                            break;
-                        }
-                    }
-                }
-                idx += 1;
-            }
-            let Some(end) = found_end else {
+            let Some((_, end)) = skip_xml_declaration_bytes(s.as_bytes(), 9) else {
                 return false;
             };
             s = s[end..].trim_start();
@@ -980,18 +1021,13 @@ fn is_svg_root_document(text: &str) -> bool {
     let Some(after) = s.strip_prefix('<') else {
         return false;
     };
-    let lower_head: String = after
-        .chars()
-        .take(16)
-        .collect::<String>()
-        .to_ascii_lowercase();
-    if let Some(rest) = lower_head.strip_prefix("svg") {
-        return rest
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_whitespace() || c == '>' || c == '/');
+    let name_end = after
+        .find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
+        .unwrap_or(after.len());
+    if name_end == 0 || name_end == after.len() {
+        return false;
     }
-    false
+    is_svg_local_name(&after[..name_end])
 }
 
 /// Checks RFC 1952 gzip header magic, DEFLATE compression method (0x08),
@@ -1140,37 +1176,9 @@ fn has_external_doctype(text: &str) -> bool {
             .get(..9)
             .is_some_and(|head| head.eq_ignore_ascii_case(b"<!doctype"))
         {
-            let bytes = s.as_bytes();
-            let mut idx = 9usize;
-            let mut bracket_depth = 0usize;
-            let mut quote: Option<u8> = None;
-            let mut header_end = bytes.len();
-            while idx < bytes.len() {
-                let b = bytes[idx];
-                match quote {
-                    Some(q) => {
-                        if b == q {
-                            quote = None;
-                        }
-                    }
-                    None => {
-                        if b == b'"' || b == b'\'' {
-                            quote = Some(b);
-                        } else if b == b'[' {
-                            header_end = idx;
-                            bracket_depth += 1;
-                        } else if b == b']' && bracket_depth > 0 {
-                            bracket_depth -= 1;
-                        } else if b == b'>' && bracket_depth == 0 {
-                            if header_end == bytes.len() {
-                                header_end = idx;
-                            }
-                            break;
-                        }
-                    }
-                }
-                idx += 1;
-            }
+            let header_end = skip_xml_declaration_bytes(s.as_bytes(), 9)
+                .map(|(h, _)| h)
+                .unwrap_or(s.len());
             let header = s[9..header_end].to_ascii_lowercase();
             let has_kw = |kw: &str| {
                 header.match_indices(kw).any(|(pos, _)| {
@@ -1182,10 +1190,7 @@ fn has_external_doctype(text: &str) -> bool {
                     prev_ok && next_ok
                 })
             };
-            if has_kw("system") || has_kw("public") {
-                return true;
-            }
-            return false;
+            return has_kw("system") || has_kw("public");
         } else {
             return false;
         }
@@ -1222,10 +1227,13 @@ pub fn validate_imported_image(media_type: &str, bytes: &[u8]) -> Result<()> {
                     "SVG image with external <!DOCTYPE> declarations is not accepted",
                 ));
             }
-            // AUD-02: inspect DTD events via quick-xml so literal "<!ENTITY"
-            // inside comments, CDATA, or <text> prose does not false-positive.
+            // AUD-02 / AUD-11: inspect DTD and root elements via quick-xml so
+            // literal "<!ENTITY" inside comments, CDATA, or <text> prose does
+            // not false-positive, while confirming a single <svg> root element.
             let mut reader = quick_xml::Reader::from_str(text);
             let mut buf = Vec::new();
+            let mut depth = 0usize;
+            let mut root_count = 0usize;
             loop {
                 match reader.read_event_into(&mut buf) {
                     Ok(quick_xml::events::Event::DocType(dt)) => {
@@ -1235,6 +1243,37 @@ pub fn validate_imported_image(media_type: &str, bytes: &[u8]) -> Result<()> {
                                 "SVG image with <!ENTITY declarations is not accepted",
                             ));
                         }
+                        if dtd_lower.contains("<!notation")
+                            && (dtd_lower.contains("system") || dtd_lower.contains("public"))
+                        {
+                            return Err(EpubError::image_rejected(
+                                "SVG image with external <!NOTATION> declarations is not accepted",
+                            ));
+                        }
+                    }
+                    Ok(quick_xml::events::Event::Start(e)) => {
+                        if depth == 0 {
+                            root_count += 1;
+                            if root_count > 1 || !is_svg_local_name(e.name().as_ref()) {
+                                return Err(EpubError::image_rejected(
+                                    "SVG image must have a single <svg> root element",
+                                ));
+                            }
+                        }
+                        depth += 1;
+                    }
+                    Ok(quick_xml::events::Event::Empty(e)) => {
+                        if depth == 0 {
+                            root_count += 1;
+                            if root_count > 1 || !is_svg_local_name(e.name().as_ref()) {
+                                return Err(EpubError::image_rejected(
+                                    "SVG image must have a single <svg> root element",
+                                ));
+                            }
+                        }
+                    }
+                    Ok(quick_xml::events::Event::End(_)) => {
+                        depth = depth.saturating_sub(1);
                     }
                     Ok(quick_xml::events::Event::Eof) => break,
                     Err(e) => {
@@ -1245,6 +1284,11 @@ pub fn validate_imported_image(media_type: &str, bytes: &[u8]) -> Result<()> {
                     _ => {}
                 }
                 buf.clear();
+            }
+            if root_count != 1 {
+                return Err(EpubError::image_rejected(
+                    "SVG image must have a single <svg> root element",
+                ));
             }
             Ok(())
         }
