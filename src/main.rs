@@ -1,5 +1,4 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 
 use eframe::egui;
 use nufolio_epub_editor::{
