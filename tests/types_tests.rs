@@ -5,7 +5,6 @@ use nufolio_epub_editor::types::{
 };
 use std::path::{Path, PathBuf};
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn guards_against_posix_and_windows_zip_traversal() {
     assert!(is_safe_zip_path("OEBPS/images/cover.jpg"));
@@ -17,7 +16,6 @@ fn guards_against_posix_and_windows_zip_traversal() {
     assert!(!is_safe_zip_path("OEBPS\\images\\cover.jpg"));
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn resolves_relative_opf_hrefs_cleanly() {
     assert_eq!(
@@ -79,7 +77,6 @@ fn resolves_relative_opf_hrefs_cleanly() {
     assert_eq!(checked_resolve_opf_href("OEBPS/content.opf", ""), None);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn roundtrips_settings_cfg_prefs_and_theme_aliases() {
     assert_eq!(AppTheme::from_key("paper"), Some(AppTheme::Light));
@@ -95,7 +92,6 @@ fn roundtrips_settings_cfg_prefs_and_theme_aliases() {
     assert_eq!(parse_prefs(&text), prefs);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn preserves_defaults_for_invalid_bools_comments_and_unknown_keys() {
     let raw = r#"
@@ -111,7 +107,6 @@ theme = inverted
     assert!(!parsed.write_epub2_cover_meta);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn formats_bytes_resolves_mimes_and_toggles_manifest_properties() {
     assert_eq!(format_bytes(512), "512 B");
@@ -156,7 +151,6 @@ fn formats_bytes_resolves_mimes_and_toggles_manifest_properties() {
     assert_eq!(zero_report.savings_pct(), 0.0);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn meta_picker_items_create_sigil_entries() {
     use nufolio_epub_editor::types::{
@@ -244,7 +238,6 @@ fn meta_picker_items_create_sigil_entries() {
     );
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn xml_name_validators_reject_invalid_markup_chars() {
     use nufolio_epub_editor::types::{is_valid_xml_ncname, is_valid_xml_qname};
@@ -268,7 +261,6 @@ fn xml_name_validators_reject_invalid_markup_chars() {
     assert!(!is_valid_xml_qname("opf:bad attr"));
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn is_safe_zip_path_rejects_control_chars_dot_segments_and_trailing_slash() {
     assert!(!is_safe_zip_path("OEBPS/bad\nname.xhtml"));
@@ -279,7 +271,6 @@ fn is_safe_zip_path_rejects_control_chars_dot_segments_and_trailing_slash() {
     assert!(!is_safe_zip_path("OEBPS/images/"));
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn new_uuid_v4_sets_rfc_version_and_variant_bits() {
     use nufolio_epub_editor::types::new_uuid_v4;
@@ -296,7 +287,6 @@ fn new_uuid_v4_sets_rfc_version_and_variant_bits() {
     assert_ne!(new_uuid_v4(), handle.join().unwrap());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn imp18_load_prefs_from_surfaces_warning_on_unreadable_or_invalid_utf8_file() {
     use nufolio_epub_editor::types::load_prefs_from;
@@ -319,7 +309,6 @@ fn imp18_load_prefs_from_surfaces_warning_on_unreadable_or_invalid_utf8_file() {
     );
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn metadata_tags_sigil_labels_hints_and_raw_tooltips() {
     use nufolio_epub_editor::i18n::Language;
@@ -426,7 +415,6 @@ fn metadata_tags_sigil_labels_hints_and_raw_tooltips() {
     assert_ne!(pl.tab_metadata_tags, tr.tab_metadata_tags);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn aud14_save_report_delta_bytes_clamps_without_overflow() {
     let max_pos = SaveReport {

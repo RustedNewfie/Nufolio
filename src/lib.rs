@@ -1,3 +1,4 @@
+#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 pub mod app;
 pub mod cover;
 pub mod epub;

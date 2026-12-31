@@ -54,7 +54,6 @@ fn make_opf() -> nufolio_epub_editor::metadata::OpfDocument {
     .unwrap()
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn detects_manifest_images_orphans_and_xhtml_refs() {
     let opf = make_opf();
@@ -74,7 +73,6 @@ fn detects_manifest_images_orphans_and_xhtml_refs() {
     assert_eq!(inv[1].archive_path, "OEBPS/images/orphan.jpg");
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn generates_collision_free_paths_and_manifest_ids() {
     let opf = make_opf();
@@ -90,7 +88,6 @@ fn generates_collision_free_paths_and_manifest_ids() {
     assert_eq!(id, "cover_1");
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn matches_xhtml_refs_case_insensitively_with_boundaries_and_counts_orphans() {
     let opf = make_opf();
@@ -110,7 +107,6 @@ fn matches_xhtml_refs_case_insensitively_with_boundaries_and_counts_orphans() {
     assert_eq!(orphan.xhtml_refs, 1);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn sanitizes_dotfiles_and_defaults_empty_manifest_image_dir() {
     let empty_opf = parse_opf_document(
@@ -145,7 +141,6 @@ fn sanitizes_dotfiles_and_defaults_empty_manifest_image_dir() {
     assert_eq!(next_unique_manifest_id(&empty_opf, "123.png"), "img_123");
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn reads_png_dimensions_from_header_and_ignores_invalid_bytes() {
     const MIN_PNG: &[u8] = &[
@@ -166,7 +161,6 @@ fn reads_png_dimensions_from_header_and_ignores_invalid_bytes() {
     assert_eq!(broken.dimensions, None);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn avoids_case_colliding_image_locations() {
     let opf = make_opf();
@@ -179,7 +173,6 @@ fn avoids_case_colliding_image_locations() {
     assert_eq!(archive_path, "OEBPS/images/cover-1.png");
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rejects_oversized_png_dimensions_with_image_limits() {
     fn crc32(data: &[u8]) -> u32 {
@@ -221,7 +214,6 @@ fn rejects_oversized_png_dimensions_with_image_limits() {
     assert_eq!(cover.dimensions, None);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rev07_extract_document_references_skips_dtd_subset_angle_brackets() {
     let xhtml = concat!(
@@ -232,7 +224,6 @@ fn rev07_extract_document_references_skips_dtd_subset_angle_brackets() {
     assert_eq!(refs, vec!["OEBPS/images/cover.png".to_string()]);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rev13_matches_shared_parity_contract_vectors() {
     let raw = std::fs::read_to_string(concat!(
@@ -344,7 +335,6 @@ fn rev13_matches_shared_parity_contract_vectors() {
     }
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn imp10_extract_document_references_recovers_from_unclosed_style_comment_or_quote() {
     let unclosed_comment = concat!(
@@ -362,7 +352,6 @@ fn imp10_extract_document_references_recovers_from_unclosed_style_comment_or_quo
     assert_eq!(refs_quote, vec!["OEBPS/images/cover.png".to_string()]);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn aud11_12_14_svg_root_notation_uri_schemes_and_dot_filenames() {
     let ns_svg = br#"<svg:svg xmlns:svg="http://www.w3.org/2000/svg"></svg:svg>"#;

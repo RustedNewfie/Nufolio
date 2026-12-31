@@ -6,7 +6,6 @@ use nufolio_epub_editor::app::{
 use nufolio_epub_editor::i18n::Language;
 use nufolio_epub_editor::types::AppTheme;
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn eink_themes_use_pure_monochrome_canvas_and_zero_rounding() {
     let light = eink_visuals(AppTheme::Light);
@@ -20,7 +19,6 @@ fn eink_themes_use_pure_monochrome_canvas_and_zero_rounding() {
     assert_eq!(dark.window_corner_radius, egui::CornerRadius::ZERO);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn about_heart_color_matches_nuflow_crimson() {
     let job = made_with_layout_job(
@@ -52,7 +50,6 @@ fn about_heart_color_matches_nuflow_crimson() {
     assert_eq!(plain_job.sections[0].format.color, egui::Color32::BLACK);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn log_colors_adapt_to_light_and_dark_themes() {
     assert_eq!(log_line_color(LogKind::Info, false), egui::Color32::BLACK);
@@ -71,13 +68,11 @@ fn log_colors_adapt_to_light_and_dark_themes() {
     );
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn bundled_app_icon_is_valid_png() {
     assert!(DEFAULT_APP_ICON_BYTES.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn remove_image_warnings_reports_active_cover_and_xhtml_refs() {
     assert!(remove_image_warnings(Language::En.tr(), false, 0).is_empty());
