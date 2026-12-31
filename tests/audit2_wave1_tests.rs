@@ -1,7 +1,6 @@
 //! NO2 wave 1 (P1) regression tests: NO2-01 header-prefix inventory,
 //! NO2-02 DRM/encryption/font-obfuscation detection and edit blocks,
 //! NO2-06 unreadable referencing documents surfaced as warnings.
-#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use nufolio_epub_editor::{
     cover::ReferenceIndex,
     epub::{write_max_compressed_epub, BookWarning, EpubBook},
