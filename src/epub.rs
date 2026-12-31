@@ -230,10 +230,316 @@ pub struct EntryMeta {
     pub in_memory: bool,
 }
 
+/// Persistent (functional) ordered map from archive path to entry data,
+/// implemented as a treap with path-copying updates (NO2-03). Cloning is
+/// O(1) — undo snapshots share the tree — and insert/remove copy only the
+/// O(log n) nodes on the search path, so a snapshot per edit stays cheap
+/// even for 10,000-entry books. Iteration is in sorted key order, matching
+/// the previous `BTreeMap` behaviour (save order, inventory order).
+#[derive(Clone, Debug, Default)]
+struct EntryMap {
+    root: Option<Arc<EntryNode>>,
+    len: usize,
+}
+
+#[derive(Debug)]
+struct EntryNode {
+    key: String,
+    data: EntryData,
+    priority: u64,
+    left: Option<Arc<EntryNode>>,
+    right: Option<Arc<EntryNode>>,
+}
+
+/// Deterministic priority from the key (FNV-1a + splitmix64 finalizer) so
+/// tree shape depends only on the key set, never on insertion order.
+fn entry_priority(key: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in key.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash ^= hash >> 30;
+    hash = hash.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    hash ^= hash >> 27;
+    hash = hash.wrapping_mul(0x94d0_49bb_1331_11eb);
+    hash ^ (hash >> 31)
+}
+
+fn treap_insert(
+    node: &Option<Arc<EntryNode>>,
+    key: String,
+    data: EntryData,
+) -> (Arc<EntryNode>, Option<EntryData>) {
+    match node {
+        None => {
+            let priority = entry_priority(&key);
+            (
+                Arc::new(EntryNode {
+                    key,
+                    data,
+                    priority,
+                    left: None,
+                    right: None,
+                }),
+                None,
+            )
+        }
+        Some(current) => {
+            if key == current.key {
+                let old = current.data.clone();
+                (
+                    Arc::new(EntryNode {
+                        key,
+                        data,
+                        priority: current.priority,
+                        left: current.left.clone(),
+                        right: current.right.clone(),
+                    }),
+                    Some(old),
+                )
+            } else if entry_priority(&key) > current.priority {
+                // New node becomes root; split existing tree around key.
+                let (left, right) = treap_split(node, &key);
+                let priority = entry_priority(&key);
+                (
+                    Arc::new(EntryNode {
+                        key,
+                        data,
+                        priority,
+                        left,
+                        right,
+                    }),
+                    None,
+                )
+            } else if key < current.key {
+                let (left, old) = treap_insert(&current.left, key, data);
+                (
+                    Arc::new(EntryNode {
+                        key: current.key.clone(),
+                        data: current.data.clone(),
+                        priority: current.priority,
+                        left: Some(left),
+                        right: current.right.clone(),
+                    }),
+                    old,
+                )
+            } else {
+                let (right, old) = treap_insert(&current.right, key, data);
+                (
+                    Arc::new(EntryNode {
+                        key: current.key.clone(),
+                        data: current.data.clone(),
+                        priority: current.priority,
+                        left: current.left.clone(),
+                        right: Some(right),
+                    }),
+                    old,
+                )
+            }
+        }
+    }
+}
+
+/// Splits into (< key, > key); `key` itself is dropped (insert replaces).
+fn treap_split(
+    node: &Option<Arc<EntryNode>>,
+    key: &str,
+) -> (Option<Arc<EntryNode>>, Option<Arc<EntryNode>>) {
+    match node {
+        None => (None, None),
+        Some(current) => {
+            if key == current.key {
+                (current.left.clone(), current.right.clone())
+            } else if key < current.key.as_str() {
+                let (left, right) = treap_split(&current.left, key);
+                (
+                    left,
+                    Some(Arc::new(EntryNode {
+                        key: current.key.clone(),
+                        data: current.data.clone(),
+                        priority: current.priority,
+                        left: right,
+                        right: current.right.clone(),
+                    })),
+                )
+            } else {
+                let (left, right) = treap_split(&current.right, key);
+                (
+                    Some(Arc::new(EntryNode {
+                        key: current.key.clone(),
+                        data: current.data.clone(),
+                        priority: current.priority,
+                        left: current.left.clone(),
+                        right: left,
+                    })),
+                    right,
+                )
+            }
+        }
+    }
+}
+
+fn treap_merge(
+    left: &Option<Arc<EntryNode>>,
+    right: &Option<Arc<EntryNode>>,
+) -> Option<Arc<EntryNode>> {
+    match (left, right) {
+        (None, _) => right.clone(),
+        (_, None) => left.clone(),
+        (Some(l), Some(r)) => {
+            if l.priority > r.priority {
+                Some(Arc::new(EntryNode {
+                    key: l.key.clone(),
+                    data: l.data.clone(),
+                    priority: l.priority,
+                    left: l.left.clone(),
+                    right: treap_merge(&l.right, right),
+                }))
+            } else {
+                Some(Arc::new(EntryNode {
+                    key: r.key.clone(),
+                    data: r.data.clone(),
+                    priority: r.priority,
+                    left: treap_merge(left, &r.left),
+                    right: r.right.clone(),
+                }))
+            }
+        }
+    }
+}
+
+fn treap_remove(
+    node: &Option<Arc<EntryNode>>,
+    key: &str,
+) -> (Option<Arc<EntryNode>>, Option<EntryData>) {
+    match node {
+        None => (None, None),
+        Some(current) => {
+            if key == current.key {
+                (
+                    treap_merge(&current.left, &current.right),
+                    Some(current.data.clone()),
+                )
+            } else if key < current.key.as_str() {
+                let (left, old) = treap_remove(&current.left, key);
+                (
+                    Some(Arc::new(EntryNode {
+                        key: current.key.clone(),
+                        data: current.data.clone(),
+                        priority: current.priority,
+                        left,
+                        right: current.right.clone(),
+                    })),
+                    old,
+                )
+            } else {
+                let (right, old) = treap_remove(&current.right, key);
+                (
+                    Some(Arc::new(EntryNode {
+                        key: current.key.clone(),
+                        data: current.data.clone(),
+                        priority: current.priority,
+                        left: current.left.clone(),
+                        right,
+                    })),
+                    old,
+                )
+            }
+        }
+    }
+}
+
+struct EntryIter<'a> {
+    stack: Vec<&'a EntryNode>,
+}
+
+impl<'a> Iterator for EntryIter<'a> {
+    type Item = (&'a String, &'a EntryData);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let node = self.stack.pop()?;
+        let mut current = node.right.as_deref();
+        while let Some(next) = current {
+            self.stack.push(next);
+            current = next.left.as_deref();
+        }
+        Some((&node.key, &node.data))
+    }
+}
+
+impl EntryMap {
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn get(&self, key: &str) -> Option<&EntryData> {
+        let mut current = self.root.as_deref();
+        while let Some(node) = current {
+            match key.cmp(node.key.as_str()) {
+                std::cmp::Ordering::Equal => return Some(&node.data),
+                std::cmp::Ordering::Less => current = node.left.as_deref(),
+                std::cmp::Ordering::Greater => current = node.right.as_deref(),
+            }
+        }
+        None
+    }
+
+    fn contains_key(&self, key: &str) -> bool {
+        self.get(key).is_some()
+    }
+
+    fn insert(&mut self, key: String, data: EntryData) -> Option<EntryData> {
+        let (root, old) = treap_insert(&self.root, key, data);
+        if old.is_none() {
+            self.len += 1;
+        }
+        self.root = Some(root);
+        old
+    }
+
+    fn remove(&mut self, key: &str) -> Option<EntryData> {
+        let (root, old) = treap_remove(&self.root, key);
+        if old.is_some() {
+            self.len -= 1;
+        }
+        self.root = root;
+        old
+    }
+
+    fn iter(&self) -> EntryIter<'_> {
+        let mut stack = Vec::new();
+        let mut current = self.root.as_deref();
+        while let Some(node) = current {
+            stack.push(node);
+            current = node.left.as_deref();
+        }
+        EntryIter { stack }
+    }
+
+    fn keys(&self) -> impl Iterator<Item = &String> {
+        self.iter().map(|(key, _)| key)
+    }
+
+    fn values(&self) -> impl Iterator<Item = &EntryData> {
+        self.iter().map(|(_, data)| data)
+    }
+}
+
+impl FromIterator<(String, EntryData)> for EntryMap {
+    fn from_iter<I: IntoIterator<Item = (String, EntryData)>>(iter: I) -> Self {
+        let mut map = EntryMap::default();
+        for (key, data) in iter {
+            map.insert(key, data);
+        }
+        map
+    }
+}
+
 #[derive(Clone, Debug)]
 struct UndoSnapshot {
-    opf: OpfDocument,
-    entries: BTreeMap<String, EntryData>,
+    opf: Arc<OpfDocument>,
+    entries: EntryMap,
 }
 
 const MAX_UNDO_SNAPSHOTS: usize = 30;
@@ -244,11 +550,11 @@ pub struct EpubBook {
     source_path: PathBuf,
     original_size_bytes: u64,
     opf_path: String,
-    opf: OpfDocument,
+    opf: Arc<OpfDocument>,
     /// Entry index keyed by normalized archive path (excluding
     /// `mimetype`, which is always written first). Unmodified entries
     /// are lazy references into the source archive (NO-04).
-    entries: BTreeMap<String, EntryData>,
+    entries: EntryMap,
     dirty: bool,
     /// Immutable snapshot of the source archive on disk (NO-04): lazy
     /// entries read from here, so external edits to the source cannot
@@ -259,7 +565,7 @@ pub struct EpubBook {
     warnings: Vec<BookWarning>,
     protection: BookProtection,
     original_identifier: Option<String>,
-    undo_stack: Vec<UndoSnapshot>,
+    undo_stack: std::collections::VecDeque<UndoSnapshot>,
     edit_revision: u64,
 }
 
@@ -279,7 +585,7 @@ impl EpubBook {
     pub(crate) fn opf_mut(&mut self) -> &mut OpfDocument {
         self.dirty = true;
         self.edit_revision = self.edit_revision.wrapping_add(1);
-        &mut self.opf
+        Arc::make_mut(&mut self.opf)
     }
     /// Monotonic revision counter bumped on every book mutation/undo/save so
     /// UI caches (validation, OPF XML preview) skip per-frame work (RV-14).
@@ -402,7 +708,7 @@ impl EpubBook {
     /// Clone for background workers/save without the undo stack
     /// (NO2-03): snapshots are not needed off-thread and cloning them
     /// was pure allocation.
-    pub(crate) fn clone_without_undo(&self) -> Self {
+    pub fn clone_without_undo(&self) -> Self {
         let mut clone = self.clone();
         clone.undo_stack.clear();
         clone.undo_stack.shrink_to_fit();
@@ -416,7 +722,7 @@ impl EpubBook {
     /// internally (NO-05/NO-15), so callers cannot forget either.
     pub fn edit_opf(&mut self, edit: impl FnOnce(&mut OpfDocument)) {
         self.push_undo_snapshot();
-        edit(&mut self.opf);
+        edit(Arc::make_mut(&mut self.opf));
         self.dirty = true;
         self.edit_revision = self.edit_revision.wrapping_add(1);
     }
@@ -425,18 +731,18 @@ impl EpubBook {
     /// Discrete actions call this via the mutating methods; text editing
     /// calls it once per edit session from the UI.
     pub fn push_undo_snapshot(&mut self) {
-        self.undo_stack.push(UndoSnapshot {
+        self.undo_stack.push_back(UndoSnapshot {
             opf: self.opf.clone(),
             entries: self.entries.clone(),
         });
         if self.undo_stack.len() > MAX_UNDO_SNAPSHOTS {
-            self.undo_stack.remove(0);
+            self.undo_stack.pop_front();
         }
     }
 
     /// Restores the most recent snapshot (NO-05). Returns false when empty.
     pub fn undo(&mut self) -> bool {
-        let Some(snapshot) = self.undo_stack.pop() else {
+        let Some(snapshot) = self.undo_stack.pop_back() else {
             return false;
         };
         self.opf = snapshot.opf;
@@ -529,7 +835,7 @@ impl EpubBook {
                 Some(_) => {}
             }
         }
-        for idref in parse_spine_idrefs(&self.opf.spine_raw) {
+        for idref in parse_spine_idrefs(self.opf.spine_raw()) {
             if !seen_ids.contains(idref.as_str()) {
                 issues.push(ValidationIssue::DanglingSpineIdref { idref });
             }
@@ -668,7 +974,7 @@ impl EpubBook {
         // mimetype/container/OPF bytes are read at open. Header sizes are
         // pre-checked here and re-verified against actual bytes on every
         // read/save, so a lying header cannot bypass the caps.
-        let mut entries: BTreeMap<String, EntryData> = BTreeMap::new();
+        let mut entries = EntryMap::default();
         let mut seen_lower: BTreeSet<String> = BTreeSet::new();
         let mut saw_mimetype = false;
         let mut total_bytes = 0u64;
@@ -769,7 +1075,7 @@ impl EpubBook {
             source_path: path.to_path_buf(),
             original_size_bytes: copied_bytes,
             opf_path,
-            opf,
+            opf: Arc::new(opf),
             entries,
             dirty: false,
             backing: Some(backing),
@@ -777,7 +1083,7 @@ impl EpubBook {
             warnings,
             protection,
             original_identifier,
-            undo_stack: Vec::new(),
+            undo_stack: std::collections::VecDeque::new(),
             edit_revision: 0,
         })
     }
@@ -853,7 +1159,7 @@ impl EpubBook {
             });
         }
         self.push_undo_snapshot();
-        self.opf.set_cover_id(manifest_id, write_epub2_fallback);
+        Arc::make_mut(&mut self.opf).set_cover_id(manifest_id, write_epub2_fallback);
         self.dirty = true;
         self.edit_revision = self.edit_revision.wrapping_add(1);
         Ok(())
@@ -983,7 +1289,7 @@ impl EpubBook {
         self.push_undo_snapshot();
         self.entries
             .insert(archive_path, EntryData::Memory(Arc::from(bytes)));
-        self.opf.manifest.push(ManifestItem {
+        Arc::make_mut(&mut self.opf).manifest.push(ManifestItem {
             id: id.clone(),
             href,
             media_type: media_type.to_string(),
@@ -991,7 +1297,7 @@ impl EpubBook {
         });
 
         if make_cover {
-            self.opf.set_cover_id(&id, write_epub2_fallback);
+            Arc::make_mut(&mut self.opf).set_cover_id(&id, write_epub2_fallback);
         }
         self.dirty = true;
         self.edit_revision = self.edit_revision.wrapping_add(1);
@@ -1042,14 +1348,14 @@ impl EpubBook {
         let id = next_unique_manifest_id(&self.opf, file_name);
         let href = relative_href(&self.opf_path, archive_path);
         self.push_undo_snapshot();
-        self.opf.manifest.push(ManifestItem {
+        Arc::make_mut(&mut self.opf).manifest.push(ManifestItem {
             id: id.clone(),
             href,
             media_type: media_type.to_string(),
             properties: None,
         });
         if make_cover {
-            self.opf.set_cover_id(&id, write_epub2_fallback);
+            Arc::make_mut(&mut self.opf).set_cover_id(&id, write_epub2_fallback);
         }
         self.dirty = true;
         self.edit_revision = self.edit_revision.wrapping_add(1);
@@ -1092,7 +1398,7 @@ impl EpubBook {
         self.entries.remove(archive_path);
         if !removed_indices.is_empty() {
             let mut idx = 0usize;
-            self.opf.manifest.retain(|_| {
+            Arc::make_mut(&mut self.opf).manifest.retain(|_| {
                 let keep = !removed_indices.contains(&idx);
                 idx += 1;
                 keep
@@ -1101,10 +1407,10 @@ impl EpubBook {
                 // Keep cover references if another manifest item at a different
                 // path still shares the same duplicate ID.
                 if !self.opf.manifest.iter().any(|item| item.id == *id) {
-                    self.opf.clear_cover_if_matches(id);
+                    Arc::make_mut(&mut self.opf).clear_cover_if_matches(id);
                 }
             }
-            self.opf
+            Arc::make_mut(&mut self.opf)
                 .purge_and_reindex_manifest_extra_attrs(&removed_occurrences);
         }
         self.dirty = true;
@@ -1113,7 +1419,7 @@ impl EpubBook {
     }
 
     pub(crate) fn has_guide_reference(&self, archive_path: &str) -> bool {
-        self.opf.guide_raw.as_deref().is_some_and(|guide| {
+        self.opf.guide_raw().is_some_and(|guide| {
             extract_document_references(&self.opf_path, guide)
                 .iter()
                 .any(|r| r == archive_path)
@@ -1134,8 +1440,15 @@ impl EpubBook {
             if path == archive_path || path == &self.opf_path || !is_referencing_doc(path) {
                 continue;
             }
-            let Ok(Some(data)) = self.read_entry_with_archive(&mut archive, path) else {
-                continue;
+            let data = match self.read_entry_with_archive(&mut archive, path) {
+                Ok(Some(data)) => data,
+                // NO2-06: an unreadable referencing document may still
+                // reference the image; warn instead of silently treating
+                // the scan as complete.
+                _ => {
+                    warnings.push(BookWarning::UnreadableDocument { path: path.clone() });
+                    continue;
+                }
             };
             let text = decode_xml_text(&data)
                 .unwrap_or_else(|_| String::from_utf8_lossy(&data).into_owned());
@@ -1221,7 +1534,7 @@ impl EpubBook {
         let pre_save_meta = target_meta.as_ref().map(|m| (m.len(), m.modified().ok()));
         let original_permissions = target_meta.map(|m| m.permissions());
 
-        let mut staged_opf = self.opf.clone();
+        let mut staged_opf = (*self.opf).clone();
         if prefs.auto_update_modified {
             staged_opf.touch_modified_now();
         }
@@ -1299,7 +1612,7 @@ impl EpubBook {
         let modified = fs::metadata(&resolved_target)
             .ok()
             .and_then(|m| m.modified().ok());
-        self.opf = staged_opf;
+        self.opf = Arc::new(staged_opf);
         // Lazy entries keep referencing the immutable backing snapshot,
         // so undo snapshots stay valid across saves (NO-04).
         self.entries.insert(
@@ -1350,6 +1663,24 @@ impl EpubBook {
                 continue;
             }
             validate_zip_entry_header(path, count, &mut seen_lower)?;
+            // NO2-05: reject known-oversized entries before any of their
+            // bytes are written (declared archive size / memory length /
+            // serialized OPF length are all known up front). Actual bytes
+            // are still counted while copying as a backstop.
+            let declared = if path == &self.opf_path {
+                opf_bytes.len() as u64
+            } else {
+                data.size()
+            };
+            if declared > MAX_ENTRY_UNCOMPRESSED_BYTES
+                || total_bytes.saturating_add(declared) > MAX_TOTAL_UNCOMPRESSED_BYTES
+            {
+                return Err(EpubError::TooLarge {
+                    detail: format!(
+                        "ZIP entry '{path}' exceeds maximum allowed uncompressed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
+                    ),
+                });
+            }
             zip.start_file(path, entry_options(path))?;
             let written = if path == &self.opf_path {
                 zip.write_all(opf_bytes)?;
@@ -1384,9 +1715,10 @@ impl EpubBook {
 
     /// Inserts/replaces a raw archive entry, marking the book dirty.
     ///
-    /// Note: bypasses path-safety, `mimetype`, case-collision, and archive size
-    /// checks. Prefer [`Self::try_insert_archive_entry`] for untrusted inputs.
-    pub fn insert_archive_entry(&mut self, path: String, bytes: Vec<u8>) {
+    /// Crate-internal only (NO2-05): it bypasses path-safety, `mimetype`,
+    /// case-collision, and archive size checks, so external callers must use
+    /// [`Self::try_insert_archive_entry`].
+    pub(crate) fn insert_archive_entry(&mut self, path: String, bytes: Vec<u8>) {
         self.push_undo_snapshot();
         self.entries
             .insert(path, EntryData::Memory(Arc::from(bytes)));
@@ -1404,12 +1736,21 @@ impl EpubBook {
         if path.eq_ignore_ascii_case("mimetype") || !is_safe_zip_path(&path) {
             return Err(EpubError::UnsafePath { path });
         }
-        let lower = path.to_lowercase();
-        if self
-            .entries
-            .keys()
-            .any(|existing| existing != &path && existing.to_lowercase() == lower)
-        {
+        // Case-collision check without allocating a lowercase copy of
+        // every existing path (NO2-03: filling to the entry cap must not
+        // be quadratic in allocations). Non-ASCII paths keep the full
+        // Unicode lowercase comparison.
+        let collides = if path.is_ascii() {
+            self.entries
+                .keys()
+                .any(|existing| existing != &path && existing.eq_ignore_ascii_case(&path))
+        } else {
+            let lower = path.to_lowercase();
+            self.entries
+                .keys()
+                .any(|existing| existing != &path && existing.to_lowercase() == lower)
+        };
+        if collides {
             return Err(EpubError::DuplicateEntry { path });
         }
         if !self.entries.contains_key(&path) && self.entries.len() >= MAX_ARCHIVE_ENTRIES {
@@ -1454,7 +1795,7 @@ impl EpubBook {
 
     pub fn add_meta_entry(&mut self, entry: MetaEntry) {
         self.push_undo_snapshot();
-        self.opf.metadata.push(entry);
+        Arc::make_mut(&mut self.opf).metadata.push(entry);
         self.dirty = true;
         self.edit_revision = self.edit_revision.wrapping_add(1);
     }
@@ -1894,7 +2235,7 @@ const FONT_OBFUSCATION_ALGORITHMS: [&str; 2] = [
 /// protected (fail closed): a book claiming encryption we cannot parse
 /// must not be rewritten blindly.
 fn detect_protection(
-    entries: &BTreeMap<String, EntryData>,
+    entries: &EntryMap,
     archive: &mut ZipArchive<BufReader<File>>,
 ) -> BookProtection {
     let mut protection = BookProtection {

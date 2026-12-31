@@ -21,7 +21,9 @@ path = "src/main.rs"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts", "wayland", "web_screen_reader", "x11"] }
 rfd = "0.18"
 zip = { version = "9.9", features = ["deflate"] }
-image = "0.25"
+# Only the decoders EPUB covers actually use (NO2-08); default features
+# also pull BMP/TIFF/QOI/TGA/HDR/EXR/FF/PNM/AVIF-encoder code.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 quick-xml = "0.43"
 tempfile = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

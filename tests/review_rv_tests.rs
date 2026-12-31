@@ -487,10 +487,20 @@ fn rev04_try_insert_archive_entry_validates_safety_collisions_and_caps() {
         .unwrap();
     assert!(book.contains_entry("OEBPS/extra.txt"));
 
-    // Legacy insert_archive_entry bypasses insertion validation, so streaming save enforces MAX_ARCHIVE_ENTRIES.
-    for idx in 0..10_000 {
-        book.insert_archive_entry(format!("OEBPS/many/{idx}.txt"), Vec::new());
+    // NO2-05: the unchecked insert is crate-private now, so the public
+    // path enforces the entry cap at insertion time; filling to the cap
+    // succeeds and one more entry is rejected before it can reach save.
+    let existing = book.entry_index().len();
+    for idx in 0..(10_000 - existing) {
+        book.try_insert_archive_entry(format!("OEBPS/many/{idx}.txt"), Vec::new())
+            .unwrap();
     }
+    assert!(matches!(
+        book.try_insert_archive_entry("OEBPS/many/one-too-many.txt", Vec::new()),
+        Err(EpubError::TooLarge { .. })
+    ));
+    // Saving an at-cap book still fails the streaming entry-count guard
+    // (mimetype + 10,000 entries exceeds the archive cap).
     assert!(matches!(
         book.save_to(&out, &Prefs::default()),
         Err(EpubError::TooLarge { .. })

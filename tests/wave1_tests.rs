@@ -218,7 +218,8 @@ fn no07_promote_orphan_to_cover_roundtrip() {
     assert!(book
         .promote_orphan_image("images/nope.png", false, true)
         .is_err());
-    book.insert_archive_entry("images/bad.png".into(), b"junk".to_vec());
+    book.try_insert_archive_entry("images/bad.png", b"junk".to_vec())
+        .unwrap();
     assert!(book
         .promote_orphan_image("images/bad.png", false, true)
         .is_err());

@@ -793,13 +793,26 @@ fn entries_fingerprint(entries: &BTreeMap<String, Vec<u8>>) -> u64 {
 }
 
 pub const MAX_IMAGE_DIMENSION: u32 = 16_384;
-pub const MAX_IMAGE_ALLOC_BYTES: u64 = 128 * 1024 * 1024;
+/// Preview decode allocation cap (NO2-08): the preview texture is at most
+/// 2048px, so decoding beyond ~16M pixels only wastes memory before the
+/// downscale. 64 MiB still admits large legitimate covers.
+pub const MAX_IMAGE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
+/// Thumbnail decode allocation cap (NO2-08): thumbnails render at 96px;
+/// images needing more than 32 MiB to decode get no thumbnail instead of
+/// a full-size decode on a worker.
+pub const MAX_THUMBNAIL_ALLOC_BYTES: u64 = 32 * 1024 * 1024;
 
 pub fn preview_image_limits() -> image::Limits {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
     limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
     limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
+    limits
+}
+
+pub fn thumbnail_image_limits() -> image::Limits {
+    let mut limits = preview_image_limits();
+    limits.max_alloc = Some(MAX_THUMBNAIL_ALLOC_BYTES);
     limits
 }
 

@@ -109,9 +109,9 @@ fn escapes_xml_special_chars_and_handles_comments_and_self_closing_sections() {
     let mut doc = parse_opf_document(xml.as_bytes()).unwrap();
     assert_eq!(doc.version, EpubVersion::V3);
     assert_eq!(doc.first_dc("dc:title"), Some("Sea & Sky <Illustrated>"));
-    assert_eq!(doc.spine_raw.trim(), "<spine/>");
+    assert_eq!(doc.spine_raw().trim(), "<spine/>");
     assert_eq!(
-        doc.guide_raw.as_deref().map(str::trim),
+        doc.guide_raw().map(str::trim),
         Some("<guide type=\"toc\" href=\"nav.xhtml\"/>")
     );
 
@@ -169,8 +169,8 @@ fn preserves_cdata_prefixed_spine_closing_whitespace_and_nested_metadata_xml() {
 
     let doc = parse_opf_document(xml.as_bytes()).unwrap();
     assert_eq!(doc.first_dc("dc:title"), Some("Storm & <Calm>"));
-    assert!(doc.spine_raw.contains("<opf:itemref idref=\"ch1\"/>"));
-    assert!(doc.spine_raw.contains("</opf:spine >"));
+    assert!(doc.spine_raw().contains("<opf:itemref idref=\"ch1\"/>"));
+    assert!(doc.spine_raw().contains("</opf:spine >"));
 
     let out = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
     assert!(out.contains("Storm &amp; &lt;Calm&gt;"));
@@ -305,7 +305,7 @@ fn imp16_rejects_excessive_opf_attributes_and_invalid_raw_section_chars() {
     assert!(parse_opf_document(xml.as_bytes()).is_err());
 
     let mut doc = parse_opf_document(SAMPLE_OPF_3.as_bytes()).unwrap();
-    doc.spine_raw = "<spine><itemref idref=\"ch1\"/>\u{0007}</spine>".to_string();
+    doc.set_spine_raw("<spine><itemref idref=\"ch1\"/>\u{0007}</spine>".to_string());
     assert!(serialize_opf_document(&doc).is_err());
 }
 

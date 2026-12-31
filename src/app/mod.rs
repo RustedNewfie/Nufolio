@@ -151,6 +151,27 @@ struct MetadataTagsRow {
     attrs: Vec<MetadataTagsAttrRow>,
 }
 
+/// Deterministic rendered height of one metadata row (NO2-04
+/// virtualization): frame margins 10+10, primary row 34, each attribute
+/// row 8 spacing + 34, invalid-XML labels 8 spacing + ~18, plus the 1px
+/// hairline separator above every row after the first.
+fn metadata_row_height(idx: usize, row: &MetadataTagsRow) -> f32 {
+    let mut height = 20.0 + 34.0;
+    if has_invalid_xml10_char(&row.value) {
+        height += 8.0 + 18.0;
+    }
+    for attr in &row.attrs {
+        height += 8.0 + 34.0;
+        if has_invalid_xml10_char(&attr.value) {
+            height += 8.0 + 18.0;
+        }
+    }
+    if idx > 0 {
+        height += 1.0;
+    }
+    height
+}
+
 fn build_metadata_tags_rows(book: &EpubBook, tr: &i18n::Translations) -> Vec<MetadataTagsRow> {
     book.opf()
         .metadata
@@ -362,9 +383,11 @@ impl Drop for PreviewDecodeWorker {
             }
             cvar.notify_all();
         }
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
-        }
+        // Detach instead of joining (NO2-08): a decode already in flight
+        // cannot be interrupted, and joining would hang shutdown on it.
+        // The worker owns only Arc-shared state and its result send is
+        // ignored once the receiver is gone.
+        let _ = self.thread.take();
     }
 }
 
@@ -563,18 +586,28 @@ impl Drop for ThumbnailWorker {
             state.queued_bytes = 0;
             cvar.notify_all();
         }
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
-        }
+        // Detach instead of joining (NO2-08), see PreviewDecodeWorker.
+        let _ = self.thread.take();
     }
 }
 
 fn decode_thumbnail_color_image(bytes: &[u8]) -> Option<egui::ColorImage> {
     const MAX_THUMB_DIM: u32 = 96;
+    // Header-only dimension check first (NO2-08): reject pathological
+    // dimensions before any pixel allocation, then decode under the
+    // tighter thumbnail allocation cap.
+    let mut probe = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    probe.limits(crate::cover::thumbnail_image_limits());
+    let (width, height) = probe.into_dimensions().ok()?;
+    if u64::from(width) * u64::from(height) > 8 * 1024 * 1024 {
+        return None;
+    }
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
-    reader.limits(crate::cover::preview_image_limits());
+    reader.limits(crate::cover::thumbnail_image_limits());
     let decoded = reader.decode().ok()?;
     let thumb = if decoded.width() > MAX_THUMB_DIM || decoded.height() > MAX_THUMB_DIM {
         decoded.thumbnail(MAX_THUMB_DIM, MAX_THUMB_DIM)
@@ -707,6 +740,7 @@ pub struct App {
     active_inventory: Option<ActiveInventory>,
     inventory_refresh_pending: bool,
     pending_extra_instances: Vec<PathBuf>,
+    pending_dropped_instances: usize,
     allow_close: bool,
     #[cfg(target_os = "macos")]
     native_menu: Option<menu::NativeMenu>,
@@ -824,6 +858,7 @@ impl App {
             active_inventory: None,
             inventory_refresh_pending: false,
             pending_extra_instances: Vec::new(),
+            pending_dropped_instances: 0,
             allow_close: false,
             log_expanded: false,
             pending_validation_save: None,
@@ -1009,6 +1044,22 @@ impl App {
     /// first book opens successfully (NO2-07).
     pub fn set_pending_extra_instances(&mut self, extra: Vec<PathBuf>) {
         self.pending_extra_instances = extra;
+    }
+
+    /// Extra argv files dropped by the instance cap (NO2-07); logged once
+    /// the first book is open so the warning lands in the visible log.
+    pub fn set_pending_dropped_instances(&mut self, dropped: usize) {
+        self.pending_dropped_instances = dropped;
+    }
+
+    fn log_instances_capped(&mut self, dropped: usize) {
+        if dropped > 0 {
+            let tr = self.lang.tr();
+            self.push_log(
+                LogKind::Warning,
+                i18n::fill(tr.log_instances_capped, &[("count", &dropped.to_string())]),
+            );
+        }
     }
 
     pub fn open_epub_path(&mut self, path: &Path) {
@@ -1610,6 +1661,8 @@ impl App {
     }
 
     fn spawn_extra_instances(&mut self, extra: &[PathBuf]) {
+        let dropped = std::mem::take(&mut self.pending_dropped_instances);
+        self.log_instances_capped(dropped);
         for (path, err) in crate::open_instances::spawn_instances(extra) {
             let tr = self.lang.tr();
             self.push_log(
@@ -1637,7 +1690,8 @@ impl App {
             .into_iter()
             .filter(|p| crate::open_instances::is_epub_path(p))
             .collect();
-        let (first, extra) = crate::open_instances::plan(epubs, false);
+        let (first, extra, dropped) = crate::open_instances::plan_capped(epubs, false);
+        self.log_instances_capped(dropped);
         if let Some(first) = first {
             // NO2-07: extras spawn after the first book opens and the
             // unsaved-changes guard passes, not before.
@@ -2006,14 +2060,20 @@ impl App {
                 ui.add_space(8.0);
 
                 // Scrollable bordered image cards with real thumbnails.
+                // Virtualized (NO2-04): cards are a fixed 62px + 8px
+                // spacing, so only the visible range is laid out/painted
+                // however many images the book has.
                 let list_max_h = (ui.available_height() - 2.0).max(80.0);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                let image_count = self.cached_images.len();
                 egui::ScrollArea::vertical()
                     .id_salt("image_list_scroll")
                     .max_height(list_max_h)
-                    .show(ui, |ui| {
+                    .show_rows(ui, 62.0, image_count, |ui, range| {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         let card_w = ui.available_width();
-                        for asset in &self.cached_images {
+                        for idx in range {
+                            let asset = &self.cached_images[idx];
                             let selected = self.selected_image_path.as_deref()
                                 == Some(asset.archive_path.as_str());
                             let card_bg = if selected {
@@ -2742,14 +2802,53 @@ impl App {
                                 .fill(palette.bg)
                                 .stroke(egui::Stroke::new(1.0_f32, palette.card_border))
                                 .show(ui, |ui| {
+                                    // Virtualized (NO2-04): row heights are
+                                    // deterministic (see metadata_row_height),
+                                    // so only rows intersecting the viewport
+                                    // (plus a small margin) are rendered;
+                                    // spacers preserve total scroll height.
+                                    let row_heights: Vec<f32> = cached_rows
+                                        .2
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(i, row)| metadata_row_height(i, row))
+                                        .collect();
                                     egui::ScrollArea::vertical()
                                         .id_salt("metadata_tags_scroll")
                                         .auto_shrink([false, false])
-                                        .show(ui, |ui| {
+                                        .show_viewport(ui, |ui, viewport| {
                                             ui.spacing_mut().item_spacing.y = 0.0;
-                                            for (
-                                                idx,
-                                                MetadataTagsRow {
+                                            let total_h: f32 = row_heights.iter().sum();
+                                            ui.set_height(total_h);
+                                            let mut start = 0usize;
+                                            let mut offset = 0.0f32;
+                                            while start < row_heights.len()
+                                                && offset + row_heights[start] < viewport.min.y
+                                            {
+                                                offset += row_heights[start];
+                                                start += 1;
+                                            }
+                                            let mut end = start;
+                                            let mut y = offset;
+                                            while end < row_heights.len() && y < viewport.max.y {
+                                                y += row_heights[end];
+                                                end += 1;
+                                            }
+                                            let start = start.saturating_sub(2);
+                                            let end = (end + 2).min(row_heights.len());
+                                            let top_spacer: f32 =
+                                                row_heights[..start].iter().sum();
+                                            if top_spacer > 0.0 {
+                                                ui.add_space(top_spacer);
+                                            }
+                                            for (idx, row) in cached_rows
+                                                .2
+                                                .iter()
+                                                .enumerate()
+                                                .skip(start)
+                                                .take(end - start)
+                                            {
+                                                let MetadataTagsRow {
                                                     uid,
                                                     label,
                                                     raw_label,
@@ -2757,9 +2856,7 @@ impl App {
                                                     value_hint,
                                                     is_content,
                                                     attrs,
-                                                },
-                                            ) in cached_rows.2.iter().enumerate()
-                                            {
+                                                } = row;
                                                 if idx > 0 {
                                                     paint_hairline_h(ui, palette.divider);
                                                 }
@@ -3160,6 +3257,11 @@ impl App {
                                                             }
                                                         });
                                                 });
+                                            }
+                                            let bottom_spacer: f32 =
+                                                row_heights[end..].iter().sum();
+                                            if bottom_spacer > 0.0 {
+                                                ui.add_space(bottom_spacer);
                                             }
                                         });
                                 });
@@ -3729,7 +3831,9 @@ impl eframe::App for App {
                 // guard applies), each additional one in a new instance.
                 let pending = crate::macos_open::take_pending();
                 if !pending.is_empty() {
-                    let (first, extra) = crate::open_instances::plan(pending, false);
+                    let (first, extra, dropped) =
+                        crate::open_instances::plan_capped(pending, false);
+                    self.log_instances_capped(dropped);
                     if let Some(first) = first {
                         self.request_action(PendingBookAction::OpenPath(first, extra), &ctx);
                     }
@@ -4011,6 +4115,7 @@ mod tests {
             active_inventory: None,
             inventory_refresh_pending: false,
             pending_extra_instances: Vec::new(),
+            pending_dropped_instances: 0,
             allow_close: false,
             #[cfg(target_os = "macos")]
             native_menu: None,

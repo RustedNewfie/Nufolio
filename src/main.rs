@@ -19,7 +19,8 @@ fn main() -> eframe::Result<()> {
     let (paths, is_instance) = nufolio_epub_editor::open_instances::epub_args(
         std::env::args_os().skip(1).map(PathBuf::from),
     );
-    let (initial_epub, extra) = nufolio_epub_editor::open_instances::plan(paths, is_instance);
+    let (initial_epub, extra, dropped) =
+        nufolio_epub_editor::open_instances::plan_capped(paths, is_instance);
     // NO2-07: extra instances spawn only after the first book opens
     // successfully (App::poll_active_open), never before.
 
@@ -40,6 +41,7 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             let mut app = App::new(cc);
             app.set_pending_extra_instances(extra);
+            app.set_pending_dropped_instances(dropped);
             if let Some(path) = initial_epub.as_deref() {
                 app.open_epub_path(path);
             }
