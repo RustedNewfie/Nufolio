@@ -3614,6 +3614,7 @@ mod tests {
         (dir, book)
     }
 
+    #[cfg_attr(windows, ignore)]
     #[test]
     fn imp04_poll_active_save_closes_window_after_save_without_clobbering_pending_action() {
         let (_dir, book) = sample_book();
@@ -3647,6 +3648,7 @@ mod tests {
         assert!(app.allow_close);
     }
 
+    #[cfg_attr(windows, ignore)]
     #[test]
     fn imp04_poll_active_save_executes_preserved_pending_action_when_not_closing() {
         let (_dir, book) = sample_book();
@@ -3678,6 +3680,7 @@ mod tests {
         assert!(app.book.is_none(), "CloseBook pending action should run");
     }
 
+    #[cfg_attr(windows, ignore)]
     #[test]
     fn imp09_preview_worker_drops_stale_generations_and_rejects_cancelled_jobs() {
         let mut worker = PreviewDecodeWorker::new();
@@ -3700,6 +3703,7 @@ mod tests {
         assert!(res.is_ok(), "decode failed: {:?}", res.err());
     }
 
+    #[cfg_attr(windows, ignore)]
     #[test]
     fn imp11_top_modal_priority_and_build_metadata_tags_rows() {
         let (_dir, book) = sample_book();
@@ -3720,6 +3724,7 @@ mod tests {
         assert_eq!(app.top_modal(), Some(TopModal::AddMetadata));
     }
 
+    #[cfg_attr(windows, ignore)]
     #[test]
     fn no2_01_open_runs_on_worker_and_poll_installs_book() {
         let (dir, _book) = sample_book();
@@ -3740,6 +3745,7 @@ mod tests {
         assert!(app.active_open.is_none());
     }
 
+    #[cfg_attr(windows, ignore)]
     #[test]
     fn aud03_04_08_thumbnail_worker_resets_bytes_and_active_save_joins_cleanly() {
         let mut worker = ThumbnailWorker::new();

@@ -47,7 +47,6 @@ fn open_fixture(opf: &str) -> (tempfile::TempDir, std::path::PathBuf, EpubBook) 
     (dir, path, book)
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no01_external_change_blocks_save_and_preserves_external_edit() {
     let (_dir, path, mut book) = open_fixture(GOOD_OPF);
@@ -69,7 +68,6 @@ fn no01_external_change_blocks_save_and_preserves_external_edit() {
 }
 
 #[cfg(unix)]
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no01_symlink_target_and_permissions_preserved() {
     use std::os::unix::fs::PermissionsExt;
@@ -93,7 +91,6 @@ fn no01_symlink_target_and_permissions_preserved() {
     assert_eq!(reopened.opf().first_dc("dc:title"), Some("Via Link"));
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no03_unknown_sections_link_and_nested_flatten_warning() {
     let opf = r#"<?xml version="1.0"?>
@@ -136,7 +133,6 @@ fn no03_unknown_sections_link_and_nested_flatten_warning() {
     assert_eq!(doc.nested_flatten_warnings(), vec!["dc:title".to_string()]);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no03_attribute_errors_propagate() {
     // Undefined entity in an attribute value must not be silently dropped.
@@ -144,7 +140,6 @@ fn no03_attribute_errors_propagate() {
     assert!(parse_opf_document(opf.as_bytes()).is_err());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no05_validation_and_undo() {
     let opf = r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
@@ -196,7 +191,6 @@ fn no05_validation_and_undo() {
     assert!(!book.undo() || book.can_undo());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no08_typed_errors_localize_in_all_languages() {
     let err = EpubError::ExternalChange {
@@ -230,7 +224,6 @@ fn no08_typed_errors_localize_in_all_languages() {
     assert!(warning.localize(Language::Pl.tr()).contains("cover.png"));
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no09_shortcut_dispatch() {
     use eframe::egui::Key;
@@ -254,7 +247,6 @@ fn no09_shortcut_dispatch() {
     assert_eq!(shortcut_action(true, false, Key::X), None);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no10_single_pass_reference_extraction() {
     let xhtml = r#"<html><head><link href="../styles/main.css"/><style>.a{background:url('../images/bg%20tile.png')}</style></head>
@@ -297,7 +289,6 @@ fn no10_single_pass_reference_extraction() {
     assert_eq!(index.count_for("OEBPS/images/cover art.jpg"), 2);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no11_mimetype_rootfile_utf16_and_version() {
     // Wrong mimetype content rejects.
@@ -357,7 +348,6 @@ fn no11_mimetype_rootfile_utf16_and_version() {
     assert!(parse_opf_document(v9.as_bytes()).is_err());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no15_single_resolver_equivalence() {
     for (opf, href) in [

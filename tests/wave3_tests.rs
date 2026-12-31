@@ -50,7 +50,6 @@ fn fixture(big_text: usize) -> (tempfile::TempDir, std::path::PathBuf, EpubBook)
     (dir, path, book)
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no04_open_is_lazy_index_only() {
     let (_dir, _path, book) = fixture(200_000);
@@ -67,7 +66,6 @@ fn no04_open_is_lazy_index_only() {
     assert_eq!(book.materialized_entry_bytes(), 0);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no04_streaming_save_stores_media_deflates_text() {
     let (_dir, path, mut book) = fixture(50_000);
@@ -109,7 +107,6 @@ fn no04_streaming_save_stores_media_deflates_text() {
     );
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no04_cancelled_save_leaves_original_intact() {
     let (_dir, path, mut book) = fixture(10_000);
@@ -123,7 +120,6 @@ fn no04_cancelled_save_leaves_original_intact() {
     assert!(book.is_dirty(), "still dirty after cancel");
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no04_undo_survives_save_and_remove() {
     let (_dir, path, mut book) = fixture(1_000);
@@ -142,7 +138,6 @@ fn no04_undo_survives_save_and_remove() {
     assert!(reopened.contains_entry("OEBPS/images/pic.jpg"));
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no04_external_change_save_as_still_works_from_snapshot() {
     let (_dir, path, mut book) = fixture(1_000);
@@ -161,8 +156,7 @@ fn no04_external_change_save_as_still_works_from_snapshot() {
 
 proptest! {
     /// Resolver never escapes the archive root (NO-12).
-    #[cfg_attr(windows, ignore)]
-#[test]
+    #[test]
     fn href_resolver_never_escapes(href in "[ -~]{0,60}") {
         if let Some(resolved) = resolve_archive_href("OEBPS/text/ch1.xhtml", &href) {
             prop_assert!(!resolved.starts_with('/'));
@@ -173,8 +167,7 @@ proptest! {
 
     /// Percent-decoding either rejects or yields valid UTF-8 without
     /// inventing separators from malformed escapes.
-    #[cfg_attr(windows, ignore)]
-#[test]
+    #[test]
     fn percent_decode_is_safe(raw in "[ -~]{0,40}") {
         if let Some(decoded) = percent_decode_path(&raw) {
             prop_assert!(!decoded.contains('\0') || raw.contains("%00"));
@@ -182,8 +175,7 @@ proptest! {
     }
 
     /// Metadata values with XML-special characters round-trip.
-    #[cfg_attr(windows, ignore)]
-#[test]
+    #[test]
     fn metadata_round_trip(title in "[ -~]{1,40}", author in "[ -~]{1,30}") {
         let mut doc = parse_opf_document(OPF.as_bytes()).unwrap();
         doc.set_first_dc("dc:title", &title);
@@ -195,8 +187,7 @@ proptest! {
     }
 
     /// Parsers/sniffers never panic on arbitrary bytes.
-    #[cfg_attr(windows, ignore)]
-#[test]
+    #[test]
     fn parsers_never_panic(data in proptest::collection::vec(any::<u8>(), 0..512)) {
         let _ = parse_opf_document(&data);
         let _ = sniff_image_media_type(&data);
@@ -204,8 +195,7 @@ proptest! {
     }
 
     /// Unicode metadata values (excluding illegal XML 1.0 control chars and CR EOL) round-trip.
-    #[cfg_attr(windows, ignore)]
-#[test]
+    #[test]
     fn unicode_metadata_round_trip(title in "[^\\x00-\\x08\\x0B\\x0C\\x0D\\x0E-\\x1F\u{FFFE}\u{FFFF}]{1,30}") {
         let mut doc = parse_opf_document(OPF.as_bytes()).unwrap();
         doc.set_first_dc("dc:title", &title);
@@ -218,7 +208,6 @@ proptest! {
     }
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no12_saved_zip_mimetype_first_stored() {
     let (_dir, path, mut book) = fixture(100);
@@ -231,7 +220,6 @@ fn no12_saved_zip_mimetype_first_stored() {
     assert_eq!(mime, b"application/epub+zip");
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rev09_css_url_scanner_skips_quoted_strings_and_handles_escaped_paren() {
     let css = r#"
@@ -245,7 +233,6 @@ fn rev09_css_url_scanner_skips_quoted_strings_and_handles_escaped_paren() {
     assert!(refs.iter().any(|r| r == "OEBPS/styles/images/real.jpg"));
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rev13_write_max_compressed_epub_rejects_too_many_entries() {
     let mut entries = BTreeMap::new();
@@ -257,7 +244,6 @@ fn rev13_write_max_compressed_epub_rejects_too_many_entries() {
     assert!(matches!(err, EpubError::TooLarge { .. }), "{err}");
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rst01_svg_doctype_entity_rejected() {
     let svg =
@@ -266,7 +252,6 @@ fn rst01_svg_doctype_entity_rejected() {
     assert!(matches!(err, EpubError::ImageRejected { .. }), "{err}");
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rst02_gzip_header_rejects_reserved_bits_and_truncated_fname() {
     let mut bad_reserved = vec![0x1F, 0x8B, 0x08, 0xE0];
@@ -279,7 +264,6 @@ fn rst02_gzip_header_rejects_reserved_bits_and_truncated_fname() {
     assert!(validate_imported_image("image/svg+xml", &bad_fname).is_err());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rst04_serialize_rejects_bad_package_attr_and_control_char() {
     let mut doc = parse_opf_document(OPF.as_bytes()).unwrap();
@@ -291,7 +275,6 @@ fn rst04_serialize_rejects_bad_package_attr_and_control_char() {
     assert!(serialize_opf_document(&doc2).is_err());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rst05_parse_opf_rejects_deep_nesting() {
     let mut xml = String::from(
@@ -307,7 +290,6 @@ fn rst05_parse_opf_rejects_deep_nesting() {
     assert!(parse_opf_document(xml.as_bytes()).is_err());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rst06_unicode_case_collision_rejected_on_save_and_image_dedup() {
     let mut entries = BTreeMap::new();
@@ -325,7 +307,6 @@ fn rst06_unicode_case_collision_rejected_on_save_and_image_dedup() {
     assert_eq!(path, "OEBPS/images/caf_-1.png");
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rst08_scanner_edge_cases() {
     // Unclosed quoted url(...) must not emit a ref.
@@ -348,7 +329,6 @@ fn rst08_scanner_edge_cases() {
     assert!(refs.contains(&"OEBPS/real.png".to_string()), "{refs:?}");
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rst10_validate_reports_duplicate_meta_id_dangling_spine_and_remote_hrefs() {
     let opf = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -394,7 +374,6 @@ fn rst10_validate_reports_duplicate_meta_id_dangling_spine_and_remote_hrefs() {
     }));
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rst17_new_precompressed_extensions_are_stored() {
     let mut entries = BTreeMap::new();
@@ -416,7 +395,6 @@ fn rst17_new_precompressed_extensions_are_stored() {
     }
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn rst20_decode_xml_text_bomless_utf16_and_unsupported_encoding() {
     let utf16le_bytes: Vec<u8> = "<package/>"
@@ -429,7 +407,6 @@ fn rst20_decode_xml_text_bomless_utf16_and_unsupported_encoding() {
     assert!(decode_xml_text(latin1).is_err());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn imp24_large_archive_500_chapters_inventory_and_dangling_references() {
     let dir = tempdir().unwrap();

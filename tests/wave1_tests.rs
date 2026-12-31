@@ -57,7 +57,6 @@ fn plain_book() -> (tempfile::TempDir, EpubBook) {
     (dir, book)
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no02_rejects_corrupt_mislabelled_and_oversized_imports() {
     let (_dir, mut book) = plain_book();
@@ -97,7 +96,6 @@ fn no02_rejects_corrupt_mislabelled_and_oversized_imports() {
     assert!(book.list_images().is_empty());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no02_accepts_valid_png_svg_and_avif_rejects_svg_entities() {
     let (_dir, mut book) = plain_book();
@@ -135,7 +133,6 @@ fn no02_accepts_valid_png_svg_and_avif_rejects_svg_entities() {
     assert_eq!(book.list_images().len(), 3);
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no02_add_image_from_path_caps_and_validates() {
     let (dir, mut book) = plain_book();
@@ -147,7 +144,6 @@ fn no02_add_image_from_path_caps_and_validates() {
     assert!(book.add_image_from_path(&good, false, true).is_ok());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no06_remove_image_cleans_duplicates_attrs_and_warns() {
     let manifest = r#"<item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
@@ -196,7 +192,6 @@ fn no06_remove_image_cleans_duplicates_attrs_and_warns() {
     assert!(!xml.contains("media-overlay"), "no ghost attrs: {xml}");
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no07_promote_orphan_to_cover_roundtrip() {
     let (_dir, path) = fixture(
@@ -230,7 +225,6 @@ fn no07_promote_orphan_to_cover_roundtrip() {
         .is_err());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn no16_atomic_prefs_roundtrip_and_failure() {
     let dir = tempdir().unwrap();
@@ -259,7 +253,6 @@ fn no16_atomic_prefs_roundtrip_and_failure() {
     assert!(save_prefs_to(&blocker.join("settings.cfg"), &prefs).is_err());
 }
 
-#[cfg_attr(windows, ignore)]
 #[test]
 fn wave1_new_ui_strings_present_in_all_44_languages() {
     for lang in Language::ALL {
