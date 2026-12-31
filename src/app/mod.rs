@@ -217,29 +217,29 @@ impl PreviewDecodeWorker {
                         Ok(guard) => guard,
                         Err(poisoned) => poisoned.into_inner(),
                     };
-                while !state.shutdown && state.next_job.is_none() {
-                    state = match cvar.wait(state) {
-                        Ok(guard) => guard,
-                        Err(poisoned) => poisoned.into_inner(),
-                    };
+                    while !state.shutdown && state.next_job.is_none() {
+                        state = match cvar.wait(state) {
+                            Ok(guard) => guard,
+                            Err(poisoned) => poisoned.into_inner(),
+                        };
+                    }
+                    if state.shutdown {
+                        return;
+                    }
+                    state.next_job.take()
+                };
+                let Some(job) = job else {
+                    continue;
+                };
+                if job.cancel.load(Ordering::Relaxed) {
+                    continue;
                 }
-                if state.shutdown {
-                    return;
+                let decode_result = decode_preview_color_image(&job.bytes, &job.cancel);
+                if !job.cancel.load(Ordering::Relaxed) {
+                    let _ = tx.send((job.generation, job.path, decode_result));
+                    job.ctx.request_repaint();
                 }
-                state.next_job.take()
-            };
-            let Some(job) = job else {
-                continue;
-            };
-            if job.cancel.load(Ordering::Relaxed) {
-                continue;
-            }
-            let decode_result = decode_preview_color_image(&job.bytes, &job.cancel);
-            if !job.cancel.load(Ordering::Relaxed) {
-                let _ = tx.send((job.generation, job.path, decode_result));
-                job.ctx.request_repaint();
-            }
-        }) {
+            }) {
             Ok(handle) => self.thread = Some(handle),
             Err(err) => eprintln!("nufolio: failed to spawn preview worker thread: {err}"),
         }
@@ -1128,10 +1128,13 @@ impl App {
             match book.add_image_from_path(&path, false, write_fb) {
                 Ok(id) => {
                     let msg = i18n::fill(self.lang.tr().log_image_added, &[("id", &id)]);
-                    if let Some(item) = book.opf().manifest.iter().find(|i| i.id == id) {
+                    let selected =
+                        book.opf().manifest.iter().find(|i| i.id == id).map(|item| {
+                            crate::types::resolve_opf_href(book.opf_path(), &item.href)
+                        });
+                    if let Some(selected) = selected {
                         self.clear_pending_preview_decode();
-                        self.selected_image_path =
-                            Some(crate::types::resolve_opf_href(book.opf_path(), &item.href));
+                        self.selected_image_path = Some(selected);
                         self.cover_texture = None;
                         self.failed_preview_path = None;
                     }

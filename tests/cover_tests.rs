@@ -276,8 +276,7 @@ fn aud11_12_14_svg_root_notation_uri_schemes_and_dot_filenames() {
     let multi_root = br#"<svg xmlns="http://www.w3.org/2000/svg"/><svg/>"#;
     assert!(validate_imported_image("image/svg+xml", multi_root).is_err());
 
-    let ext_notation =
-        br#"<!DOCTYPE svg [ <!NOTATION n SYSTEM "http://example.com/x"> ]><svg/>"#;
+    let ext_notation = br#"<!DOCTYPE svg [ <!NOTATION n SYSTEM "http://example.com/x"> ]><svg/>"#;
     assert!(validate_imported_image("image/svg+xml", ext_notation).is_err());
 
     let xhtml = concat!(
@@ -295,8 +294,8 @@ fn aud11_12_14_svg_root_notation_uri_schemes_and_dot_filenames() {
 
     let opf = make_opf();
     let entries = BTreeMap::new();
-    let (href, archive_path) = next_unique_image_location("OEBPS/content.opf", &opf, &entries, "..png");
+    let (href, archive_path) =
+        next_unique_image_location("OEBPS/content.opf", &opf, &entries, "..png");
     assert_eq!(href, "images/image.png");
     assert_eq!(archive_path, "OEBPS/images/image.png");
 }
-

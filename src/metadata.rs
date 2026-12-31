@@ -607,13 +607,13 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                 if let Some(entry) = active_entry.as_mut() {
                     let reference = format!("&{};", r.xml10_content());
                     let pos = reader.buffer_position();
-                    entry.value.push_str(
-                        &quick_xml::escape::unescape(&reference).map_err(|e| {
+                    entry
+                        .value
+                        .push_str(&quick_xml::escape::unescape(&reference).map_err(|e| {
                             EpubError::invalid_opf(format!(
                                 "Unknown or invalid XML entity '{reference}' at byte {pos}: {e}"
                             ))
-                        })?,
-                    );
+                        })?);
                 }
             }
             Ok(Event::End(e)) => {

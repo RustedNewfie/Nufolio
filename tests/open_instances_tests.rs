@@ -80,4 +80,3 @@ fn aud07_epub_args_accepts_hyphen_names_and_dedupes_canonical_paths() {
     assert_eq!(paths, vec![hyphen, regular]);
     let _ = std::fs::remove_dir_all(&dir);
 }
-

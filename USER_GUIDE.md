@@ -91,7 +91,7 @@ On every save, Nufolio writes `mimetype` **first and uncompressed (`Stored`)** p
 
 Open **Settings** from the toolbar (or `Nufolio → Settings…` on macOS):
 - Pick the **interface language** from the dropdown of all 44 languages (native-script names with painted vector flags); the choice is persisted in `settings.cfg` and the macOS menu refreshes live.
-- Switch live between **Paper (Light)** and **Inverted (Dark)**. Image thumbnails load in the background, so the window stays responsive while they appear.
+- Switch live between **Paper (Light)** and **Inverted (Dark)**. Image thumbnails load in the background (bounded queue/cache, so large image inventories cannot grow memory without limit), so the window stays responsive while they appear.
 - Toggle automatic **`dcterms:modified`** UTC timestamp updates on save (EPUB 3).
 - Toggle **EPUB 2 `<meta name="cover">` fallback** for EPUB 3 compatibility.
 - Click **Apply** to use the settings for this session only, **Save Default** to persist them in `settings.cfg`, or reset to the defaults from the same dialog; closing the dialog without Apply/Save Default reverts to the values from when it opened.
