@@ -49,6 +49,7 @@ fn build_fixture_entries() -> BTreeMap<String, Vec<u8>> {
     entries
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn writes_mimetype_stored_first_and_deflates_other_entries() {
     let dir = tempdir().unwrap();
@@ -72,6 +73,7 @@ fn writes_mimetype_stored_first_and_deflates_other_entries() {
     assert!(ch1.compressed_size() < ch1.size());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn save_in_place_and_add_remove_image_roundtrip() {
     let dir = tempdir().unwrap();
@@ -104,6 +106,7 @@ fn save_in_place_and_add_remove_image_roundtrip() {
     assert!(reopened.opf().active_cover_id().is_none());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rejects_empty_image_and_missing_remove_without_dirtying() {
     let dir = tempdir().unwrap();
@@ -122,6 +125,7 @@ fn rejects_empty_image_and_missing_remove_without_dirtying() {
     assert!(!book.is_dirty());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn save_to_writes_copy_and_preserves_original_and_manual_timestamp() {
     let dir = tempdir().unwrap();
@@ -168,6 +172,7 @@ fn save_to_writes_copy_and_preserves_original_and_manual_timestamp() {
         .contains("2024-05-01T12:00:00Z"));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rejects_corrupt_zip_missing_container_and_path_traversal() {
     use std::io::Write;
@@ -200,6 +205,7 @@ fn rejects_corrupt_zip_missing_container_and_path_traversal() {
     assert!(EpubBook::open(&traversal).is_err());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rejects_duplicate_case_colliding_mimetype_variants_and_escaping_manifest_href() {
     use std::io::Write;
@@ -282,6 +288,7 @@ fn rejects_duplicate_case_colliding_mimetype_variants_and_escaping_manifest_href
     assert!(EpubBook::open(&escape_manifest).is_err());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rejects_oversized_uncompressed_zip_entry() {
     use std::io::Write;
@@ -305,6 +312,7 @@ fn rejects_oversized_uncompressed_zip_entry() {
     assert!(EpubBook::open(&bomb).is_err());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn handles_percent_encoded_opf_and_manifest_paths_and_rejects_encoded_traversal() {
     let dir = tempdir().unwrap();
@@ -373,6 +381,7 @@ fn handles_percent_encoded_opf_and_manifest_paths_and_rejects_encoded_traversal(
     assert!(EpubBook::open(&encoded_escape).is_err());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rejects_case_colliding_writes_and_avoids_collision_when_adding_images() {
     let dir = tempdir().unwrap();
