@@ -108,8 +108,13 @@ pub struct OpfDocument {
     pub metadata_attrs: BTreeMap<String, String>,
     pub metadata: Vec<MetaEntry>,
     pub manifest: Vec<ManifestItem>,
-    pub spine_raw: String,
-    pub guide_raw: Option<String>,
+    /// Raw `<spine>` section, preserved verbatim. Crate-private field
+    /// (NO2-05): external code reads via [`Self::spine_raw`] and replaces
+    /// via [`Self::set_spine_raw`], so it cannot silently break the
+    /// invariants serialization relies on.
+    pub(crate) spine_raw: String,
+    /// Raw `<guide>` section, preserved verbatim (see `spine_raw`).
+    pub(crate) guide_raw: Option<String>,
     nested_meta_xml: BTreeMap<u64, NestedMetaXml>,
     manifest_extra_attrs: BTreeMap<(String, usize), BTreeMap<String, String>>,
     extra_sections_raw: Vec<String>,
@@ -118,6 +123,27 @@ pub struct OpfDocument {
 }
 
 impl OpfDocument {
+    /// Raw `<spine>` XML preserved from the source package.
+    pub fn spine_raw(&self) -> &str {
+        &self.spine_raw
+    }
+
+    /// Raw `<guide>` XML preserved from the source package, if present.
+    pub fn guide_raw(&self) -> Option<&str> {
+        self.guide_raw.as_deref()
+    }
+
+    /// Replaces the raw `<spine>` XML. The replacement is validated for
+    /// XML 1.0 text legality at serialization time.
+    pub fn set_spine_raw(&mut self, spine_raw: String) {
+        self.spine_raw = spine_raw;
+    }
+
+    /// Replaces (or clears) the raw `<guide>` XML.
+    pub fn set_guide_raw(&mut self, guide_raw: Option<String>) {
+        self.guide_raw = guide_raw;
+    }
+
     pub fn alloc_uid(&mut self) -> u64 {
         let id = self.next_uid;
         self.next_uid += 1;

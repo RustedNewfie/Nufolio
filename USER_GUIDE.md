@@ -99,3 +99,5 @@ Open **Settings** from the toolbar (or `Nufolio → Settings…` on macOS):
 - Click **Apply** to use the settings for this session only, **Save Default** to persist them in `settings.cfg`, or reset to the defaults from the same dialog; closing the dialog without Apply/Save Default reverts to the values from when it opened.
 
 The **About** dialog shows the version, website, e-mail, icon/spec credits, links to the companion apps **Nuflow** and **Nuframe**, and a GitHub star request: financial support is never expected — a star helps more people discover Nufolio, and the **★ Star Nufolio on GitHub** button opens the repository.
+
+Large books stay responsive: undo history shares state instead of copying the whole book per edit, the cover-image list and metadata list only render the rows on screen, and opening many files at once spawns at most 16 extra Nufolio windows — any further files are skipped with a warning in the log. Oversized images may show no thumbnail (decode limits protect memory) while remaining untouched in the book.

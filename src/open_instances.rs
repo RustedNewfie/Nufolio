@@ -59,17 +59,34 @@ pub fn dedupe(paths: Vec<PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Maximum number of extra instances spawned for one multi-file open
+/// (NO2-07): a stray select-all must not fork-bomb the desktop.
+pub const MAX_EXTRA_INSTANCES: usize = 16;
+
 /// Split received paths into the file for this window and the files that
 /// each need a new instance. Spawned instances keep only their first file.
+/// Extra instances are capped at [`MAX_EXTRA_INSTANCES`].
 pub fn plan(paths: Vec<PathBuf>, is_instance: bool) -> (Option<PathBuf>, Vec<PathBuf>) {
+    let (first, extra, _dropped) = plan_capped(paths, is_instance);
+    (first, extra)
+}
+
+/// [`plan`] plus the number of extra files dropped by the instance cap,
+/// so the UI can tell the user instead of silently ignoring them.
+pub fn plan_capped(
+    paths: Vec<PathBuf>,
+    is_instance: bool,
+) -> (Option<PathBuf>, Vec<PathBuf>, usize) {
     let mut paths = dedupe(paths).into_iter();
     let first = paths.next();
-    let extra = if is_instance {
+    let mut extra: Vec<PathBuf> = if is_instance {
         Vec::new()
     } else {
         paths.collect()
     };
-    (first, extra)
+    let dropped = extra.len().saturating_sub(MAX_EXTRA_INSTANCES);
+    extra.truncate(MAX_EXTRA_INSTANCES);
+    (first, extra, dropped)
 }
 
 /// The `.app` bundle containing `exe` (`…/Nufolio.app/Contents/MacOS/nufolio`),
@@ -96,7 +113,9 @@ pub fn spawn_instance(path: &Path) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
     #[cfg(target_os = "macos")]
     if let Some(bundle) = bundle_path(&exe) {
-        Command::new("/usr/bin/open")
+        // `open` is a short-lived launcher: wait for it so it cannot
+        // linger as a zombie child of this process (NO2-07).
+        let status = Command::new("/usr/bin/open")
             .arg("-n")
             .arg(&bundle)
             .arg("--args")
@@ -105,16 +124,27 @@ pub fn spawn_instance(path: &Path) -> std::io::Result<()> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn()?;
+            .status()?;
+        if !status.success() {
+            return Err(std::io::Error::other(format!(
+                "open -n exited with {status}"
+            )));
+        }
         return Ok(());
     }
-    Command::new(exe)
+    let mut child = Command::new(exe)
         .arg(INSTANCE_FLAG)
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
+    // Reap the child on a detached waiter thread (NO2-07): the instance
+    // outlives this window, but once it exits it must not stay a zombie
+    // for as long as this process lives.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     Ok(())
 }
 
