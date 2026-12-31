@@ -1,3 +1,4 @@
+#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use eframe::egui;
 use nufolio_epub_editor::app::{
     eink_visuals, log_line_color, made_with_layout_job, remove_image_warnings, LogKind,

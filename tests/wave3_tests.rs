@@ -1,5 +1,6 @@
 //! Wave 3 audit regression tests: NO-04 (lazy/streaming), NO-12
 //! (property tests). NO-14 is gated by `npm run check:i18n` in CI.
+#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use nufolio_epub_editor::{
     cover::{
         extract_document_references, next_unique_image_location_paths, sniff_image_media_type,

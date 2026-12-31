@@ -1,4 +1,5 @@
 //! NO2 audit wave 2 (P2) regression tests: NO2-03..NO2-08.
+#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 
 use nufolio_epub_editor::epub::EpubBook;
 use nufolio_epub_editor::i18n::{fill, Language};

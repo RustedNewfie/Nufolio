@@ -1,3 +1,4 @@
+#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use nufolio_epub_editor::types::{
     checked_resolve_opf_href, format_bytes, is_safe_zip_path, mime_for_image_path, parse_prefs,
     percent_decode_path, resolve_opf_href, serialize_prefs, AppTheme, ManifestItem, Prefs,

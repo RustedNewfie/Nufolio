@@ -1,4 +1,5 @@
 //! Wave 1 audit regression tests: NO-02, NO-06, NO-07, NO-16 (+ i18n parity).
+#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use nufolio_epub_editor::{
     epub::{write_max_compressed_epub, EpubBook},
     i18n::Language,

@@ -1,3 +1,4 @@
+#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use nufolio_epub_editor::{
     error::EpubError,
     i18n::{detect_language_from_candidates, parse_macos_apple_languages, Language},

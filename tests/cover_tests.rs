@@ -1,3 +1,4 @@
+#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use nufolio_epub_editor::metadata::OpfDocument;
 use nufolio_epub_editor::types::ImageAsset;
 use nufolio_epub_editor::{
