@@ -434,4 +434,3 @@ fn aud14_save_report_delta_bytes_clamps_without_overflow() {
     };
     assert_eq!(max_neg.delta_bytes(), i64::MIN);
 }
-

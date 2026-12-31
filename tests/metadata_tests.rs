@@ -324,4 +324,3 @@ fn aud13_unknown_xml_entity_reports_entity_and_position() {
     assert!(err.contains("&nbsp;"), "expected entity name in: {err}");
     assert!(err.contains("byte "), "expected byte position in: {err}");
 }
-

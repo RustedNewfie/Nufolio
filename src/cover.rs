@@ -59,8 +59,8 @@ pub(crate) fn build_image_inventory_lazy_mut(
         }
         let archive_path = resolve_opf_href(opf_path, &item.href);
         seen_paths.insert(archive_path.clone());
-        let size_bytes = usize::try_from(sizes.get(&archive_path).copied().unwrap_or(0))
-            .unwrap_or(usize::MAX);
+        let size_bytes =
+            usize::try_from(sizes.get(&archive_path).copied().unwrap_or(0)).unwrap_or(usize::MAX);
         let dimensions = read(&archive_path).and_then(|d| decode_dimensions(&d));
         let xhtml_refs = references.count_for(&archive_path);
 
@@ -367,7 +367,7 @@ fn find_close_style_tag(rest_lower: &str, needle: &str) -> Option<usize> {
 }
 
 /// Returns `true` when `href` starts with a non-path URI scheme (RFC 3986,
-/// >= 2 ASCII chars before `/`, `\`, `?`, `#`, matching `uri_scheme` in
+/// at least 2 ASCII chars before `/`, `\`, `?`, `#`, matching `uri_scheme` in
 /// `epub.rs` so Windows drive letters like `C:\` are not treated as schemes).
 fn has_uri_scheme(href: &str) -> bool {
     let Some(colon) = href.find(':') else {
@@ -820,10 +820,7 @@ pub fn next_unique_image_location_paths(
         Some((s, e)) => (s, e.to_ascii_lowercase()),
         None => (sanitized.as_str(), "png".into()),
     };
-    let stem = if raw_stem
-        .trim_matches(|c| c == '_' || c == '.')
-        .is_empty()
-    {
+    let stem = if raw_stem.trim_matches(|c| c == '_' || c == '.').is_empty() {
         "image"
     } else {
         raw_stem
