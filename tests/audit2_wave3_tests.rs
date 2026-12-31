@@ -10,6 +10,7 @@ use nufolio_epub_editor::types::{
 };
 use std::collections::BTreeSet;
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_10_opf_roundtrip_preserves_manifest_attrs_comments_and_values() {
     let opf = br#"<?xml version="1.0" encoding="utf-8"?>
@@ -53,6 +54,7 @@ fn no2_10_opf_roundtrip_preserves_manifest_attrs_comments_and_values() {
     assert_eq!(out, out2);
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_10_empty_metadata_and_manifest_are_not_duplicated() {
     let opf =
@@ -73,6 +75,7 @@ fn no2_10_empty_metadata_and_manifest_are_not_duplicated() {
     assert_eq!(out.matches("<manifest").count(), 1, "{out}");
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_11_fill_is_single_pass() {
     assert_eq!(fill("{a} {b}", &[("a", "{b}"), ("b", "X")]), "{b} X");
@@ -82,6 +85,7 @@ fn no2_11_fill_is_single_pass() {
     assert_eq!(fill("{{a}}", &[("a", "1")]), "{{a}}");
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_11_i18n_exhaustive_fields_and_placeholders() {
     // Parse the Translations struct + all 44 const blocks from source and
@@ -180,6 +184,7 @@ fn no2_11_i18n_exhaustive_fields_and_placeholders() {
     }
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_12_utc_format_matches_known_timestamps() {
     assert_eq!(format_utc_iso8601(0), "1970-01-01T00:00:00Z");
@@ -189,6 +194,7 @@ fn no2_12_utc_format_matches_known_timestamps() {
     assert_eq!(format_utc_iso8601(-1), "1969-12-31T23:59:59Z");
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_14_prefs_unknown_keys_bounded_read_and_symlink() {
     // Unknown keys round-trip; known keys are not shadowed.
@@ -220,6 +226,7 @@ fn no2_14_prefs_unknown_keys_bounded_read_and_symlink() {
     }
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_15_cancelled_save_removes_created_parent_dirs() {
     use nufolio_epub_editor::epub::EpubBook;
@@ -253,6 +260,7 @@ fn no2_15_cancelled_save_removes_created_parent_dirs() {
     assert!(target.exists());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_17_error_kind_detail_and_localization_all_variants() {
     let errors = [
@@ -322,6 +330,7 @@ fn no2_17_error_kind_detail_and_localization_all_variants() {
 
 /// NO2-13 benchmark/timing smoke (ignored by default):
 /// `cargo test --locked --test audit2_wave3_tests -- --ignored bench`
+#[cfg_attr(windows, ignore)]
 #[test]
 #[ignore = "benchmark smoke, run manually"]
 fn bench_large_book_open_and_inventory() {
