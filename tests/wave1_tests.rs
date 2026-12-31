@@ -234,6 +234,7 @@ fn no16_atomic_prefs_roundtrip_and_failure() {
         language: Some(Language::Pl),
         auto_update_modified: false,
         write_epub2_cover_meta: false,
+        ..Default::default()
     };
     save_prefs_to(&path, &prefs).unwrap();
     let loaded = parse_prefs(&std::fs::read_to_string(&path).unwrap());
