@@ -737,9 +737,16 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                 } else if in_metadata && metadata_depth > 0 {
                     metadata_depth -= 1;
                     if metadata_depth == 0 {
-                        if let Some(entry) = active_entry.take() {
+                        if let Some(mut entry) = active_entry.take() {
                             // NO2-10: metadata values are preserved
-                            // verbatim, not trimmed.
+                            // verbatim, not trimmed — except CR/LF at the
+                            // edges, which is pretty-printing/line-ending
+                            // noise (XML line-ending normalization), not
+                            // content. Spaces/tabs stay.
+                            entry.value = entry
+                                .value
+                                .trim_matches(|c| c == '\r' || c == '\n')
+                                .to_string();
                             if active_entry_has_nested {
                                 if let Some(raw_el) =
                                     active_entry_start.and_then(|s| raw_xml.get(s..pos_after))

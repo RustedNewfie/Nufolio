@@ -1036,8 +1036,12 @@ export function parseOpfXml(xmlText: string): OpfDocument {
               : 'other';
       const uid = nextUid++;
       const hasNested = child.children.length > 0;
-      // NO2-10: metadata values preserved verbatim, not trimmed.
-      const value = hasNested ? flattenElementText(child) : (child.textContent ?? '');
+      // NO2-10: metadata values preserved verbatim, not trimmed —
+      // except CR/LF at the edges (pretty-printing/line endings).
+      const value = (hasNested ? flattenElementText(child) : (child.textContent ?? '')).replace(
+        /^[\r\n]+|[\r\n]+$/g,
+        '',
+      );
       if (hasNested) {
         nestedMetaXml[uid] = {
           value,
