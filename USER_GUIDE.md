@@ -4,12 +4,21 @@ Welcome to **Nufolio - EPUB Metadata & Cover Editor**, a focused single-book edi
 
 ## 1. Installation & Launching (macOS, Windows & Linux)
 
-### macOS — Option A: Pre-Built `.dmg` Installer
+### macOS — Option A: Homebrew (recommended)
+Install with Homebrew:
+
+```sh
+brew install --cask rustednewfie/tap/nufolio
+```
+
+This installs **Nufolio.app** into **Applications** and there is no Gatekeeper prompt on first launch. Disclosure: the app is ad-hoc signed and not notarized; the cask strips the `com.apple.quarantine` attribute after installation, which is why macOS does not block the first launch. Only install this way if you trust this tap and the release artifacts it downloads. Update later with `brew upgrade --cask nufolio`.
+
+### macOS — Option B: Pre-Built `.dmg` Installer (alternative)
 Open `Nufolio-0.3.0-universal.dmg` (Apple Silicon + Intel), `Nufolio-0.3.0-apple-silicon.dmg`, or `Nufolio-0.3.0-intel.dmg` and drag **Nufolio.app** into **Applications**.
 
 The app is ad-hoc signed, so Gatekeeper may block the first launch. On macOS 15+ the old right-click → **Open** shortcut no longer bypasses Gatekeeper; instead open **System Settings → Privacy & Security** and click **Open Anyway** next to the Nufolio message, or run `xattr -dr com.apple.quarantine /Applications/Nufolio.app` in Terminal.
 
-### macOS — Option B: Building from Source
+### macOS — Option C: Building from Source
 Requires Rust **1.96+** ([rustup.rs](https://rustup.rs)) and the Xcode Command Line Tools (`xcode-select --install`):
 
 ```sh

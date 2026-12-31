@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.3.0] - Unreleased
 
+### Added
+- **Homebrew install for macOS (recommended):** `brew install --cask rustednewfie/tap/nufolio` installs Nufolio into **Applications** with no Gatekeeper prompt on first launch; the cask strips the `com.apple.quarantine` attribute (the app is ad-hoc signed and not notarized — disclosed in README and USER_GUIDE). The `.dmg` download remains available as the alternative, using **System Settings → Privacy & Security → Open Anyway** on macOS 15+.
+
 ### Changed
 - Bumped version from `0.2.0` to `0.3.0` across Cargo/package manifests, lockfiles, installer metadata, documentation, and web preview; regenerated `assets/dmg_background.png` for v0.3.0 (660×440) from scratch from the shared companion template. Latest published release is v0.2.0 (2026-12-30).
 

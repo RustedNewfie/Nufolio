@@ -57,7 +57,8 @@ The editor works directly on the book's OPF package document with Sigil-compatib
 
 Download the latest published release (**v0.2.0**) from [GitHub Releases](https://github.com/RustedNewfie/Nufolio/releases/latest) — 15 files per release (7 binaries, per-file `*.sha256` checksums, and `SHA256SUMS.txt`) — and verify downloads against the per-file `*.sha256` or `SHA256SUMS.txt`. See [USER_GUIDE.md](USER_GUIDE.md) for full step-by-step instructions.
 
-- **macOS:** open the `.dmg` (`universal`, `apple-silicon`, or `intel`) and drag **Nufolio.app** into **Applications**. The app is ad-hoc signed, so Gatekeeper may block the first launch: on macOS 15+ use **System Settings → Privacy & Security → Open Anyway** (the old right-click → **Open** shortcut no longer bypasses Gatekeeper), or run `xattr -dr com.apple.quarantine /Applications/Nufolio.app` in Terminal.
+- **macOS (recommended — Homebrew):** `brew install --cask rustednewfie/tap/nufolio` — this installs **Nufolio.app** into **Applications** with no Gatekeeper prompt on first launch. Disclosure: the app is ad-hoc signed and not notarized; the cask strips the `com.apple.quarantine` attribute after installation, which is why macOS does not block the first launch. Only install this way if you trust this tap and the release artifacts it downloads.
+- **macOS (alternative — `.dmg`):** open the `.dmg` (`universal`, `apple-silicon`, or `intel`) and drag **Nufolio.app** into **Applications**. The app is ad-hoc signed, so Gatekeeper may block the first launch: on macOS 15+ use **System Settings → Privacy & Security → Open Anyway** (the old right-click → **Open** shortcut no longer bypasses Gatekeeper), or run `xattr -dr com.apple.quarantine /Applications/Nufolio.app` in Terminal.
 - **Windows 11/10 (x64):** run the Inno Setup `.exe` installer (unsigned — SmartScreen: **More info** → **Run anyway**) or extract the portable `.zip`.
 - **Linux (`x86_64`/`aarch64`):** `chmod +x` the `.AppImage` and launch it.
 
