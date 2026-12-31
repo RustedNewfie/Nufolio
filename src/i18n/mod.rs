@@ -174,6 +174,10 @@ pub struct Translations {
     pub err_cancelled: &'static str,
     pub err_invalid_xml_name: &'static str,
     pub err_invalid_xml_attr_name: &'static str,
+    pub log_opening: &'static str,
+    pub warn_protected_book: &'static str,
+    pub err_protected_book: &'static str,
+    pub warn_unreadable_doc: &'static str,
 }
 
 /// Substitute `{name}` placeholders in a translated template.
@@ -859,6 +863,10 @@ const TR_EN: Translations = Translations {
     err_cancelled: "Save cancelled",
     err_invalid_xml_name: "Invalid XML name (use letters, digits, '_', '-', '.'; start with a letter or '_').",
     err_invalid_xml_attr_name: "Invalid XML attribute name (use valid QName characters).",
+    log_opening: "Opening {name}…",
+    warn_protected_book: "This book is protected (DRM/encryption or obfuscated fonts). Edits that could corrupt it are blocked.",
+    err_protected_book: "This protected book cannot be saved or edited this way because it could be corrupted.",
+    warn_unreadable_doc: "{path} could not be scanned; image reference counts may be incomplete.",
 };
 
 const TR_ES: Translations = Translations {
@@ -1075,6 +1083,10 @@ const TR_ES: Translations = Translations {
     err_cancelled: "Guardado cancelado",
     err_invalid_xml_name: "Nombre XML no válido (usa letras, dígitos, '_', '-', '.'; empieza con letra o '_').",
     err_invalid_xml_attr_name: "Nombre de atributo XML no válido (usa caracteres QName válidos).",
+    log_opening: "Abriendo {name}…",
+    warn_protected_book: "Este libro está protegido (DRM/cifrado o fuentes ofuscadas). Las ediciones que podrían dañarlo están bloqueadas.",
+    err_protected_book: "Este libro protegido no se puede guardar ni editar así porque podría dañarse.",
+    warn_unreadable_doc: "No se pudo analizar {path}; el recuento de referencias de imágenes puede estar incompleto.",
 };
 
 const TR_FR: Translations = Translations {
@@ -1291,6 +1303,10 @@ const TR_FR: Translations = Translations {
     err_cancelled: "Enregistrement annulé",
     err_invalid_xml_name: "Nom XML invalide (utilisez des lettres, chiffres, '_', '-', '.'; commencez par une lettre ou '_').",
     err_invalid_xml_attr_name: "Nom d'attribut XML invalide (utilisez des caractères QName valides).",
+    log_opening: "Ouverture de {name}…",
+    warn_protected_book: "Ce livre est protégé (DRM/chiffrement ou polices obfusquées). Les modifications qui pourraient le corrompre sont bloquées.",
+    err_protected_book: "Ce livre protégé ne peut pas être enregistré ni modifié ainsi, car il pourrait être corrompu.",
+    warn_unreadable_doc: "{path} n'a pas pu être analysé ; le nombre de références d'images peut être incomplet.",
 };
 
 const TR_PT: Translations = Translations {
@@ -1507,6 +1523,10 @@ const TR_PT: Translations = Translations {
     err_cancelled: "Gravação cancelada",
     err_invalid_xml_name: "Nome XML inválido (use letras, dígitos, '_', '-', '.'; comece com letra ou '_').",
     err_invalid_xml_attr_name: "Nome de atributo XML inválido (use caracteres QName válidos).",
+    log_opening: "A abrir {name}…",
+    warn_protected_book: "Este livro está protegido (DRM/criptografia ou fontes ofuscadas). As edições que o poderiam corromper estão bloqueadas.",
+    err_protected_book: "Este livro protegido não pode ser guardado nem editado desta forma porque poderia ficar corrompido.",
+    warn_unreadable_doc: "Não foi possível analisar {path}; a contagem de referências de imagens pode estar incompleta.",
 };
 
 const TR_DE: Translations = Translations {
@@ -1723,6 +1743,10 @@ const TR_DE: Translations = Translations {
     err_cancelled: "Speichern abgebrochen",
     err_invalid_xml_name: "Ungültiger XML-Name (Buchstaben, Ziffern, '_', '-', '.' verwenden; mit Buchstabe oder '_' beginnen).",
     err_invalid_xml_attr_name: "Ungültiger XML-Attributname (gültige QName-Zeichen verwenden).",
+    log_opening: "{name} wird geöffnet…",
+    warn_protected_book: "Dieses Buch ist geschützt (DRM/Verschlüsselung oder obfuskierte Schriften). Änderungen, die es beschädigen könnten, sind blockiert.",
+    err_protected_book: "Dieses geschützte Buch kann so nicht gespeichert oder bearbeitet werden, weil es beschädigt werden könnte.",
+    warn_unreadable_doc: "{path} konnte nicht durchsucht werden; die Anzahl der Bildreferenzen ist möglicherweise unvollständig.",
 };
 
 const TR_TR: Translations = Translations {
@@ -1939,6 +1963,10 @@ const TR_TR: Translations = Translations {
     err_cancelled: "Kaydetme iptal edildi",
     err_invalid_xml_name: "Geçersiz XML adı (harf, rakam, '_', '-', '.' kullanın; harf veya '_' ile başlayın).",
     err_invalid_xml_attr_name: "Geçersiz XML öznitelik adı (geçerli QName karakterleri kullanın).",
+    log_opening: "{name} açılıyor…",
+    warn_protected_book: "Bu kitap korumalıdır (DRM/şifreleme veya gizlenmiş yazı tipleri). Onu bozabilecek düzenlemeler engellenmiştir.",
+    err_protected_book: "Bu korumalı kitap bu şekilde kaydedilemez veya düzenlenemez, çünkü bozulabilir.",
+    warn_unreadable_doc: "{path} taranamadı; görüntü başvuru sayıları eksik olabilir.",
 };
 
 const TR_PL: Translations = Translations {
@@ -2155,6 +2183,10 @@ const TR_PL: Translations = Translations {
     err_cancelled: "Zapisywanie anulowane",
     err_invalid_xml_name: "Nieprawidłowa nazwa XML (użyj liter, cyfr, '_', '-', '.'; zacznij od litery lub '_').",
     err_invalid_xml_attr_name: "Nieprawidłowa nazwa atrybutu XML (użyj prawidłowych znaków QName).",
+    log_opening: "Otwieranie {name}…",
+    warn_protected_book: "Ta książka jest chroniona (DRM/szyfrowanie lub zaciemnione fonty). Edycje, które mogłyby ją uszkodzić, są zablokowane.",
+    err_protected_book: "Tej chronionej książki nie można zapisać ani edytować w ten sposób, ponieważ mogłaby zostać uszkodzona.",
+    warn_unreadable_doc: "Nie udało się przeskanować {path}; liczba odwołań do obrazów może być niepełna.",
 };
 
 const TR_CS: Translations = Translations {
@@ -2371,6 +2403,10 @@ const TR_CS: Translations = Translations {
     err_cancelled: "Ukládání zrušeno",
     err_invalid_xml_name: "Neplatný název XML (použijte písmena, číslice, '_', '-', '.'; začněte písmenem nebo '_').",
     err_invalid_xml_attr_name: "Neplatný název atributu XML (použijte platné znaky QName).",
+    log_opening: "Otevírání {name}…",
+    warn_protected_book: "Tato kniha je chráněná (DRM/šifrování nebo obfuskovaná písma). Úpravy, které by ji mohly poškodit, jsou blokovány.",
+    err_protected_book: "Tuto chráněnou knihu nelze takto uložit ani upravit, protože by se mohla poškodit.",
+    warn_unreadable_doc: "{path} se nepodařilo prohledat; počty odkazů na obrázky mohou být neúplné.",
 };
 
 const TR_SV: Translations = Translations {
@@ -2589,6 +2625,10 @@ const TR_SV: Translations = Translations {
     err_cancelled: "Sparning avbruten",
     err_invalid_xml_name: "Ogiltigt XML-namn (använd bokstäver, siffror, '_', '-', '.'; börja med bokstav eller '_').",
     err_invalid_xml_attr_name: "Ogiltigt XML-attributnamn (använd giltiga QName-tecken).",
+    log_opening: "Öppnar {name}…",
+    warn_protected_book: "Denna bok är skyddad (DRM/kryptering eller obfuskerade typsnitt). Redigeringar som kan skada den är blockerade.",
+    err_protected_book: "Denna skyddade bok kan inte sparas eller redigeras på detta sätt eftersom den kan skadas.",
+    warn_unreadable_doc: "{path} kunde inte skannas; antalet bildreferenser kan vara ofullständigt.",
 };
 
 const TR_FI: Translations = Translations {
@@ -2807,6 +2847,10 @@ const TR_FI: Translations = Translations {
     err_cancelled: "Tallennus peruutettu",
     err_invalid_xml_name: "Virheellinen XML-nimi (käytä kirjaimia, numeroita, '_', '-', '.'; aloita kirjaimella tai '_':llä).",
     err_invalid_xml_attr_name: "Virheellinen XML-määritteen nimi (käytä kelvollisia QName-merkkejä).",
+    log_opening: "Avataan {name}…",
+    warn_protected_book: "Tämä kirja on suojattu (DRM/salaus tai obfuskoidut fontit). Muokkaukset, jotka voisivat vahingoittaa sitä, on estetty.",
+    err_protected_book: "Tätä suojattua kirjaa ei voi tallentaa tai muokata näin, koska se voisi vahingoittua.",
+    warn_unreadable_doc: "{path} ei voitu tarkistaa; kuvaviittausten määrä voi olla puutteellinen.",
 };
 
 const TR_NB: Translations = Translations {
@@ -3025,6 +3069,10 @@ const TR_NB: Translations = Translations {
     err_cancelled: "Lagring avbrutt",
     err_invalid_xml_name: "Ugyldig XML-navn (bruk bokstaver, siffer, '_', '-', '.'; start med bokstav eller '_').",
     err_invalid_xml_attr_name: "Ugyldig XML-attributtnavn (bruk gyldige QName-tegn).",
+    log_opening: "Åpner {name}…",
+    warn_protected_book: "Denne boken er beskyttet (DRM/kryptering eller obfuskerte skrifter). Redigeringer som kan skade den, er blokkert.",
+    err_protected_book: "Denne beskyttede boken kan ikke lagres eller redigeres på denne måten fordi den kan bli skadet.",
+    warn_unreadable_doc: "{path} kunne ikke skannes; antall bildereferanser kan være ufullstendig.",
 };
 
 const TR_DA: Translations = Translations {
@@ -3242,6 +3290,10 @@ const TR_DA: Translations = Translations {
     err_cancelled: "Gemning annulleret",
     err_invalid_xml_name: "Ugyldigt XML-navn (brug bogstaver, cifre, '_', '-', '.'; start med bogstav eller '_').",
     err_invalid_xml_attr_name: "Ugyldigt XML-attributnavn (brug gyldige QName-tegn).",
+    log_opening: "Åbner {name}…",
+    warn_protected_book: "Denne bog er beskyttet (DRM/kryptering eller obfuskerede skrifttyper). Redigeringer, der kan beskadige den, er blokeret.",
+    err_protected_book: "Denne beskyttede bog kan ikke gemmes eller redigeres på denne måde, fordi den kan blive beskadiget.",
+    warn_unreadable_doc: "{path} kunne ikke scannes; antallet af billedreferencer kan være ufuldstændigt.",
 };
 
 const TR_SK: Translations = Translations {
@@ -3458,6 +3510,10 @@ const TR_SK: Translations = Translations {
     err_cancelled: "Ukladanie zrušené",
     err_invalid_xml_name: "Neplatný názov XML (použite písmená, číslice, '_', '-', '.'; začnite písmenom alebo '_').",
     err_invalid_xml_attr_name: "Neplatný názov atribútu XML (použite platné znaky QName).",
+    log_opening: "Otváranie {name}…",
+    warn_protected_book: "Táto kniha je chránená (DRM/šifrovanie alebo obfuskované písma). Úpravy, ktoré by ju mohli poškodiť, sú blokované.",
+    err_protected_book: "Túto chránenú knihu nemožno takto uložiť ani upraviť, pretože by sa mohla poškodiť.",
+    warn_unreadable_doc: "{path} sa nepodarilo prehľadať; počty odkazov na obrázky môžu byť neúplné.",
 };
 
 const TR_SL: Translations = Translations {
@@ -3674,6 +3730,10 @@ const TR_SL: Translations = Translations {
     err_cancelled: "Shranjevanje preklicano",
     err_invalid_xml_name: "Neveljavno ime XML (uporabite črke, števke, '_', '-', '.'; začnite s črko ali '_').",
     err_invalid_xml_attr_name: "Neveljavno ime atributa XML (uporabite veljavne znake QName).",
+    log_opening: "Odpiranje {name}…",
+    warn_protected_book: "Ta knjiga je zaščitena (DRM/šifriranje ali zakrite pisave). Urejanja, ki bi jo lahko poškodovala, so blokirana.",
+    err_protected_book: "Te zaščitene knjige ni mogoče shraniti ali urediti na ta način, ker bi se lahko poškodovala.",
+    warn_unreadable_doc: "{path} ni bilo mogoče pregledati; število sklicev na slike je lahko nepopolno.",
 };
 
 const TR_HR: Translations = Translations {
@@ -3890,6 +3950,10 @@ const TR_HR: Translations = Translations {
     err_cancelled: "Spremanje otkazano",
     err_invalid_xml_name: "Nevažeći XML naziv (koristite slova, znamenke, '_', '-', '.'; započnite slovom ili '_').",
     err_invalid_xml_attr_name: "Nevažeći naziv XML atributa (koristite važeće QName znakove).",
+    log_opening: "Otvaranje {name}…",
+    warn_protected_book: "Ova je knjiga zaštićena (DRM/šifriranje ili zamagljeni fontovi). Uređivanja koja bi je mogla oštetiti su blokirana.",
+    err_protected_book: "Ova zaštićena knjiga ne može se spremiti ni urediti na ovaj način jer bi se mogla oštetiti.",
+    warn_unreadable_doc: "{path} nije moguće skenirati; broj referenci na slike može biti nepotpun.",
 };
 
 const TR_IT: Translations = Translations {
@@ -4106,6 +4170,10 @@ const TR_IT: Translations = Translations {
     err_cancelled: "Salvataggio annullato",
     err_invalid_xml_name: "Nome XML non valido (usa lettere, cifre, '_', '-', '.'; inizia con una lettera o '_').",
     err_invalid_xml_attr_name: "Nome attributo XML non valido (usa caratteri QName validi).",
+    log_opening: "Apertura di {name}…",
+    warn_protected_book: "Questo libro è protetto (DRM/crittografia o font offuscati). Le modifiche che potrebbero danneggiarlo sono bloccate.",
+    err_protected_book: "Questo libro protetto non può essere salvato o modificato in questo modo perché potrebbe danneggiarsi.",
+    warn_unreadable_doc: "Impossibile analizzare {path}; il conteggio dei riferimenti alle immagini potrebbe essere incompleto.",
 };
 
 const TR_NL: Translations = Translations {
@@ -4324,6 +4392,10 @@ const TR_NL: Translations = Translations {
     err_cancelled: "Opslaan geannuleerd",
     err_invalid_xml_name: "Ongeldige XML-naam (gebruik letters, cijfers, '_', '-', '.'; begin met een letter of '_').",
     err_invalid_xml_attr_name: "Ongeldige XML-attribuutnaam (gebruik geldige QName-tekens).",
+    log_opening: "{name} openen…",
+    warn_protected_book: "Dit boek is beveiligd (DRM/versleuteling of geobfusceerde lettertypen). Bewerkingen die het kunnen beschadigen, zijn geblokkeerd.",
+    err_protected_book: "Dit beveiligde boek kan niet op deze manier worden opgeslagen of bewerkt, omdat het beschadigd kan raken.",
+    warn_unreadable_doc: "{path} kon niet worden gescand; het aantal afbeeldingsverwijzingen kan onvolledig zijn.",
 };
 
 const TR_HU: Translations = Translations {
@@ -4540,6 +4612,10 @@ const TR_HU: Translations = Translations {
     err_cancelled: "Mentés megszakítva",
     err_invalid_xml_name: "Érvénytelen XML-név (betűket, számjegyeket, '_', '-', '.' használjon; betűvel vagy '_' jellel kezdődjön).",
     err_invalid_xml_attr_name: "Érvénytelen XML-attribútumnév (érvényes QName karaktereket használjon).",
+    log_opening: "{name} megnyitása…",
+    warn_protected_book: "Ez a könyv védett (DRM/titkosítás vagy obfuszkált betűtípusok). A károsodást okozó szerkesztések le vannak tiltva.",
+    err_protected_book: "Ez a védett könyv így nem menthető és nem szerkeszthető, mert károsodhat.",
+    warn_unreadable_doc: "A(z) {path} nem vizsgálható; a képhivatkozások száma hiányos lehet.",
 };
 
 const TR_RO: Translations = Translations {
@@ -4756,6 +4832,10 @@ const TR_RO: Translations = Translations {
     err_cancelled: "Salvare anulată",
     err_invalid_xml_name: "Nume XML invalid (folosiți litere, cifre, '_', '-', '.'; începeți cu o literă sau '_').",
     err_invalid_xml_attr_name: "Nume de atribut XML invalid (folosiți caractere QName valide).",
+    log_opening: "Se deschide {name}…",
+    warn_protected_book: "Această carte este protejată (DRM/criptare sau fonturi obfuscate). Editările care ar putea-o corupe sunt blocate.",
+    err_protected_book: "Această carte protejată nu poate fi salvată sau editată astfel, deoarece s-ar putea corupe.",
+    warn_unreadable_doc: "{path} nu a putut fi scanat; numărul de referințe la imagini poate fi incomplet.",
 };
 
 const TR_LT: Translations = Translations {
@@ -4972,6 +5052,10 @@ const TR_LT: Translations = Translations {
     err_cancelled: "Įrašymas atšauktas",
     err_invalid_xml_name: "Netinkamas XML pavadinimas (naudokite raides, skaitmenis, '_', '-', '.'; pradėkite raide arba '_').",
     err_invalid_xml_attr_name: "Netinkamas XML atributo pavadinimas (naudokite tinkamus QName simbolius).",
+    log_opening: "Atidaroma {name}…",
+    warn_protected_book: "Ši knyga apsaugota (DRM/šifravimas arba užmaskuoti šriftai). Redagavimai, galintys ją sugadinti, užblokuoti.",
+    err_protected_book: "Šios apsaugotos knygos negalima išsaugoti ar redaguoti šiuo būdu, nes ji gali būti sugadinta.",
+    warn_unreadable_doc: "Nepavyko nuskaityti {path}; vaizdų nuorodų skaičius gali būti nepilnas.",
 };
 
 const TR_LV: Translations = Translations {
@@ -5188,6 +5272,10 @@ const TR_LV: Translations = Translations {
     err_cancelled: "Saglabāšana atcelta",
     err_invalid_xml_name: "Nederīgs XML nosaukums (izmantojiet burtus, ciparus, '_', '-', '.'; sāciet ar burtu vai '_').",
     err_invalid_xml_attr_name: "Nederīgs XML atribūta nosaukums (izmantojiet derīgas QName rakstzīmes).",
+    log_opening: "Atver {name}…",
+    warn_protected_book: "Šī grāmata ir aizsargāta (DRM/šifrēšana vai maskēti fonti). Rediģējumi, kas to varētu sabojāt, ir bloķēti.",
+    err_protected_book: "Šo aizsargāto grāmatu nevar saglabāt vai rediģēt šādā veidā, jo tā varētu tikt sabojāta.",
+    warn_unreadable_doc: "Neizdevās skenēt {path}; attēlu atsauču skaits var būt nepilnīgs.",
 };
 
 const TR_ET: Translations = Translations {
@@ -5406,6 +5494,10 @@ const TR_ET: Translations = Translations {
     err_cancelled: "Salvestamine tühistatud",
     err_invalid_xml_name: "Vigane XML-nimi (kasutage tähti, numbreid, '_', '-', '.'; alustage tähe või '_'-ga).",
     err_invalid_xml_attr_name: "Vigane XML-atribuudi nimi (kasutage kehtivaid QName-märke).",
+    log_opening: "Avatakse {name}…",
+    warn_protected_book: "See raamat on kaitstud (DRM/krüptimine või hägustatud fondid). Redigeerimised, mis võiksid seda kahjustada, on blokeeritud.",
+    err_protected_book: "Seda kaitstud raamatut ei saa niimoodi salvestada ega redigeerida, sest see võiks kahjustuda.",
+    warn_unreadable_doc: "{path} ei saanud skannida; pildiviidete arv võib olla puudulik.",
 };
 
 const TR_IS: Translations = Translations {
@@ -5624,6 +5716,10 @@ const TR_IS: Translations = Translations {
     err_cancelled: "Hætt við vistun",
     err_invalid_xml_name: "Ógilt XML-heiti (notið bókstafi, tölustafi, '_', '-', '.'; byrjið á bókstaf eða '_').",
     err_invalid_xml_attr_name: "Ógilt XML-eigindisheiti (notið gild QName-tákn).",
+    log_opening: "Opna {name}…",
+    warn_protected_book: "Þessi bók er varin (DRM/dulkóðun eða duldir leturgerðir). Breytingar sem gætu skemmt hana eru lokaðar.",
+    err_protected_book: "Ekki er hægt að vista eða breyta þessari varðu bók á þennan hátt því hún gæti skemmst.",
+    warn_unreadable_doc: "Ekki tókst að skanna {path}; fjöldi myndatilvísana gæti verið ófullkominn.",
 };
 
 const TR_CA: Translations = Translations {
@@ -5840,6 +5936,10 @@ const TR_CA: Translations = Translations {
     err_cancelled: "S'ha cancel·lat el desament",
     err_invalid_xml_name: "Nom XML no vàlid (feu servir lletres, dígits, '_', '-', '.'; comenceu per una lletra o '_').",
     err_invalid_xml_attr_name: "Nom d'atribut XML no vàlid (feu servir caràcters QName vàlids).",
+    log_opening: "Obrint {name}…",
+    warn_protected_book: "Aquest llibre està protegit (DRM/xifratge o fonts ofuscades). Les edicions que el podrien corrompre estan bloquejades.",
+    err_protected_book: "Aquest llibre protegit no es pot desar ni editar d'aquesta manera perquè es podria corrompre.",
+    warn_unreadable_doc: "No s'ha pogut analitzar {path}; el recompte de referències d'imatges pot ser incomplet.",
 };
 
 const TR_EU: Translations = Translations {
@@ -6056,6 +6156,10 @@ const TR_EU: Translations = Translations {
     err_cancelled: "Gordetzea bertan behera utzi da",
     err_invalid_xml_name: "XML izen baliogabea (erabili letrak, zifrak, '_', '-', '.'; hasi letraz edo '_'-z).",
     err_invalid_xml_attr_name: "XML atributu-izen baliogabea (erabili baliozko QName karaktereak).",
+    log_opening: "{name} irekitzen…",
+    warn_protected_book: "Liburu hau babestuta dago (DRM/zifratzea edo letra-tipo ilunduak). Hura honda dezaketen edizioak blokeatuta daude.",
+    err_protected_book: "Babestutako liburu hau ezin da horrela gorde edo editatu, hondatu egin daitekeelako.",
+    warn_unreadable_doc: "Ezin izan da {path} eskaneatu; irudi-erreferentzien kopurua osatugabea izan daiteke.",
 };
 
 const TR_GL: Translations = Translations {
@@ -6272,6 +6376,10 @@ const TR_GL: Translations = Translations {
     err_cancelled: "Gardado cancelado",
     err_invalid_xml_name: "Nome XML non válido (use letras, díxitos, '_', '-', '.'; comece cunha letra ou '_').",
     err_invalid_xml_attr_name: "Nome de atributo XML non válido (use caracteres QName válidos).",
+    log_opening: "Abrindo {name}…",
+    warn_protected_book: "Este libro está protexido (DRM/cifrado ou fontes ofuscadas). As edicións que o poderían corromper están bloqueadas.",
+    err_protected_book: "Este libro protexido non se pode gardar nin editar así porque podería corromperse.",
+    warn_unreadable_doc: "Non se puido analizar {path}; o reconto de referencias de imaxes pode estar incompleto.",
 };
 
 const TR_CY: Translations = Translations {
@@ -6488,6 +6596,10 @@ const TR_CY: Translations = Translations {
     err_cancelled: "Cadw wedi'i ganslo",
     err_invalid_xml_name: "Enw XML annilys (defnyddiwch lythrennau, digidau, '_', '-', '.'; dechreuwch gyda llythyren neu '_').",
     err_invalid_xml_attr_name: "Enw priodwedd XML annilys (defnyddiwch gymeriadau QName dilys).",
+    log_opening: "Yn agor {name}…",
+    warn_protected_book: "Mae'r llyfr hwn wedi'i ddiogelu (DRM/amgryptio neu ffontiau cuddiedig). Mae golygiadau a allai ei lygru wedi'u blocio.",
+    err_protected_book: "Ni ellir cadw na golygu'r llyfr diogel hwn fel hyn oherwydd gallai gael ei lygru.",
+    warn_unreadable_doc: "Ni ellid sganio {path}; gall nifer y cyfeiriadau delwedd fod yn anghyflawn.",
 };
 
 const TR_GA: Translations = Translations {
@@ -6704,6 +6816,10 @@ const TR_GA: Translations = Translations {
     err_cancelled: "Sábháil curtha ar ceal",
     err_invalid_xml_name: "Ainm XML neamhbhailí (úsáid litreacha, digití, '_', '-', '.'; tosaigh le litir nó '_').",
     err_invalid_xml_attr_name: "Ainm tréithe XML neamhbhailí (úsáid carachtair bhailí QName).",
+    log_opening: "Ag oscailt {name}…",
+    warn_protected_book: "Tá an leabhar seo faoi chosaint (DRM/criptiú nó clónna ceilte). Tá eagarthóireachtaí a d'fhéadfadh é a mhilleadh bactha.",
+    err_protected_book: "Ní féidir an leabhar cosanta seo a shábháil ná a eagarthóireacht ar an mbealach seo mar d'fhéadfadh sé a mhilleadh.",
+    warn_unreadable_doc: "Níorbh fhéidir {path} a scanadh; d'fhéadfadh líon na dtagairtí íomhá a bheith neamhiomlán.",
 };
 
 const TR_MT: Translations = Translations {
@@ -6920,6 +7036,10 @@ const TR_MT: Translations = Translations {
     err_cancelled: "Is-salvatġġ ġie kkanċellat",
     err_invalid_xml_name: "Isem XML invalidu (uża ittri, ċifri, '_', '-', '.'; ibda b'ittra jew '_').",
     err_invalid_xml_attr_name: "Isem ta' attribut XML invalidu (uża karattri QName validi).",
+    log_opening: "Qed jinfetaħ {name}…",
+    warn_protected_book: "Dan il-ktieb huwa protett (DRM/kriptaġġ jew fonts moħbija). L-editjar li jista' jħassru huwa mblukkat.",
+    err_protected_book: "Dan il-ktieb protett ma jistax jiġi ssejvjat jew editjat b'dan il-mod għax jista' jitħassar.",
+    warn_unreadable_doc: "{path} ma setax jiġi skannjat; l-għadd tar-referenzi tal-immaġini jista' jkun mhux komplut.",
 };
 
 const TR_SQ: Translations = Translations {
@@ -7136,6 +7256,10 @@ const TR_SQ: Translations = Translations {
     err_cancelled: "Ruajtja u anulua",
     err_invalid_xml_name: "Emër XML i pavlefshëm (përdorni shkronja, shifra, '_', '-', '.'; filloni me shkronjë ose '_').",
     err_invalid_xml_attr_name: "Emër atributi XML i pavlefshëm (përdorni karaktere të vlefshme QName).",
+    log_opening: "Po hapet {name}…",
+    warn_protected_book: "Ky libër është i mbrojtur (DRM/kriptim ose fonte të fshehura). Ndryshimet që mund ta dëmtojnë janë të bllokuara.",
+    err_protected_book: "Ky libër i mbrojtur nuk mund të ruhet ose të ndryshohet në këtë mënyrë sepse mund të dëmtohet.",
+    warn_unreadable_doc: "{path} nuk mund të skanohej; numri i referencave të imazheve mund të jetë i paplotë.",
 };
 
 const TR_VI: Translations = Translations {
@@ -7352,6 +7476,10 @@ const TR_VI: Translations = Translations {
     err_cancelled: "Đã hủy lưu",
     err_invalid_xml_name: "Tên XML không hợp lệ (dùng chữ cái, chữ số, '_', '-', '.'; bắt đầu bằng chữ cái hoặc '_').",
     err_invalid_xml_attr_name: "Tên thuộc tính XML không hợp lệ (dùng các ký tự QName hợp lệ).",
+    log_opening: "Đang mở {name}…",
+    warn_protected_book: "Cuốn sách này được bảo vệ (DRM/mã hóa hoặc phông chữ bị làm rối). Các chỉnh sửa có thể làm hỏng sách đã bị chặn.",
+    err_protected_book: "Không thể lưu hoặc chỉnh sửa cuốn sách được bảo vệ này theo cách này vì nó có thể bị hỏng.",
+    warn_unreadable_doc: "Không thể quét {path}; số lượng tham chiếu hình ảnh có thể chưa đầy đủ.",
 };
 
 const TR_ID: Translations = Translations {
@@ -7568,6 +7696,10 @@ const TR_ID: Translations = Translations {
     err_cancelled: "Penyimpanan dibatalkan",
     err_invalid_xml_name: "Nama XML tidak valid (gunakan huruf, angka, '_', '-', '.'; awali dengan huruf atau '_').",
     err_invalid_xml_attr_name: "Nama atribut XML tidak valid (gunakan karakter QName yang valid).",
+    log_opening: "Membuka {name}…",
+    warn_protected_book: "Buku ini dilindungi (DRM/enkripsi atau font yang disamarkan). Pengeditan yang dapat merusaknya diblokir.",
+    err_protected_book: "Buku yang dilindungi ini tidak dapat disimpan atau diedit dengan cara ini karena dapat rusak.",
+    warn_unreadable_doc: "{path} tidak dapat dipindai; jumlah referensi gambar mungkin tidak lengkap.",
 };
 
 const TR_MS: Translations = Translations {
@@ -7784,6 +7916,10 @@ const TR_MS: Translations = Translations {
     err_cancelled: "Simpanan dibatalkan",
     err_invalid_xml_name: "Nama XML tidak sah (gunakan huruf, digit, '_', '-', '.'; mulakan dengan huruf atau '_').",
     err_invalid_xml_attr_name: "Nama atribut XML tidak sah (gunakan aksara QName yang sah).",
+    log_opening: "Membuka {name}…",
+    warn_protected_book: "Buku ini dilindungi (DRM/penyulitan atau fon yang dikaburkan). Suntingan yang boleh merosakkannya disekat.",
+    err_protected_book: "Buku yang dilindungi ini tidak boleh disimpan atau disunting dengan cara ini kerana ia boleh rosak.",
+    warn_unreadable_doc: "{path} tidak dapat diimbas; bilangan rujukan imej mungkin tidak lengkap.",
 };
 
 const TR_FIL: Translations = Translations {
@@ -8000,6 +8136,10 @@ const TR_FIL: Translations = Translations {
     err_cancelled: "Kinansela ang pag-save",
     err_invalid_xml_name: "Di-wastong pangalan ng XML (gumamit ng mga letra, numero, '_', '-', '.'; magsimula sa letra o '_').",
     err_invalid_xml_attr_name: "Di-wastong pangalan ng attribute ng XML (gumamit ng wastong mga character ng QName).",
+    log_opening: "Binubuksan ang {name}…",
+    warn_protected_book: "Protektado ang aklat na ito (DRM/encryption o mga font na itinago). Hinaharang ang mga pag-edit na maaaring makasira dito.",
+    err_protected_book: "Hindi maaaring i-save o i-edit ang protektadong aklat na ito sa ganitong paraan dahil maaari itong masira.",
+    warn_unreadable_doc: "Hindi ma-scan ang {path}; maaaring hindi kumpleto ang bilang ng mga sanggunian sa larawan.",
 };
 
 const TR_SW: Translations = Translations {
@@ -8216,6 +8356,10 @@ const TR_SW: Translations = Translations {
     err_cancelled: "Uhifadhi umeghairiwa",
     err_invalid_xml_name: "Jina batili la XML (tumia herufi, tarakimu, '_', '-', '.'; anza na herufi au '_').",
     err_invalid_xml_attr_name: "Jina batili la sifa ya XML (tumia herufi halali za QName).",
+    log_opening: "Inafungua {name}…",
+    warn_protected_book: "Kitabu hiki kimelindwa (DRM/usimbaji fiche au fonti zilizofichwa). Uhariri unaoweza kukiharibu umezuiwa.",
+    err_protected_book: "Kitabu hiki kilicholindwa hakiwezi kuhifadhiwa au kuhaririwa kwa njia hii kwa sababu kinaweza kuharibika.",
+    warn_unreadable_doc: "{path} haikuweza kuchanganuliwa; idadi ya marejeleo ya picha inaweza kuwa haijakamilika.",
 };
 
 const TR_UK: Translations = Translations {
@@ -8432,6 +8576,10 @@ const TR_UK: Translations = Translations {
     err_cancelled: "Збереження скасовано",
     err_invalid_xml_name: "Неприпустиме XML-ім'я (використовуйте літери, цифри, '_', '-', '.'; починайте з літери або '_').",
     err_invalid_xml_attr_name: "Неприпустиме ім'я XML-атрибута (використовуйте допустимі символи QName).",
+    log_opening: "Відкриття {name}…",
+    warn_protected_book: "Ця книга захищена (DRM/шифрування або обфусковані шрифти). Редагування, які можуть її пошкодити, заблоковано.",
+    err_protected_book: "Цю захищену книгу не можна зберегти або редагувати в такий спосіб, оскільки її можна пошкодити.",
+    warn_unreadable_doc: "Не вдалося просканувати {path}; кількість посилань на зображення може бути неповною.",
 };
 
 const TR_BG: Translations = Translations {
@@ -8648,6 +8796,10 @@ const TR_BG: Translations = Translations {
     err_cancelled: "Записът е отменен",
     err_invalid_xml_name: "Невалидно XML име (използвайте букви, цифри, '_', '-', '.'; започнете с буква или '_').",
     err_invalid_xml_attr_name: "Невалидно име на XML атрибут (използвайте валидни QName символи).",
+    log_opening: "Отваряне на {name}…",
+    warn_protected_book: "Тази книга е защитена (DRM/шифроване или обфускирани шрифтове). Редакциите, които могат да я повредят, са блокирани.",
+    err_protected_book: "Тази защитена книга не може да бъде запазена или редактирана по този начин, защото може да се повреди.",
+    warn_unreadable_doc: "{path} не можа да бъде сканиран; броят на препратките към изображения може да е непълен.",
 };
 
 const TR_SR: Translations = Translations {
@@ -8864,6 +9016,10 @@ const TR_SR: Translations = Translations {
     err_cancelled: "Чување је отказано",
     err_invalid_xml_name: "Неважеће XML име (користите слова, цифре, '_', '-', '.'; почните словом или '_').",
     err_invalid_xml_attr_name: "Неважеће име XML атрибута (користите важеће QName знакове).",
+    log_opening: "Отварање {name}…",
+    warn_protected_book: "Ова књига је заштићена (DRM/шифровање или замагљени фонтови). Измене које би је могле оштетити су блокиране.",
+    err_protected_book: "Ова заштићена књига се не може сачувати нити уредити на овај начин јер би се могла оштетити.",
+    warn_unreadable_doc: "{path} није могуће скенирати; број референци на слике може бити непотпун.",
 };
 
 const TR_RU: Translations = Translations {
@@ -9080,6 +9236,10 @@ const TR_RU: Translations = Translations {
     err_cancelled: "Сохранение отменено",
     err_invalid_xml_name: "Недопустимое XML-имя (используйте буквы, цифры, '_', '-', '.'; начинайте с буквы или '_').",
     err_invalid_xml_attr_name: "Недопустимое имя XML-атрибута (используйте допустимые символы QName).",
+    log_opening: "Открытие {name}…",
+    warn_protected_book: "Эта книга защищена (DRM/шифрование или обфусцированные шрифты). Правки, которые могут её повредить, заблокированы.",
+    err_protected_book: "Эту защищённую книгу нельзя сохранить или отредактировать таким способом, так как она может быть повреждена.",
+    warn_unreadable_doc: "Не удалось просканировать {path}; количество ссылок на изображения может быть неполным.",
 };
 
 const TR_BE: Translations = Translations {
@@ -9296,6 +9456,10 @@ const TR_BE: Translations = Translations {
     err_cancelled: "Захаванне адменена",
     err_invalid_xml_name: "Няправільнае XML-імя (выкарыстоўвайце літары, лічбы, '_', '-', '.'; пачынайце з літары або '_').",
     err_invalid_xml_attr_name: "Няправільнае імя XML-атрыбута (выкарыстоўвайце дапушчальныя сімвалы QName).",
+    log_opening: "Адкрыццё {name}…",
+    warn_protected_book: "Гэтая кніга абаронена (DRM/шыфраванне або абфушаваныя шрыфты). Праўкі, якія могуць яе пашкодзіць, заблакаваны.",
+    err_protected_book: "Гэтую абароненую кнігу нельга захаваць або рэдагаваць такім чынам, бо яна можа быць пашкоджана.",
+    warn_unreadable_doc: "Не ўдалося прасканаваць {path}; колькасць спасылак на выявы можа быць няпоўнай.",
 };
 
 const TR_MK: Translations = Translations {
@@ -9512,6 +9676,10 @@ const TR_MK: Translations = Translations {
     err_cancelled: "Зачувувањето е откажано",
     err_invalid_xml_name: "Неважечко XML-име (користете букви, цифри, '_', '-', '.'; започнете со буква или '_').",
     err_invalid_xml_attr_name: "Неважечко име на XML-атрибут (користете важечки QName знаци).",
+    log_opening: "Отворање на {name}…",
+    warn_protected_book: "Оваа книга е заштитена (DRM/шифрирање или замаглени фонтови). Измените што би можеле да ја оштетат се блокирани.",
+    err_protected_book: "Оваа заштитена книга не може да се зачува или уреди на овој начин бидејќи може да се оштети.",
+    warn_unreadable_doc: "{path} не можеше да се скенира; бројот на референци на слики може да е нецелосен.",
 };
 
 const TR_EL: Translations = Translations {
@@ -9728,6 +9896,10 @@ const TR_EL: Translations = Translations {
     err_cancelled: "Η αποθήκευση ακυρώθηκε",
     err_invalid_xml_name: "Μη έγκυρο όνομα XML (χρησιμοποιήστε γράμματα, ψηφία, '_', '-', '.'; ξεκινήστε με γράμμα ή '_').",
     err_invalid_xml_attr_name: "Μη έγκυρο όνομα χαρακτηριστικού XML (χρησιμοποιήστε έγκυρους χαρακτήρες QName).",
+    log_opening: "Άνοιγμα {name}…",
+    warn_protected_book: "Αυτό το βιβλίο προστατεύεται (DRM/κρυπτογράφηση ή συσκοτισμένες γραμματοσειρές). Οι επεξεργασίες που θα μπορούσαν να το καταστρέψουν έχουν αποκλειστεί.",
+    err_protected_book: "Αυτό το προστατευμένο βιβλίο δεν μπορεί να αποθηκευτεί ή να επεξεργαστεί με αυτόν τον τρόπο, επειδή μπορεί να καταστραφεί.",
+    warn_unreadable_doc: "Δεν ήταν δυνατή η σάρωση του {path}; ο αριθμός αναφορών εικόνων μπορεί να είναι ελλιπής.",
 };
 
 const TR_HY: Translations = Translations {
@@ -9944,6 +10116,10 @@ const TR_HY: Translations = Translations {
     err_cancelled: "Պահպանումը չեղարկվեց",
     err_invalid_xml_name: "Անվավեր XML անուն (օգտագործեք տառեր, թվեր, '_', '-', '.'; սկսեք տառով կամ '_'-ով):",
     err_invalid_xml_attr_name: "Անվավեր XML ատրիբուտի անուն (օգտագործեք վավեր QName նիշեր):",
+    log_opening: "Բացվում է {name}…",
+    warn_protected_book: "Այս գիրքը պաշտպանված է (DRM/գաղտնագրում կամ թաքցված տառատեսակներ)։ Խմբագրումները, որոնք կարող են վնասել այն, արգելափակված են։",
+    err_protected_book: "Այս պաշտպանված գիրքը չի կարող պահպանվել կամ խմբագրվել այս կերպ, քանի որ կարող է վնասվել։",
+    warn_unreadable_doc: "{path}-ը չհաջողվեց սկանավորել; պատկերների հղումների քանակը կարող է թերի լինել։",
 };
 
 const TR_KA: Translations = Translations {
@@ -10160,4 +10336,8 @@ const TR_KA: Translations = Translations {
     err_cancelled: "შენახვა გაუქმდა",
     err_invalid_xml_name: "არასწორი XML სახელი (გამოიყენეთ ასოები, ციფრები, '_', '-', '.'; დაიწყეთ ასოთი ან '_'-ით).",
     err_invalid_xml_attr_name: "არასწორი XML ატრიბუტის სახელი (გამოიყენეთ სწორი QName სიმბოლოები).",
+    log_opening: "იხსნება {name}…",
+    warn_protected_book: "ეს წიგნი დაცულია (DRM/დაშიფვრა ან დამალული შრიფტები). რედაქტირებები, რომლებმაც შეიძლება დააზიანოს, დაბლოკილია.",
+    err_protected_book: "ამ დაცული წიგნის შენახვა ან რედაქტირება ამ გზით შეუძლებელია, რადგან შეიძლება დაზიანდეს.",
+    warn_unreadable_doc: "{path} ვერ დასკანირდა; გამოსახულებების მითითებების რაოდენობა შეიძლება არასრული იყოს.",
 };

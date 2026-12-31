@@ -35,8 +35,14 @@ pub fn build_image_inventory_lazy(
     read: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Vec<ImageAsset> {
     let mut reader = |path: &str| read(path);
-    build_image_inventory_lazy_mut(opf_path, opf, sizes, &mut reader)
+    let mut prefix = |path: &str, _max: usize| read(path);
+    build_image_inventory_lazy_mut(opf_path, opf, sizes, &mut reader, &mut prefix).0
 }
+
+/// Bounded prefix read for image-header dimension sniffing (NO2-01):
+/// dimensions live in the first bytes of PNG/JPEG/GIF/WebP/AVIF headers,
+/// so inventory never needs a whole multi-megabyte image in RAM.
+pub const IMAGE_HEADER_PREFIX_BYTES: usize = 1024 * 1024;
 
 /// Internal variant taking `FnMut` so callers can reuse a single open
 /// `ZipArchive` handle across the entire pass (RV-03).
@@ -45,10 +51,13 @@ pub(crate) fn build_image_inventory_lazy_mut(
     opf: &OpfDocument,
     sizes: &BTreeMap<String, u64>,
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-) -> Vec<ImageAsset> {
+    read_prefix: &mut dyn FnMut(&str, usize) -> Option<Vec<u8>>,
+) -> (Vec<ImageAsset>, Vec<String>) {
     let cover_id = opf.active_cover_id();
     // NO-10: one pass over referencing documents, not one rescan per image.
+    // NO2-06: unreadable referencing documents are reported, not swallowed.
     let references = ReferenceIndex::build_lazy_mut(sizes.keys().map(String::as_str), read);
+    let unreadable = references.unreadable_docs().to_vec();
 
     let mut seen_paths = BTreeSet::new();
     let mut assets = Vec::new();
@@ -61,7 +70,8 @@ pub(crate) fn build_image_inventory_lazy_mut(
         seen_paths.insert(archive_path.clone());
         let size_bytes =
             usize::try_from(sizes.get(&archive_path).copied().unwrap_or(0)).unwrap_or(usize::MAX);
-        let dimensions = read(&archive_path).and_then(|d| decode_dimensions(&d));
+        let dimensions = read_prefix(&archive_path, IMAGE_HEADER_PREFIX_BYTES)
+            .and_then(|d| decode_dimensions(&d));
         let xhtml_refs = references.count_for(&archive_path);
 
         assets.push(ImageAsset {
@@ -91,7 +101,8 @@ pub(crate) fn build_image_inventory_lazy_mut(
             archive_path: path.clone(),
             media_type: mime.to_string(),
             size_bytes: usize::try_from(*size).unwrap_or(usize::MAX),
-            dimensions: read(path).and_then(|d| decode_dimensions(&d)),
+            dimensions: read_prefix(path, IMAGE_HEADER_PREFIX_BYTES)
+                .and_then(|d| decode_dimensions(&d)),
             is_cover: false,
             is_orphan: true,
             xhtml_refs,
@@ -103,7 +114,7 @@ pub(crate) fn build_image_inventory_lazy_mut(
             .cmp(&a.is_cover)
             .then(a.archive_path.cmp(&b.archive_path))
     });
-    assets
+    (assets, unreadable)
 }
 
 pub(crate) fn is_referencing_doc(path: &str) -> bool {
@@ -685,6 +696,7 @@ fn scan_css_urls(doc_path: &str, css: &str, out: &mut Vec<String>, seen: &mut Ha
 #[derive(Clone, Debug, Default)]
 pub struct ReferenceIndex {
     counts: BTreeMap<String, usize>,
+    unreadable: Vec<String>,
 }
 
 impl ReferenceIndex {
@@ -709,18 +721,32 @@ impl ReferenceIndex {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Self {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut unreadable: Vec<String> = Vec::new();
         for path in paths {
             if !is_referencing_doc(path) {
                 continue;
             }
-            let Some(data) = read(path) else { continue };
+            let Some(data) = read(path) else {
+                // NO2-06: a referencing document that exists in the index
+                // but cannot be read (bad CRC, unsupported compression,
+                // encrypted) makes reference counts partial; record it
+                // instead of silently undercounting.
+                unreadable.push(path.to_string());
+                continue;
+            };
             let text = crate::metadata::decode_xml_text(&data)
                 .unwrap_or_else(|_| String::from_utf8_lossy(&data).into_owned());
             for target in extract_document_references(path, &text) {
                 *counts.entry(target).or_insert(0) += 1;
             }
         }
-        Self { counts }
+        Self { counts, unreadable }
+    }
+
+    /// Referencing documents that could not be read during the scan
+    /// (NO2-06); reference counts are partial when this is non-empty.
+    pub fn unreadable_docs(&self) -> &[String] {
+        &self.unreadable
     }
 
     pub fn count_for(&self, archive_path: &str) -> usize {

@@ -62,6 +62,12 @@ export interface ImageAsset {
   objectUrl: string;
 }
 
+export interface BookProtection {
+  encryptedEntries: string[];
+  obfuscatedFonts: string[];
+  hasRights: boolean;
+}
+
 export interface EpubBook {
   fileName: string;
   originalSizeBytes: number;
@@ -69,6 +75,64 @@ export interface EpubBook {
   opf: OpfDocument;
   entries: Map<string, Uint8Array>;
   dirty: boolean;
+  /** DRM/encryption/font-obfuscation detected at open (NO2-02). */
+  protection?: BookProtection;
+  originalIdentifier?: string | null;
+}
+
+const FONT_OBFUSCATION_ALGORITHMS = new Set([
+  'http://www.idpf.org/2008/embedding',
+  'http://ns.adobe.com/pdf/enc#RC',
+]);
+
+/** Detects DRM/encryption/font-obfuscation (NO2-02), mirroring Rust. */
+export function detectProtection(entries: Map<string, Uint8Array>): BookProtection {
+  const protection: BookProtection = {
+    encryptedEntries: [],
+    obfuscatedFonts: [],
+    hasRights: entries.has('META-INF/rights.xml'),
+  };
+  const xmlBytes = entries.get('META-INF/encryption.xml');
+  if (!xmlBytes) return protection;
+  let doc: Document;
+  try {
+    doc = new DOMParser().parseFromString(decodeXmlText(xmlBytes), 'application/xml');
+  } catch {
+    protection.encryptedEntries.push('META-INF/encryption.xml');
+    return protection;
+  }
+  if (doc.querySelector('parsererror')) {
+    protection.encryptedEntries.push('META-INF/encryption.xml');
+    return protection;
+  }
+  for (const data of Array.from(doc.getElementsByTagNameNS('*', 'EncryptedData'))) {
+    const method = data.getElementsByTagNameNS('*', 'EncryptionMethod')[0];
+    const algorithm = method?.getAttribute('Algorithm') ?? '';
+    for (const ref of Array.from(data.getElementsByTagNameNS('*', 'CipherReference'))) {
+      const uri = ref.getAttribute('URI')?.trim().replace(/^\/+/, '');
+      if (!uri) continue;
+      const path = percentDecodePath(uri) ?? uri;
+      if (FONT_OBFUSCATION_ALGORITHMS.has(algorithm)) {
+        protection.obfuscatedFonts.push(path);
+      } else {
+        protection.encryptedEntries.push(path);
+      }
+    }
+  }
+  return protection;
+}
+
+export function protectionBlocksSave(protection?: BookProtection): boolean {
+  return Boolean(protection && (protection.hasRights || protection.encryptedEntries.length > 0));
+}
+
+export function uniqueIdentifierValue(opf: OpfDocument): string | null {
+  const uid = opf.packageAttrs['unique-identifier'];
+  if (uid) {
+    const entry = opf.metadata.find((m) => m.attrs.id === uid);
+    if (entry) return entry.value;
+  }
+  return opf.metadata.find((m) => m.name === 'dc:identifier')?.value ?? null;
 }
 
 export interface Prefs {
@@ -1282,6 +1346,8 @@ export async function openEpubFile(file: File): Promise<EpubBook> {
     opf,
     entries,
     dirty: false,
+    protection: detectProtection(entries),
+    originalIdentifier: uniqueIdentifierValue(opf),
   };
 }
 
@@ -1830,6 +1896,21 @@ export async function exportMaxCompressedEpub(
   prefs: Prefs,
   onProgress?: (percent: number) => void,
 ): Promise<SaveResult> {
+  // NO2-02: refuse exports that could corrupt a protected book.
+  if (protectionBlocksSave(book.protection)) {
+    throw new Error(
+      'Protected book (DRM/encryption): export refused to avoid corruption',
+    );
+  }
+  if (
+    book.protection &&
+    book.protection.obfuscatedFonts.length > 0 &&
+    uniqueIdentifierValue(book.opf) !== (book.originalIdentifier ?? null)
+  ) {
+    throw new Error(
+      'Protected book (obfuscated fonts): identifier change refused to avoid corruption',
+    );
+  }
   const opf = prefs.autoUpdateModified ? touchModifiedNow(book.opf) : book.opf;
   const opfXml = serializeOpfXml(opf);
   const encoder = new TextEncoder();

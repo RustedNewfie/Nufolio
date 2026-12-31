@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.3.0] - Unreleased
 
 ### Added
+- **NO2 audit wave 1 — P1 (2026-12-31):** NO2-01 background book open + image inventory with cancel dialog, bounded 1 MiB image-header prefix reads for dimensions, and preview/thumbnail workers decompressing from entry handles off the UI thread; NO2-02 DRM/encryption/font-obfuscation detection at open (`encryption.xml`/`rights.xml`) with localized ×44 warnings and save/edit blocks that prevent corrupting protected books (web preview mirrors the detection and export block); NO2-06 core — unreadable referencing documents are reported as warnings instead of silently undercounting image references. New strings in all 44 languages, preview i18n regenerated.
 - **Homebrew install for macOS (recommended):** `brew install --cask rustednewfie/tap/nufolio` installs Nufolio into **Applications** with no Gatekeeper prompt on first launch; the cask strips the `com.apple.quarantine` attribute (the app is ad-hoc signed and not notarized — disclosed in README and USER_GUIDE). The `.dmg` download remains available as the alternative, using **System Settings → Privacy & Security → Open Anyway** on macOS 15+.
 
 ### Changed
