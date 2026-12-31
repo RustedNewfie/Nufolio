@@ -1624,13 +1624,20 @@ fn same_file_path(a: &Path, b: &Path) -> bool {
     if ra == rb {
         return true;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let (Ok(ma), Ok(mb)) = (fs::metadata(&ra), fs::metadata(&rb)) {
-            return ma.dev() == mb.dev() && ma.ino() == mb.ino();
-        }
+    same_inode(&ra, &rb)
+}
+
+#[cfg(unix)]
+fn same_inode(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::metadata(a), fs::metadata(b)) {
+        (Ok(ma), Ok(mb)) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
+        _ => false,
     }
+}
+
+#[cfg(not(unix))]
+fn same_inode(_a: &Path, _b: &Path) -> bool {
     false
 }
 
