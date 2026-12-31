@@ -635,6 +635,20 @@ pub fn save_prefs(prefs: &Prefs) -> std::io::Result<()> {
 
 /// Atomically writes prefs via a sibling temp file + fsync + rename (NO-16),
 /// so an interrupted write never truncates the existing settings file.
+/// Strip the Windows verbatim (`\\?\`) prefix `canonicalize` adds:
+/// tempfile persist/rename over an existing file misbehaves with
+/// verbatim paths on some Windows setups. UNC verbatim paths
+/// (`\\?\UNC\...`) are left untouched.
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        if !rest.starts_with("UNC\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
 pub fn save_prefs_to(path: &Path, prefs: &Prefs) -> std::io::Result<()> {
     use std::io::Write;
     let parent = path
@@ -644,7 +658,9 @@ pub fn save_prefs_to(path: &Path, prefs: &Prefs) -> std::io::Result<()> {
     fs::create_dir_all(parent)?;
     // NO2-14: if settings.cfg is a symlink, replace its target instead of
     // replacing the link itself with a regular file.
-    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let target = fs::canonicalize(path)
+        .map(|canonical| strip_verbatim_prefix(&canonical))
+        .unwrap_or_else(|_| path.to_path_buf());
     let target_parent = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
