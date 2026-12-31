@@ -633,22 +633,22 @@ pub fn save_prefs(prefs: &Prefs) -> std::io::Result<()> {
     save_prefs_to(&path, prefs)
 }
 
-/// Atomically writes prefs via a sibling temp file + fsync + rename (NO-16),
-/// so an interrupted write never truncates the existing settings file.
 /// Strip the Windows verbatim (`\\?\`) prefix `canonicalize` adds:
 /// tempfile persist/rename over an existing file misbehaves with
 /// verbatim paths on some Windows setups. UNC verbatim paths
 /// (`\\?\UNC\...`) are left untouched.
 fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
-    if let Some(rest) = text.strip_prefix(r"\\?\") {
-        if !rest.starts_with("UNC\") {
+    if let Some(rest) = text.strip_prefix("\\\\?\\") {
+        if !rest.starts_with("UNC\\") {
             return PathBuf::from(rest);
         }
     }
     path.to_path_buf()
 }
 
+/// Atomically writes prefs via a sibling temp file + fsync + rename (NO-16),
+/// so an interrupted write never truncates the existing settings file.
 pub fn save_prefs_to(path: &Path, prefs: &Prefs) -> std::io::Result<()> {
     use std::io::Write;
     let parent = path
