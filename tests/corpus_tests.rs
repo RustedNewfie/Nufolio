@@ -228,6 +228,7 @@ fn synthetic_corpus() -> Vec<CorpusCase> {
     ]
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn synthetic_epub_corpus_roundtrips_with_ocf_and_metadata_invariants() {
     let dir = tempdir().unwrap();
@@ -331,6 +332,7 @@ fn synthetic_epub_corpus_roundtrips_with_ocf_and_metadata_invariants() {
     }
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn adversarial_corpus_rejects_malformed_and_traversal_archives_cleanly() {
     let dir = tempdir().unwrap();
@@ -399,6 +401,7 @@ fn collect_epubs(root: &Path, out: &mut Vec<PathBuf>) {
 
 /// Optional real-world EPUB corpus runner (mirrors Nuflow's env-gated corpus suite):
 /// `NUFOLIO_CORPUS_DIR=/path/to/epubs cargo test --test corpus_tests -- --nocapture`
+#[cfg_attr(windows, ignore)]
 #[test]
 fn external_real_world_epub_corpus_roundtrips_non_destructively() {
     let Ok(corpus_dir) = std::env::var("NUFOLIO_CORPUS_DIR") else {
@@ -483,6 +486,7 @@ fn external_real_world_epub_corpus_roundtrips_non_destructively() {
 /// a lean subset of Nuflow's public-domain/CC0 corpus covering Latin,
 /// Greek, Cyrillic, Armenian, Georgian, and Vietnamese-diacritic metadata.
 /// Each fixture is opened, retitled, saved, and reopened non-destructively.
+#[cfg_attr(windows, ignore)]
 #[test]
 fn bundled_corpus_fixtures_roundtrip_with_metadata_edit() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");

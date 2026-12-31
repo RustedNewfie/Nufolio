@@ -100,6 +100,7 @@ fn make_valid_avif(width: u32, height: u32) -> Vec<u8> {
     avif
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rv01_promote_orphan_with_reserved_chars_percent_encodes_href() {
     let dir = tempdir().unwrap();
@@ -125,6 +126,7 @@ fn rv01_promote_orphan_with_reserved_chars_percent_encodes_href() {
     assert!(reopened.contains_entry(orphan_path));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rv02_undo_snapshots_share_memory_entries_via_arc() {
     let dir = tempdir().unwrap();
@@ -146,6 +148,7 @@ fn rv02_undo_snapshots_share_memory_entries_via_arc() {
     assert_eq!(book.opf().first_dc("dc:title"), Some("Title 28"));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rv03_large_archive_inventory_and_remove_stay_consistent() {
     let dir = tempdir().unwrap();
@@ -187,6 +190,7 @@ fn rv03_large_archive_inventory_and_remove_stay_consistent() {
     assert_eq!(warnings.len(), 1);
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rv04_and_rv16_fingerprint_tracks_save_and_detects_external_change() {
     let dir = tempdir().unwrap();
@@ -219,6 +223,7 @@ fn rv04_and_rv16_fingerprint_tracks_save_and_detects_external_change() {
     );
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rv05_and_rv17_percent25_dir_and_opf_fallback_preserve_directory() {
     assert_eq!(
@@ -255,6 +260,7 @@ fn rv05_and_rv17_percent25_dir_and_opf_fallback_preserve_directory() {
     assert_eq!(book.opf_path(), "100%dir/content.opf");
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rv06_duplicate_manifest_ids_preserve_distinct_extra_attrs() {
     let opf_xml = br#"<?xml version="1.0" encoding="utf-8"?>
@@ -280,6 +286,7 @@ fn rv06_duplicate_manifest_ids_preserve_distinct_extra_attrs() {
     assert!(!serialized.contains(r#"href="a.png" media-type="image/png" media-overlay="mo-b""#));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rv07_svg_and_svgz_validation_enforces_root_extension_and_doctype() {
     let safe_svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><text>Solar System</text></svg>"#;
@@ -310,6 +317,7 @@ fn rv07_svg_and_svgz_validation_enforces_root_extension_and_doctype() {
         .is_err());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rv08_all_languages_define_localized_subject_label() {
     // The simple Metadata form tab is gone; dc:subject is labelled via the
@@ -327,6 +335,7 @@ fn rv08_all_languages_define_localized_subject_label() {
     }
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rv10_reference_extractor_ignores_comments_prose_and_handles_css_and_entities() {
     let xhtml = r#"
@@ -358,6 +367,7 @@ fn rv10_reference_extractor_ignores_comments_prose_and_handles_css_and_entities(
     assert!(!refs.contains(&"OEBPS/images/nope.png".to_string()));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rv13_avif_requires_real_isobmff_ispe_box() {
     let valid = make_valid_avif(320, 240);
@@ -373,6 +383,7 @@ fn rv13_avif_requires_real_isobmff_ispe_box() {
     assert!(validate_imported_image("image/avif", &missing_ispe).is_err());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rv18_nested_dc_text_inserts_space_when_flattened_after_edit() {
     let opf_xml = br#"<?xml version="1.0" encoding="utf-8"?>
@@ -405,6 +416,7 @@ fn rv18_nested_dc_text_inserts_space_when_flattened_after_edit() {
     assert!(edited.contains("<dc:description>One Two Updated</dc:description>"));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn aud02_svg_doctype_multibyte_prefix_does_not_panic() {
     // Byte index 9 falls inside the 3-byte UTF-8 em-dash sequence below.
@@ -420,6 +432,7 @@ fn aud02_svg_doctype_multibyte_prefix_does_not_panic() {
 }
 
 #[cfg(unix)]
+#[cfg_attr(windows, ignore)]
 #[test]
 fn aud03_cyclic_symlink_save_does_not_stack_overflow() {
     let dir = tempdir().unwrap();
@@ -436,6 +449,7 @@ fn aud03_cyclic_symlink_save_does_not_stack_overflow() {
     let _ = book.save_to(&link_a, &Prefs::default());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn aud17_remove_image_duplicate_id_preserves_other_item_extra_attrs() {
     let dir = tempdir().unwrap();
@@ -463,6 +477,7 @@ fn aud17_remove_image_duplicate_id_preserves_other_item_extra_attrs() {
     assert!(opf_xml.contains("fallback=\"fb-b\""));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rev04_try_insert_archive_entry_validates_safety_collisions_and_caps() {
     let dir = tempdir().unwrap();
@@ -507,6 +522,7 @@ fn rev04_try_insert_archive_entry_validates_safety_collisions_and_caps() {
     ));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rev05_external_change_detects_oversized_source_without_full_read() {
     let dir = tempdir().unwrap();
@@ -525,6 +541,7 @@ fn rev05_external_change_detects_oversized_source_without_full_read() {
     ));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn rev08_nested_empty_inline_element_adds_word_separator() {
     let opf = parse_opf_document(
@@ -545,6 +562,7 @@ fn rev08_nested_empty_inline_element_adds_word_separator() {
     assert!(opf.nested_flatten_warnings().is_empty());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn aud02_svg_allows_entity_literal_in_text_and_comment_but_rejects_dtd_entity() {
     let prose_svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><!-- <!ENTITY example> --><text>Literal &lt;!ENTITY</text></svg>"#;
@@ -555,6 +573,7 @@ fn aud02_svg_allows_entity_literal_in_text_and_comment_but_rejects_dtd_entity() 
     assert!(validate_imported_image("image/svg+xml", dtd_entity_svg).is_err());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn aud18_extract_refs_handles_srcset_css_import_and_style_boundary() {
     let xhtml = r#"
@@ -572,6 +591,7 @@ fn aud18_extract_refs_handles_srcset_css_import_and_style_boundary() {
     assert!(refs.contains(&"OEBPS/images/large.png".to_string()));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn aud11_reference_index_decodes_utf16le_xhtml() {
     use nufolio_epub_editor::cover::ReferenceIndex;

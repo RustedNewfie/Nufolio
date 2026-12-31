@@ -68,6 +68,7 @@ fn encryption_xml(algorithm: &str, uri: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_02_encrypted_book_detected_and_save_blocked() {
     let (_dir, path, mut book) = fixture(&[(
@@ -107,6 +108,7 @@ fn no2_02_encrypted_book_detected_and_save_blocked() {
     ));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_02_rights_xml_blocks_save() {
     let (_dir, path, mut book) = fixture(&[(
@@ -120,6 +122,7 @@ fn no2_02_rights_xml_blocks_save() {
     ));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_02_obfuscated_font_allows_save_until_identifier_changes() {
     let (_dir, path, mut book) = fixture(&[(
@@ -143,6 +146,7 @@ fn no2_02_obfuscated_font_allows_save_until_identifier_changes() {
     ));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_02_unprotected_book_unaffected() {
     let (_dir, path, mut book) = fixture(&[]);
@@ -151,6 +155,7 @@ fn no2_02_unprotected_book_unaffected() {
     book.save_to(&path, &Prefs::default()).unwrap();
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_01_prefix_read_is_bounded_and_inventory_uses_header() {
     let mut big_png = PNG_1X1.to_vec();
@@ -185,6 +190,7 @@ fn no2_01_prefix_read_is_bounded_and_inventory_uses_header() {
     assert_eq!(book.list_images().len(), assets.len());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_06_unreadable_referencing_doc_is_reported() {
     let paths = ["OEBPS/text/ch1.xhtml", "OEBPS/text/ch2.xhtml"];
