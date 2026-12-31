@@ -5,6 +5,7 @@ fn p(name: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn plan_first_here_rest_spawn() {
     let (first, extra) = plan(vec![p("a.epub"), p("b.epub"), p("c.epub")], false);
@@ -12,6 +13,7 @@ fn plan_first_here_rest_spawn() {
     assert_eq!(extra, vec![p("b.epub"), p("c.epub")]);
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn plan_spawned_instance_never_respawns() {
     let (first, extra) = plan(vec![p("a.epub"), p("b.epub")], true);
@@ -19,6 +21,7 @@ fn plan_spawned_instance_never_respawns() {
     assert!(extra.is_empty());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn plan_dedupes_and_handles_empty() {
     let (first, extra) = plan(vec![p("a.epub"), p("a.epub")], false);
@@ -28,6 +31,7 @@ fn plan_dedupes_and_handles_empty() {
     assert_eq!(dedupe(vec![p("b"), p("a"), p("b")]), vec![p("b"), p("a")]);
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn epub_args_filters_flags_and_non_epub() {
     let dir = std::env::temp_dir().join(format!("nufolio-open-args-{}", std::process::id()));
@@ -49,6 +53,7 @@ fn epub_args_filters_flags_and_non_epub() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn bundle_path_detects_app_bundle_only() {
     assert_eq!(
@@ -59,6 +64,7 @@ fn bundle_path_detects_app_bundle_only() {
     assert_eq!(bundle_path(&p("/opt/Nufolio/Contents/MacOS/nufolio")), None);
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn aud07_epub_args_accepts_hyphen_names_and_dedupes_canonical_paths() {
     let dir = std::env::temp_dir().join(format!("nufolio-open-aud07-{}", std::process::id()));

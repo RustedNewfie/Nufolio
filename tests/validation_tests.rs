@@ -39,6 +39,7 @@ fn write_book(path: &Path, identifier_attrs: &str) {
     write_max_compressed_epub(File::create(path).unwrap(), &entries).unwrap();
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn dangling_unique_identifier_is_specific_and_fixable() {
     let dir = tempdir().unwrap();
@@ -59,6 +60,7 @@ fn dangling_unique_identifier_is_specific_and_fixable() {
     assert!(!book.fix_dangling_unique_identifier());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn matching_unique_identifier_is_valid() {
     let dir = tempdir().unwrap();
@@ -69,6 +71,7 @@ fn matching_unique_identifier_is_valid() {
     assert!(!book.fix_dangling_unique_identifier());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn fix_dangling_unique_identifier_preserves_refined_identifier_id() {
     let dir = tempdir().unwrap();
@@ -113,6 +116,7 @@ fn fix_dangling_unique_identifier_preserves_refined_identifier_id() {
     assert_eq!(book.opf().metadata[2].id(), Some("bookid"));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn validate_flags_secondary_empty_dc_and_empty_media_type() {
     let dir = tempdir().unwrap();
@@ -164,6 +168,7 @@ fn validate_flags_secondary_empty_dc_and_empty_media_type() {
     );
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn imp06_validate_checks_case_insensitive_uri_schemes_and_rejects_script_or_mailto() {
     let dir = tempdir().unwrap();

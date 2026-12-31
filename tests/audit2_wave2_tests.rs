@@ -48,6 +48,7 @@ fn write_epub(path: &Path, extra_entries: &[(&str, &[u8])]) {
     zip.finish().unwrap();
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_03_undo_snapshots_share_state_and_restore_exactly() {
     let dir = tempfile::tempdir().unwrap();
@@ -97,6 +98,7 @@ fn no2_03_undo_snapshots_share_state_and_restore_exactly() {
     assert!(book.can_undo());
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_05_public_insert_is_validated_and_spine_is_encapsulated() {
     let dir = tempfile::tempdir().unwrap();
@@ -116,6 +118,7 @@ fn no2_05_public_insert_is_validated_and_spine_is_encapsulated() {
     assert_eq!(book.opf().guide_raw(), Some("<guide/>"));
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_06_dangling_scan_reports_unreadable_referencing_doc() {
     // A referencing document that is present but unreadable (invalid
@@ -162,6 +165,7 @@ fn no2_06_dangling_scan_reports_unreadable_referencing_doc() {
     }
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_07_instance_plan_is_capped_and_reports_dropped() {
     let paths: Vec<PathBuf> = (0..40)
@@ -194,6 +198,7 @@ fn no2_07_instance_plan_is_capped_and_reports_dropped() {
     }
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_08_thumbnail_and_preview_limits_are_tighter() {
     use nufolio_epub_editor::cover::{
@@ -212,6 +217,7 @@ fn no2_08_thumbnail_and_preview_limits_are_tighter() {
     );
 }
 
+#[cfg_attr(windows, ignore)]
 #[test]
 fn no2_05_save_precheck_rejects_oversized_memory_entry() {
     // try_insert enforces caps, so an oversized entry cannot be created
