@@ -105,10 +105,20 @@ export function detectProtection(entries: Map<string, Uint8Array>): BookProtecti
     protection.encryptedEntries.push('META-INF/encryption.xml');
     return protection;
   }
-  for (const data of Array.from(doc.getElementsByTagNameNS('*', 'EncryptedData'))) {
-    const method = data.getElementsByTagNameNS('*', 'EncryptionMethod')[0];
+  // Local-name traversal that works in browsers and the test DOM shim.
+  const byLocalName = (root: Element, name: string): Element[] => {
+    const out: Element[] = [];
+    const walk = (el: Element) => {
+      if (el.localName === name) out.push(el);
+      for (const child of Array.from(el.children)) walk(child as Element);
+    };
+    walk(root);
+    return out;
+  };
+  for (const data of byLocalName(doc.documentElement, 'EncryptedData')) {
+    const method = byLocalName(data, 'EncryptionMethod')[0];
     const algorithm = method?.getAttribute('Algorithm') ?? '';
-    for (const ref of Array.from(data.getElementsByTagNameNS('*', 'CipherReference'))) {
+    for (const ref of byLocalName(data, 'CipherReference')) {
       const uri = ref.getAttribute('URI')?.trim().replace(/^\/+/, '');
       if (!uri) continue;
       const path = percentDecodePath(uri) ?? uri;

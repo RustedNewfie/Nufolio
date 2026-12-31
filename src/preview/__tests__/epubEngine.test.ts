@@ -774,6 +774,13 @@ describe('cross-language parity contract vectors (REV-13)', () => {
 });
 
 describe('DRM/encryption detection (NO2-02)', () => {
+  const prevDOMParser = globalThis.DOMParser;
+  before(() => {
+    (globalThis as Record<string, unknown>).DOMParser = ShimDOMParser;
+  });
+  after(() => {
+    (globalThis as Record<string, unknown>).DOMParser = prevDOMParser;
+  });
   const enc = (algorithm: string, uri: string) =>
     new TextEncoder().encode(
       `<?xml version="1.0"?><encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="${algorithm}"/><enc:CipherData><enc:CipherReference URI="${uri}"/></enc:CipherData></enc:EncryptedData></encryption>`,
