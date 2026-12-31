@@ -182,8 +182,8 @@ proptest! {
         doc.set_first_dc("dc:creator", &author);
         let bytes = serialize_opf_document(&doc).unwrap();
         let back = parse_opf_document(&bytes).unwrap();
-        prop_assert_eq!(back.first_dc("dc:title"), Some(title.trim()));
-        prop_assert_eq!(back.first_dc("dc:creator"), Some(author.trim()));
+        prop_assert_eq!(back.first_dc("dc:title"), Some(title.as_str()));
+        prop_assert_eq!(back.first_dc("dc:creator"), Some(author.as_str()));
     }
 
     /// Parsers/sniffers never panic on arbitrary bytes.
@@ -201,7 +201,7 @@ proptest! {
         doc.set_first_dc("dc:title", &title);
         let bytes = serialize_opf_document(&doc).unwrap();
         let back = parse_opf_document(&bytes).unwrap();
-        prop_assert_eq!(back.first_dc("dc:title"), Some(title.trim()));
+        prop_assert_eq!(back.first_dc("dc:title"), Some(title.as_str()));
     }
 }
 

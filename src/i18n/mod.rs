@@ -179,14 +179,40 @@ pub struct Translations {
     pub err_protected_book: &'static str,
     pub warn_unreadable_doc: &'static str,
     pub log_instances_capped: &'static str,
+    pub log_prefs_failed: &'static str,
+    pub label_images_filter: &'static str,
 }
 
 /// Substitute `{name}` placeholders in a translated template.
+/// Single-pass `{key}` substitution (NO2-11): substituted values are
+/// never rescanned, so a value containing `{other}` stays literal
+/// instead of being rewritten by a later pair.
 pub fn fill(template: &str, pairs: &[(&str, &str)]) -> String {
-    let mut out = template.to_string();
-    for (k, v) in pairs {
-        out = out.replace(&format!("{{{k}}}"), v);
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        match after.find('}') {
+            Some(close) => {
+                let key = &after[..close];
+                match pairs.iter().find(|(k, _)| *k == key) {
+                    Some((_, value)) => out.push_str(value),
+                    None => {
+                        out.push('{');
+                        out.push_str(key);
+                        out.push('}');
+                    }
+                }
+                rest = &after[close + 1..];
+            }
+            None => {
+                out.push_str(&rest[open..]);
+                rest = "";
+            }
+        }
     }
+    out.push_str(rest);
     out
 }
 
@@ -869,6 +895,8 @@ const TR_EN: Translations = Translations {
     err_protected_book: "This protected book cannot be saved or edited this way because it could be corrupted.",
     warn_unreadable_doc: "{path} could not be scanned; image reference counts may be incomplete.",
     log_instances_capped: "Opened the first files only: {count} extra file(s) skipped (instance limit).",
+    log_prefs_failed: "Could not read preferences ({detail}); using defaults.",
+    label_images_filter: "Images",
 };
 
 const TR_ES: Translations = Translations {
@@ -1090,6 +1118,8 @@ const TR_ES: Translations = Translations {
     err_protected_book: "Este libro protegido no se puede guardar ni editar así porque podría dañarse.",
     warn_unreadable_doc: "No se pudo analizar {path}; el recuento de referencias de imágenes puede estar incompleto.",
     log_instances_capped: "Solo se abrieron los primeros archivos: {count} archivo(s) adicional(es) omitido(s) (límite de instancias).",
+    log_prefs_failed: "No se pudieron leer las preferencias ({detail}); se usan los valores predeterminados.",
+    label_images_filter: "Imágenes",
 };
 
 const TR_FR: Translations = Translations {
@@ -1311,6 +1341,8 @@ const TR_FR: Translations = Translations {
     err_protected_book: "Ce livre protégé ne peut pas être enregistré ni modifié ainsi, car il pourrait être corrompu.",
     warn_unreadable_doc: "{path} n'a pas pu être analysé ; le nombre de références d'images peut être incomplet.",
     log_instances_capped: "Seuls les premiers fichiers ont été ouverts : {count} fichier(s) supplémentaire(s) ignoré(s) (limite d’instances).",
+    log_prefs_failed: "Impossible de lire les préférences ({detail}) ; valeurs par défaut utilisées.",
+    label_images_filter: "Images",
 };
 
 const TR_PT: Translations = Translations {
@@ -1532,6 +1564,8 @@ const TR_PT: Translations = Translations {
     err_protected_book: "Este livro protegido não pode ser guardado nem editado desta forma porque poderia ficar corrompido.",
     warn_unreadable_doc: "Não foi possível analisar {path}; a contagem de referências de imagens pode estar incompleta.",
     log_instances_capped: "Apenas os primeiros arquivos foram abertos: {count} arquivo(s) extra(s) ignorado(s) (limite de instâncias).",
+    log_prefs_failed: "Não foi possível ler as preferências ({detail}); usando padrões.",
+    label_images_filter: "Imagens",
 };
 
 const TR_DE: Translations = Translations {
@@ -1753,6 +1787,8 @@ const TR_DE: Translations = Translations {
     err_protected_book: "Dieses geschützte Buch kann so nicht gespeichert oder bearbeitet werden, weil es beschädigt werden könnte.",
     warn_unreadable_doc: "{path} konnte nicht durchsucht werden; die Anzahl der Bildreferenzen ist möglicherweise unvollständig.",
     log_instances_capped: "Nur die ersten Dateien wurden geöffnet: {count} weitere Datei(en) übersprungen (Instanzlimit).",
+    log_prefs_failed: "Einstellungen konnten nicht gelesen werden ({detail}); Standardwerte werden verwendet.",
+    label_images_filter: "Bilder",
 };
 
 const TR_TR: Translations = Translations {
@@ -1974,6 +2010,8 @@ const TR_TR: Translations = Translations {
     err_protected_book: "Bu korumalı kitap bu şekilde kaydedilemez veya düzenlenemez, çünkü bozulabilir.",
     warn_unreadable_doc: "{path} taranamadı; görüntü başvuru sayıları eksik olabilir.",
     log_instances_capped: "Yalnızca ilk dosyalar açıldı: {count} ek dosya atlandı (örnek sınırı).",
+    log_prefs_failed: "Tercihler okunamadı ({detail}); varsayılanlar kullanılıyor.",
+    label_images_filter: "Görüntüler",
 };
 
 const TR_PL: Translations = Translations {
@@ -2195,6 +2233,8 @@ const TR_PL: Translations = Translations {
     err_protected_book: "Tej chronionej książki nie można zapisać ani edytować w ten sposób, ponieważ mogłaby zostać uszkodzona.",
     warn_unreadable_doc: "Nie udało się przeskanować {path}; liczba odwołań do obrazów może być niepełna.",
     log_instances_capped: "Otwarto tylko pierwsze pliki: pominięto {count} dodatkowych plików (limit instancji).",
+    log_prefs_failed: "Nie udało się odczytać preferencji ({detail}); używane są ustawienia domyślne.",
+    label_images_filter: "Obrazy",
 };
 
 const TR_CS: Translations = Translations {
@@ -2416,6 +2456,8 @@ const TR_CS: Translations = Translations {
     err_protected_book: "Tuto chráněnou knihu nelze takto uložit ani upravit, protože by se mohla poškodit.",
     warn_unreadable_doc: "{path} se nepodařilo prohledat; počty odkazů na obrázky mohou být neúplné.",
     log_instances_capped: "Otevřeny byly pouze první soubory: {count} dalších souborů přeskočeno (limit instancí).",
+    log_prefs_failed: "Předvolby se nepodařilo načíst ({detail}); používají se výchozí hodnoty.",
+    label_images_filter: "Obrázky",
 };
 
 const TR_SV: Translations = Translations {
@@ -2639,6 +2681,8 @@ const TR_SV: Translations = Translations {
     err_protected_book: "Denna skyddade bok kan inte sparas eller redigeras på detta sätt eftersom den kan skadas.",
     warn_unreadable_doc: "{path} kunde inte skannas; antalet bildreferenser kan vara ofullständigt.",
     log_instances_capped: "Endast de första filerna öppnades: {count} extra fil(er) hoppades över (instansgräns).",
+    log_prefs_failed: "Det gick inte att läsa inställningarna ({detail}); standardvärden används.",
+    label_images_filter: "Bilder",
 };
 
 const TR_FI: Translations = Translations {
@@ -2862,6 +2906,8 @@ const TR_FI: Translations = Translations {
     err_protected_book: "Tätä suojattua kirjaa ei voi tallentaa tai muokata näin, koska se voisi vahingoittua.",
     warn_unreadable_doc: "{path} ei voitu tarkistaa; kuvaviittausten määrä voi olla puutteellinen.",
     log_instances_capped: "Vain ensimmäiset tiedostot avattiin: {count} lisätiedostoa ohitettiin (instanssiraja).",
+    log_prefs_failed: "Asetuksia ei voitu lukea ({detail}); käytetään oletuksia.",
+    label_images_filter: "Kuvat",
 };
 
 const TR_NB: Translations = Translations {
@@ -3085,6 +3131,8 @@ const TR_NB: Translations = Translations {
     err_protected_book: "Denne beskyttede boken kan ikke lagres eller redigeres på denne måten fordi den kan bli skadet.",
     warn_unreadable_doc: "{path} kunne ikke skannes; antall bildereferanser kan være ufullstendig.",
     log_instances_capped: "Bare de første filene ble åpnet: {count} ekstra fil(er) ble hoppet over (instansgrense).",
+    log_prefs_failed: "Kunne ikke lese innstillingene ({detail}); bruker standardverdier.",
+    label_images_filter: "Bilder",
 };
 
 const TR_DA: Translations = Translations {
@@ -3307,6 +3355,8 @@ const TR_DA: Translations = Translations {
     err_protected_book: "Denne beskyttede bog kan ikke gemmes eller redigeres på denne måde, fordi den kan blive beskadiget.",
     warn_unreadable_doc: "{path} kunne ikke scannes; antallet af billedreferencer kan være ufuldstændigt.",
     log_instances_capped: "Kun de første filer blev åbnet: {count} ekstra fil(er) blev sprunget over (instansgrænse).",
+    log_prefs_failed: "Kunne ikke læse indstillingerne ({detail}); bruger standardværdier.",
+    label_images_filter: "Billeder",
 };
 
 const TR_SK: Translations = Translations {
@@ -3528,6 +3578,8 @@ const TR_SK: Translations = Translations {
     err_protected_book: "Túto chránenú knihu nemožno takto uložiť ani upraviť, pretože by sa mohla poškodiť.",
     warn_unreadable_doc: "{path} sa nepodarilo prehľadať; počty odkazov na obrázky môžu byť neúplné.",
     log_instances_capped: "Otvorili sa len prvé súbory: {count} ďalších súborov sa preskočilo (limit inštancií).",
+    log_prefs_failed: "Predvoľby sa nepodarilo načítať ({detail}); používajú sa predvolené hodnoty.",
+    label_images_filter: "Obrázky",
 };
 
 const TR_SL: Translations = Translations {
@@ -3749,6 +3801,8 @@ const TR_SL: Translations = Translations {
     err_protected_book: "Te zaščitene knjige ni mogoče shraniti ali urediti na ta način, ker bi se lahko poškodovala.",
     warn_unreadable_doc: "{path} ni bilo mogoče pregledati; število sklicev na slike je lahko nepopolno.",
     log_instances_capped: "Odprte so bile le prve datoteke: {count} dodatnih datotek je bilo preskočenih (omejitev primerkov).",
+    log_prefs_failed: "Nastavitev ni bilo mogoče prebrati ({detail}); uporabljajo se privzete vrednosti.",
+    label_images_filter: "Slike",
 };
 
 const TR_HR: Translations = Translations {
@@ -3970,6 +4024,8 @@ const TR_HR: Translations = Translations {
     err_protected_book: "Ova zaštićena knjiga ne može se spremiti ni urediti na ovaj način jer bi se mogla oštetiti.",
     warn_unreadable_doc: "{path} nije moguće skenirati; broj referenci na slike može biti nepotpun.",
     log_instances_capped: "Otvorene su samo prve datoteke: {count} dodatnih datoteka je preskočeno (ograničenje instanci).",
+    log_prefs_failed: "Nije moguće pročitati postavke ({detail}); koriste se zadane vrijednosti.",
+    label_images_filter: "Slike",
 };
 
 const TR_IT: Translations = Translations {
@@ -4191,6 +4247,8 @@ const TR_IT: Translations = Translations {
     err_protected_book: "Questo libro protetto non può essere salvato o modificato in questo modo perché potrebbe danneggiarsi.",
     warn_unreadable_doc: "Impossibile analizzare {path}; il conteggio dei riferimenti alle immagini potrebbe essere incompleto.",
     log_instances_capped: "Sono stati aperti solo i primi file: {count} file aggiuntivi saltati (limite di istanze).",
+    log_prefs_failed: "Impossibile leggere le preferenze ({detail}); vengono usati i valori predefiniti.",
+    label_images_filter: "Immagini",
 };
 
 const TR_NL: Translations = Translations {
@@ -4414,6 +4472,8 @@ const TR_NL: Translations = Translations {
     err_protected_book: "Dit beveiligde boek kan niet op deze manier worden opgeslagen of bewerkt, omdat het beschadigd kan raken.",
     warn_unreadable_doc: "{path} kon niet worden gescand; het aantal afbeeldingsverwijzingen kan onvolledig zijn.",
     log_instances_capped: "Alleen de eerste bestanden zijn geopend: {count} extra bestand(en) overgeslagen (instantielimiet).",
+    log_prefs_failed: "Voorkeuren konden niet worden gelezen ({detail}); standaardwaarden worden gebruikt.",
+    label_images_filter: "Afbeeldingen",
 };
 
 const TR_HU: Translations = Translations {
@@ -4635,6 +4695,8 @@ const TR_HU: Translations = Translations {
     err_protected_book: "Ez a védett könyv így nem menthető és nem szerkeszthető, mert károsodhat.",
     warn_unreadable_doc: "A(z) {path} nem vizsgálható; a képhivatkozások száma hiányos lehet.",
     log_instances_capped: "Csak az első fájlok nyíltak meg: {count} további fájl kihagyva (példánykorlát).",
+    log_prefs_failed: "A beállítások nem olvashatók ({detail}); az alapértelmezések használatosak.",
+    label_images_filter: "Képek",
 };
 
 const TR_RO: Translations = Translations {
@@ -4856,6 +4918,8 @@ const TR_RO: Translations = Translations {
     err_protected_book: "Această carte protejată nu poate fi salvată sau editată astfel, deoarece s-ar putea corupe.",
     warn_unreadable_doc: "{path} nu a putut fi scanat; numărul de referințe la imagini poate fi incomplet.",
     log_instances_capped: "Au fost deschise doar primele fișiere: {count} fișier(e) suplimentare omise (limită de instanțe).",
+    log_prefs_failed: "Preferințele nu au putut fi citite ({detail}); se folosesc valorile implicite.",
+    label_images_filter: "Imagini",
 };
 
 const TR_LT: Translations = Translations {
@@ -5077,6 +5141,8 @@ const TR_LT: Translations = Translations {
     err_protected_book: "Šios apsaugotos knygos negalima išsaugoti ar redaguoti šiuo būdu, nes ji gali būti sugadinta.",
     warn_unreadable_doc: "Nepavyko nuskaityti {path}; vaizdų nuorodų skaičius gali būti nepilnas.",
     log_instances_capped: "Atidaryti tik pirmieji failai: praleista {count} papildomų failų (egzempliorių riba).",
+    log_prefs_failed: "Nepavyko nuskaityti nuostatų ({detail}); naudojamos numatytosios reikšmės.",
+    label_images_filter: "Vaizdai",
 };
 
 const TR_LV: Translations = Translations {
@@ -5298,6 +5364,8 @@ const TR_LV: Translations = Translations {
     err_protected_book: "Šo aizsargāto grāmatu nevar saglabāt vai rediģēt šādā veidā, jo tā varētu tikt sabojāta.",
     warn_unreadable_doc: "Neizdevās skenēt {path}; attēlu atsauču skaits var būt nepilnīgs.",
     log_instances_capped: "Atvērti tikai pirmie faili: izlaisti {count} papildu faili (instanču ierobežojums).",
+    log_prefs_failed: "Neizdevās nolasīt preferences ({detail}); tiek izmantotas noklusējuma vērtības.",
+    label_images_filter: "Attēli",
 };
 
 const TR_ET: Translations = Translations {
@@ -5521,6 +5589,8 @@ const TR_ET: Translations = Translations {
     err_protected_book: "Seda kaitstud raamatut ei saa niimoodi salvestada ega redigeerida, sest see võiks kahjustuda.",
     warn_unreadable_doc: "{path} ei saanud skannida; pildiviidete arv võib olla puudulik.",
     log_instances_capped: "Avati ainult esimesed failid: {count} lisafaili jäeti vahele (eksemplaride piirang).",
+    log_prefs_failed: "Eelistusi ei õnnestunud lugeda ({detail}); kasutatakse vaikeseadeid.",
+    label_images_filter: "Pildid",
 };
 
 const TR_IS: Translations = Translations {
@@ -5744,6 +5814,8 @@ const TR_IS: Translations = Translations {
     err_protected_book: "Ekki er hægt að vista eða breyta þessari varðu bók á þennan hátt því hún gæti skemmst.",
     warn_unreadable_doc: "Ekki tókst að skanna {path}; fjöldi myndatilvísana gæti verið ófullkominn.",
     log_instances_capped: "Aðeins fyrstu skrárnar voru opnaðar: {count} auka skrám sleppt (tilvikatakmark).",
+    log_prefs_failed: "Ekki tókst að lesa stillingar ({detail}); sjálfgefin gildi notuð.",
+    label_images_filter: "Myndir",
 };
 
 const TR_CA: Translations = Translations {
@@ -5965,6 +6037,8 @@ const TR_CA: Translations = Translations {
     err_protected_book: "Aquest llibre protegit no es pot desar ni editar d'aquesta manera perquè es podria corrompre.",
     warn_unreadable_doc: "No s'ha pogut analitzar {path}; el recompte de referències d'imatges pot ser incomplet.",
     log_instances_capped: "Només s’han obert els primers fitxers: {count} fitxer(s) addicional(s) omès(os) (límit d’instàncies).",
+    log_prefs_failed: "No s’han pogut llegir les preferències ({detail}); s’utilitzen els valors per defecte.",
+    label_images_filter: "Imatges",
 };
 
 const TR_EU: Translations = Translations {
@@ -6186,6 +6260,8 @@ const TR_EU: Translations = Translations {
     err_protected_book: "Babestutako liburu hau ezin da horrela gorde edo editatu, hondatu egin daitekeelako.",
     warn_unreadable_doc: "Ezin izan da {path} eskaneatu; irudi-erreferentzien kopurua osatugabea izan daiteke.",
     log_instances_capped: "Lehen fitxategiak bakarrik ireki dira: {count} fitxategi gehigarri saltatu dira (instantzia-muga).",
+    log_prefs_failed: "Ezin izan dira hobespenak irakurri ({detail}); lehenetsiak erabiltzen dira.",
+    label_images_filter: "Irudiak",
 };
 
 const TR_GL: Translations = Translations {
@@ -6407,6 +6483,8 @@ const TR_GL: Translations = Translations {
     err_protected_book: "Este libro protexido non se pode gardar nin editar así porque podería corromperse.",
     warn_unreadable_doc: "Non se puido analizar {path}; o reconto de referencias de imaxes pode estar incompleto.",
     log_instances_capped: "Só se abriron os primeiros ficheiros: {count} ficheiro(s) adicional(is) omitido(s) (límite de instancias).",
+    log_prefs_failed: "Non se puideron ler as preferencias ({detail}); úsanse os valores predeterminados.",
+    label_images_filter: "Imaxes",
 };
 
 const TR_CY: Translations = Translations {
@@ -6628,6 +6706,8 @@ const TR_CY: Translations = Translations {
     err_protected_book: "Ni ellir cadw na golygu'r llyfr diogel hwn fel hyn oherwydd gallai gael ei lygru.",
     warn_unreadable_doc: "Ni ellid sganio {path}; gall nifer y cyfeiriadau delwedd fod yn anghyflawn.",
     log_instances_capped: "Dim ond y ffeiliau cyntaf a agorwyd: hepgorwyd {count} ffeil ychwanegol (terfyn enghreifftiau).",
+    log_prefs_failed: "Methwyd â darllen dewisiadau ({detail}); defnyddir rhagosodiadau.",
+    label_images_filter: "Delweddau",
 };
 
 const TR_GA: Translations = Translations {
@@ -6849,6 +6929,8 @@ const TR_GA: Translations = Translations {
     err_protected_book: "Ní féidir an leabhar cosanta seo a shábháil ná a eagarthóireacht ar an mbealach seo mar d'fhéadfadh sé a mhilleadh.",
     warn_unreadable_doc: "Níorbh fhéidir {path} a scanadh; d'fhéadfadh líon na dtagairtí íomhá a bheith neamhiomlán.",
     log_instances_capped: "Níor osclaíodh ach na chéad chomhaid: scipeáladh {count} comhad breise (teorainn samplaí).",
+    log_prefs_failed: "Níorbh fhéidir na roghanna a léamh ({detail}); á úsáid réamhshocruithe.",
+    label_images_filter: "Íomhánna",
 };
 
 const TR_MT: Translations = Translations {
@@ -7070,6 +7152,8 @@ const TR_MT: Translations = Translations {
     err_protected_book: "Dan il-ktieb protett ma jistax jiġi ssejvjat jew editjat b'dan il-mod għax jista' jitħassar.",
     warn_unreadable_doc: "{path} ma setax jiġi skannjat; l-għadd tar-referenzi tal-immaġini jista' jkun mhux komplut.",
     log_instances_capped: "Infetħu l-ewwel fajls biss: {count} fajl(s) żejda nqabżu (limitu tal-istanzi).",
+    log_prefs_failed: "Ma setax jinqraw il-preferenzi ({detail}); qed jintużaw id-defaults.",
+    label_images_filter: "Immaġini",
 };
 
 const TR_SQ: Translations = Translations {
@@ -7291,6 +7375,8 @@ const TR_SQ: Translations = Translations {
     err_protected_book: "Ky libër i mbrojtur nuk mund të ruhet ose të ndryshohet në këtë mënyrë sepse mund të dëmtohet.",
     warn_unreadable_doc: "{path} nuk mund të skanohej; numri i referencave të imazheve mund të jetë i paplotë.",
     log_instances_capped: "U hapën vetëm skedarët e parë: {count} skedar(ë) shtesë u anashkaluan (kufiri i instancave).",
+    log_prefs_failed: "Nuk u lexuan preferencat ({detail}); po përdoren vlerat e parazgjedhura.",
+    label_images_filter: "Imazhe",
 };
 
 const TR_VI: Translations = Translations {
@@ -7512,6 +7598,8 @@ const TR_VI: Translations = Translations {
     err_protected_book: "Không thể lưu hoặc chỉnh sửa cuốn sách được bảo vệ này theo cách này vì nó có thể bị hỏng.",
     warn_unreadable_doc: "Không thể quét {path}; số lượng tham chiếu hình ảnh có thể chưa đầy đủ.",
     log_instances_capped: "Chỉ mở các tệp đầu tiên: đã bỏ qua {count} tệp bổ sung (giới hạn phiên bản).",
+    log_prefs_failed: "Không thể đọc tùy chọn ({detail}); đang dùng mặc định.",
+    label_images_filter: "Hình ảnh",
 };
 
 const TR_ID: Translations = Translations {
@@ -7733,6 +7821,8 @@ const TR_ID: Translations = Translations {
     err_protected_book: "Buku yang dilindungi ini tidak dapat disimpan atau diedit dengan cara ini karena dapat rusak.",
     warn_unreadable_doc: "{path} tidak dapat dipindai; jumlah referensi gambar mungkin tidak lengkap.",
     log_instances_capped: "Hanya berkas pertama yang dibuka: {count} berkas tambahan dilewati (batas instans).",
+    log_prefs_failed: "Tidak dapat membaca preferensi ({detail}); menggunakan default.",
+    label_images_filter: "Gambar",
 };
 
 const TR_MS: Translations = Translations {
@@ -7954,6 +8044,8 @@ const TR_MS: Translations = Translations {
     err_protected_book: "Buku yang dilindungi ini tidak boleh disimpan atau disunting dengan cara ini kerana ia boleh rosak.",
     warn_unreadable_doc: "{path} tidak dapat diimbas; bilangan rujukan imej mungkin tidak lengkap.",
     log_instances_capped: "Hanya fail pertama dibuka: {count} fail tambahan dilangkau (had instans).",
+    log_prefs_failed: "Tidak dapat membaca keutamaan ({detail}); menggunakan lalai.",
+    label_images_filter: "Imej",
 };
 
 const TR_FIL: Translations = Translations {
@@ -8175,6 +8267,8 @@ const TR_FIL: Translations = Translations {
     err_protected_book: "Hindi maaaring i-save o i-edit ang protektadong aklat na ito sa ganitong paraan dahil maaari itong masira.",
     warn_unreadable_doc: "Hindi ma-scan ang {path}; maaaring hindi kumpleto ang bilang ng mga sanggunian sa larawan.",
     log_instances_capped: "Ang mga unang file lamang ang binuksan: {count} karagdagang file ang nilaktawan (limitasyon ng instance).",
+    log_prefs_failed: "Hindi mabasa ang mga kagustuhan ({detail}); ginagamit ang default.",
+    label_images_filter: "Mga Larawan",
 };
 
 const TR_SW: Translations = Translations {
@@ -8396,6 +8490,8 @@ const TR_SW: Translations = Translations {
     err_protected_book: "Kitabu hiki kilicholindwa hakiwezi kuhifadhiwa au kuhaririwa kwa njia hii kwa sababu kinaweza kuharibika.",
     warn_unreadable_doc: "{path} haikuweza kuchanganuliwa; idadi ya marejeleo ya picha inaweza kuwa haijakamilika.",
     log_instances_capped: "Faili za kwanza pekee ndizo zilizofunguliwa: faili {count} za ziada zilirukwa (kikomo cha matukio).",
+    log_prefs_failed: "Haikuweza kusoma mapendeleo ({detail}); inatumia chaguo-msingi.",
+    label_images_filter: "Picha",
 };
 
 const TR_UK: Translations = Translations {
@@ -8617,6 +8713,8 @@ const TR_UK: Translations = Translations {
     err_protected_book: "Цю захищену книгу не можна зберегти або редагувати в такий спосіб, оскільки її можна пошкодити.",
     warn_unreadable_doc: "Не вдалося просканувати {path}; кількість посилань на зображення може бути неповною.",
     log_instances_capped: "Відкрито лише перші файли: пропущено {count} додаткових файлів (обмеження екземплярів).",
+    log_prefs_failed: "Не вдалося прочитати налаштування ({detail}); використовуються типові.",
+    label_images_filter: "Зображення",
 };
 
 const TR_BG: Translations = Translations {
@@ -8838,6 +8936,8 @@ const TR_BG: Translations = Translations {
     err_protected_book: "Тази защитена книга не може да бъде запазена или редактирана по този начин, защото може да се повреди.",
     warn_unreadable_doc: "{path} не можа да бъде сканиран; броят на препратките към изображения може да е непълен.",
     log_instances_capped: "Отворени са само първите файлове: пропуснати са {count} допълнителни файла (ограничение на инстанциите).",
+    log_prefs_failed: "Предпочитанията не можаха да се прочетат ({detail}); използват се стойностите по подразбиране.",
+    label_images_filter: "Изображения",
 };
 
 const TR_SR: Translations = Translations {
@@ -9059,6 +9159,8 @@ const TR_SR: Translations = Translations {
     err_protected_book: "Ова заштићена књига се не може сачувати нити уредити на овај начин јер би се могла оштетити.",
     warn_unreadable_doc: "{path} није могуће скенирати; број референци на слике може бити непотпун.",
     log_instances_capped: "Отворене су само прве датотеке: {count} додатних датотека је прескочено (ограничење инстанци).",
+    log_prefs_failed: "Није могуће прочитати подешавања ({detail}); користе се подразумеване вредности.",
+    label_images_filter: "Слике",
 };
 
 const TR_RU: Translations = Translations {
@@ -9280,6 +9382,8 @@ const TR_RU: Translations = Translations {
     err_protected_book: "Эту защищённую книгу нельзя сохранить или отредактировать таким способом, так как она может быть повреждена.",
     warn_unreadable_doc: "Не удалось просканировать {path}; количество ссылок на изображения может быть неполным.",
     log_instances_capped: "Открыты только первые файлы: пропущено {count} дополнительных файлов (ограничение экземпляров).",
+    log_prefs_failed: "Не удалось прочитать настройки ({detail}); используются значения по умолчанию.",
+    label_images_filter: "Изображения",
 };
 
 const TR_BE: Translations = Translations {
@@ -9501,6 +9605,8 @@ const TR_BE: Translations = Translations {
     err_protected_book: "Гэтую абароненую кнігу нельга захаваць або рэдагаваць такім чынам, бо яна можа быць пашкоджана.",
     warn_unreadable_doc: "Не ўдалося прасканаваць {path}; колькасць спасылак на выявы можа быць няпоўнай.",
     log_instances_capped: "Адкрыты толькі першыя файлы: прапушчана {count} дадатковых файлаў (абмежаванне асобнікаў).",
+    log_prefs_failed: "Не ўдалося прачытаць налады ({detail}); выкарыстоўваюцца значэнні па змаўчанні.",
+    label_images_filter: "Выявы",
 };
 
 const TR_MK: Translations = Translations {
@@ -9722,6 +9828,8 @@ const TR_MK: Translations = Translations {
     err_protected_book: "Оваа заштитена книга не може да се зачува или уреди на овој начин бидејќи може да се оштети.",
     warn_unreadable_doc: "{path} не можеше да се скенира; бројот на референци на слики може да е нецелосен.",
     log_instances_capped: "Отворени се само првите датотеки: {count} дополнителни датотеки се прескокнати (ограничување на инстанци).",
+    log_prefs_failed: "Не може да се прочитаат поставките ({detail}); се користат стандардните вредности.",
+    label_images_filter: "Слики",
 };
 
 const TR_EL: Translations = Translations {
@@ -9943,6 +10051,8 @@ const TR_EL: Translations = Translations {
     err_protected_book: "Αυτό το προστατευμένο βιβλίο δεν μπορεί να αποθηκευτεί ή να επεξεργαστεί με αυτόν τον τρόπο, επειδή μπορεί να καταστραφεί.",
     warn_unreadable_doc: "Δεν ήταν δυνατή η σάρωση του {path}; ο αριθμός αναφορών εικόνων μπορεί να είναι ελλιπής.",
     log_instances_capped: "Ανοίχτηκαν μόνο τα πρώτα αρχεία: παραλείφθηκαν {count} επιπλέον αρχεία (όριο παρουσιών).",
+    log_prefs_failed: "Δεν ήταν δυνατή η ανάγνωση προτιμήσεων ({detail}); χρησιμοποιούνται προεπιλογές.",
+    label_images_filter: "Εικόνες",
 };
 
 const TR_HY: Translations = Translations {
@@ -10164,6 +10274,8 @@ const TR_HY: Translations = Translations {
     err_protected_book: "Այս պաշտպանված գիրքը չի կարող պահպանվել կամ խմբագրվել այս կերպ, քանի որ կարող է վնասվել։",
     warn_unreadable_doc: "{path}-ը չհաջողվեց սկանավորել; պատկերների հղումների քանակը կարող է թերի լինել։",
     log_instances_capped: "Բացվել են միայն առաջին ֆայլերը՝ բաց են թողնվել {count} լրացուցիչ ֆայլ (օրինակների սահմանափակում)։",
+    log_prefs_failed: "Չհաջողվեց կարդալ նախապատվությունները ({detail})։ Օգտագործվում են լռելյայն արժեքները։",
+    label_images_filter: "Պատկերներ",
 };
 
 const TR_KA: Translations = Translations {
@@ -10385,4 +10497,6 @@ const TR_KA: Translations = Translations {
     err_protected_book: "ამ დაცული წიგნის შენახვა ან რედაქტირება ამ გზით შეუძლებელია, რადგან შეიძლება დაზიანდეს.",
     warn_unreadable_doc: "{path} ვერ დასკანირდა; გამოსახულებების მითითებების რაოდენობა შეიძლება არასრული იყოს.",
     log_instances_capped: "გაიხსნა მხოლოდ პირველი ფაილები: გამოტოვებულია {count} დამატებითი ფაილი (ეგზემპლარების ლიმიტი).",
+    log_prefs_failed: "ვერ მოხერხდა პარამეტრების წაკითხვა ({detail}); გამოიყენება ნაგულისხმევი მნიშვნელობები.",
+    label_images_filter: "სურათები",
 };

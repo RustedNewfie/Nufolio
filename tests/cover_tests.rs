@@ -1,13 +1,39 @@
+use nufolio_epub_editor::metadata::OpfDocument;
+use nufolio_epub_editor::types::ImageAsset;
 use nufolio_epub_editor::{
     cover::{
-        build_image_inventory, extract_document_references, next_unique_image_location,
+        build_image_inventory_lazy, extract_document_references, next_unique_image_location_paths,
         next_unique_manifest_id, preview_image_limits, sniff_image_media_type,
         validate_imported_image, MAX_IMAGE_DIMENSION,
     },
     metadata::parse_opf_document,
     types::{checked_resolve_opf_href, is_safe_zip_path, percent_decode_path, resolve_opf_href},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+// NO2-09: the non-lazy inventory/location helpers were deleted from the
+// library; tests adapt the lazy/paths variants over in-memory entries.
+fn build_image_inventory(
+    opf_path: &str,
+    opf: &OpfDocument,
+    entries: &BTreeMap<String, Vec<u8>>,
+) -> Vec<ImageAsset> {
+    let sizes: BTreeMap<String, u64> = entries
+        .iter()
+        .map(|(path, data)| (path.clone(), data.len() as u64))
+        .collect();
+    build_image_inventory_lazy(opf_path, opf, &sizes, &|path| entries.get(path).cloned())
+}
+
+fn next_unique_image_location(
+    opf_path: &str,
+    opf: &OpfDocument,
+    entries: &BTreeMap<String, Vec<u8>>,
+    raw_name: &str,
+) -> (String, String) {
+    let paths: BTreeSet<String> = entries.keys().cloned().collect();
+    next_unique_image_location_paths(opf_path, opf, &paths, raw_name)
+}
 
 fn make_opf() -> nufolio_epub_editor::metadata::OpfDocument {
     parse_opf_document(
@@ -244,6 +270,65 @@ fn rev13_matches_shared_parity_contract_vectors() {
                     sniff_image_media_type(text.as_bytes()).unwrap_or("NONE"),
                     cols[2]
                 );
+            }
+            "PROTECTION" => {
+                use nufolio_epub_editor::epub::detect_book_protection;
+                let mut entries = BTreeMap::new();
+                if cols[1] != "NONE" {
+                    entries.insert(
+                        "META-INF/encryption.xml".to_string(),
+                        cols[1].as_bytes().to_vec(),
+                    );
+                }
+                if cols[2] == "1" {
+                    entries.insert("META-INF/rights.xml".to_string(), b"<rights/>".to_vec());
+                }
+                let protection = detect_book_protection(&entries);
+                let got = format!(
+                    "{}|{}|{}",
+                    protection
+                        .encrypted_entries
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(","),
+                    protection
+                        .obfuscated_fonts
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(","),
+                    u8::from(protection.has_rights)
+                );
+                assert_eq!(got, cols[3]);
+            }
+            "FILL" => {
+                let pairs: Vec<(&str, &str)> = cols[2]
+                    .split(',')
+                    .filter_map(|pair| pair.split_once('='))
+                    .collect();
+                assert_eq!(nufolio_epub_editor::i18n::fill(cols[1], &pairs), cols[3]);
+            }
+            "UTC_FORMAT" => {
+                let secs: i64 = cols[1].parse().unwrap();
+                assert_eq!(
+                    nufolio_epub_editor::metadata::format_utc_iso8601(secs),
+                    cols[2]
+                );
+            }
+            "OPF_MANIFEST_ATTRS" => {
+                let doc = parse_opf_document(cols[1].as_bytes()).unwrap();
+                let out = String::from_utf8(
+                    nufolio_epub_editor::metadata::serialize_opf_document(&doc).unwrap(),
+                )
+                .unwrap();
+                assert!(
+                    out.contains(cols[2]),
+                    "serialized OPF missing {}: {out}",
+                    cols[2]
+                );
+                // Metadata value whitespace preserved (NO2-10).
+                assert!(out.contains("  Spaced Title  "), "{out}");
             }
             other => panic!("Unknown parity vector kind: {other}"),
         }

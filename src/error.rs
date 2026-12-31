@@ -61,7 +61,77 @@ pub enum EpubError {
     ProtectedBook,
 }
 
+/// Stable machine-readable error category (NO2-17), independent of the
+/// localized message and of `detail` payload wording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EpubErrorKind {
+    Io,
+    InvalidArchive,
+    UnsafePath,
+    DuplicateEntry,
+    TooLarge,
+    Missing,
+    InvalidOpf,
+    InvalidContainer,
+    UnsupportedImage,
+    ImageRejected,
+    ExternalChange,
+    InvalidMimetype,
+    EmptyImage,
+    SaveFailed,
+    NotFound,
+    Cancelled,
+    ProtectedBook,
+}
+
 impl EpubError {
+    /// Category of this error (NO2-17).
+    pub fn kind(&self) -> EpubErrorKind {
+        match self {
+            Self::Io { .. } => EpubErrorKind::Io,
+            Self::InvalidArchive { .. } => EpubErrorKind::InvalidArchive,
+            Self::UnsafePath { .. } => EpubErrorKind::UnsafePath,
+            Self::DuplicateEntry { .. } => EpubErrorKind::DuplicateEntry,
+            Self::TooLarge { .. } => EpubErrorKind::TooLarge,
+            Self::Missing { .. } => EpubErrorKind::Missing,
+            Self::InvalidOpf { .. } => EpubErrorKind::InvalidOpf,
+            Self::InvalidContainer { .. } => EpubErrorKind::InvalidContainer,
+            Self::UnsupportedImage { .. } => EpubErrorKind::UnsupportedImage,
+            Self::ImageRejected { .. } => EpubErrorKind::ImageRejected,
+            Self::ExternalChange { .. } => EpubErrorKind::ExternalChange,
+            Self::InvalidMimetype => EpubErrorKind::InvalidMimetype,
+            Self::EmptyImage { .. } => EpubErrorKind::EmptyImage,
+            Self::SaveFailed { .. } => EpubErrorKind::SaveFailed,
+            Self::NotFound { .. } => EpubErrorKind::NotFound,
+            Self::Cancelled => EpubErrorKind::Cancelled,
+            Self::ProtectedBook => EpubErrorKind::ProtectedBook,
+        }
+    }
+
+    /// The untranslated detail/path payload, when the variant carries
+    /// one. Underlying OS/parser errors are flattened into this string
+    /// at construction (they cannot be localized); `kind()` is the
+    /// stable programmatic signal, this is for logs/diagnostics.
+    pub fn detail(&self) -> Option<&str> {
+        match self {
+            Self::Io { detail }
+            | Self::InvalidArchive { detail }
+            | Self::TooLarge { detail }
+            | Self::InvalidOpf { detail }
+            | Self::InvalidContainer { detail }
+            | Self::ImageRejected { detail }
+            | Self::SaveFailed { detail } => Some(detail),
+            Self::UnsafePath { path }
+            | Self::DuplicateEntry { path }
+            | Self::Missing { path }
+            | Self::UnsupportedImage { path }
+            | Self::ExternalChange { path }
+            | Self::EmptyImage { path }
+            | Self::NotFound { path } => Some(path),
+            Self::InvalidMimetype | Self::Cancelled | Self::ProtectedBook => None,
+        }
+    }
+
     pub fn io(detail: impl Into<String>) -> Self {
         Self::Io {
             detail: detail.into(),

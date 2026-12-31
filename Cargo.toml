@@ -26,7 +26,6 @@ zip = { version = "9.9", features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 quick-xml = "0.43"
 tempfile = "3"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
 proptest = "1.12"
