@@ -87,7 +87,10 @@ fn no2_11_i18n_exhaustive_fields_and_placeholders() {
     // Parse the Translations struct + all 44 const blocks from source and
     // verify every field is present, non-empty, and carries the same
     // placeholder set as English.
-    let src = include_str!("../src/i18n/mod.rs");
+    // Normalize CRLF: Windows checkouts may convert line endings, and
+    // the "\n}" / "\n};" sentinels below must still match.
+    let src_owned = include_str!("../src/i18n/mod.rs").replace("\r\n", "\n");
+    let src = src_owned.as_str();
     let struct_start = src.find("pub struct Translations {").unwrap();
     let struct_end = src[struct_start..].find("\n}").unwrap() + struct_start;
     let fields: Vec<String> = src[struct_start..struct_end]
