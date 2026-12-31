@@ -38,10 +38,53 @@ const MAX_RAW_ARCHIVE_BYTES: u64 = MAX_TOTAL_UNCOMPRESSED_BYTES + 16 * 1024 * 10
 /// Non-fatal book warning, rendered localized in the UI (NO-08).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BookWarning {
-    DanglingReference { path: String, image: String },
-    GuideReference { image: String },
-    NestedFlatten { name: String },
+    DanglingReference {
+        path: String,
+        image: String,
+    },
+    GuideReference {
+        image: String,
+    },
+    NestedFlatten {
+        name: String,
+    },
     MissingMimetype,
+    /// DRM/encryption/font-obfuscation detected at open (NO2-02).
+    ProtectedBook,
+    /// A referencing document could not be scanned (NO2-06); image
+    /// reference counts are partial.
+    UnreadableDocument {
+        path: String,
+    },
+}
+
+/// DRM / encryption / font-obfuscation state detected at open (NO2-02).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BookProtection {
+    /// Entries listed in `META-INF/encryption.xml` under a real
+    /// encryption algorithm (not font obfuscation).
+    pub encrypted_entries: BTreeSet<String>,
+    /// Font entries obfuscated with the IDPF/Adobe embedding algorithms;
+    /// their key derives from `dc:identifier`, so changing the identifier
+    /// would break them.
+    pub obfuscated_fonts: BTreeSet<String>,
+    /// `META-INF/rights.xml` present (Adobe DRM rights document).
+    pub has_rights: bool,
+}
+
+impl BookProtection {
+    pub fn is_protected(&self) -> bool {
+        self.has_rights || !self.encrypted_entries.is_empty() || !self.obfuscated_fonts.is_empty()
+    }
+    /// Whole-save block: recompressing/rewriting a DRM book can corrupt
+    /// it. Font-obfuscation-only books may still be saved as long as the
+    /// identifier is unchanged (checked separately).
+    pub fn blocks_save(&self) -> bool {
+        self.has_rights || !self.encrypted_entries.is_empty()
+    }
+    pub fn is_entry_protected(&self, path: &str) -> bool {
+        self.encrypted_entries.contains(path) || self.obfuscated_fonts.contains(path)
+    }
 }
 
 impl BookWarning {
@@ -53,6 +96,8 @@ impl BookWarning {
             Self::GuideReference { image } => fill(tr.warn_guide_ref, &[("image", image)]),
             Self::NestedFlatten { name } => fill(tr.warn_nested_flatten, &[("name", name)]),
             Self::MissingMimetype => tr.err_invalid_mimetype.to_string(),
+            Self::ProtectedBook => tr.warn_protected_book.to_string(),
+            Self::UnreadableDocument { path } => fill(tr.warn_unreadable_doc, &[("path", path)]),
         }
     }
 }
@@ -70,6 +115,16 @@ impl std::fmt::Display for BookWarning {
                 write!(f, "Editing {name} discards its nested XML markup.")
             }
             Self::MissingMimetype => write!(f, "EPUB is missing the mimetype entry"),
+            Self::ProtectedBook => write!(
+                f,
+                "Book is protected (DRM/encryption/obfuscated fonts); corrupting edits are blocked"
+            ),
+            Self::UnreadableDocument { path } => {
+                write!(
+                    f,
+                    "'{path}' could not be scanned; reference counts are partial"
+                )
+            }
         }
     }
 }
@@ -202,6 +257,8 @@ pub struct EpubBook {
     backing: Option<Arc<NamedTempFile>>,
     fingerprint: Option<SourceFingerprint>,
     warnings: Vec<BookWarning>,
+    protection: BookProtection,
+    original_identifier: Option<String>,
     undo_stack: Vec<UndoSnapshot>,
     edit_revision: u64,
 }
@@ -270,20 +327,37 @@ impl EpubBook {
         let mut archive = None;
         self.read_entry_with_archive(&mut archive, path)
     }
-    /// Reads multiple entries in one pass, reusing a single open `ZipArchive`
-    /// handle instead of reopening the file per entry (AUD-03).
-    pub(crate) fn read_entries(&self, paths: &[String]) -> Vec<(String, Result<Option<Vec<u8>>>)> {
+    /// Reads at most `max_bytes` from the start of an entry (NO2-01):
+    /// image-header sniffing must not decompress a whole image.
+    pub fn read_entry_prefix(&self, path: &str, max_bytes: usize) -> Result<Option<Vec<u8>>> {
         let mut archive = None;
-        paths
-            .iter()
-            .map(|path| {
-                (
-                    path.clone(),
-                    self.read_entry_with_archive(&mut archive, path),
-                )
-            })
-            .collect()
+        self.read_entry_prefix_with_archive(&mut archive, path, max_bytes)
     }
+
+    fn read_entry_prefix_with_archive(
+        &self,
+        archive: &mut Option<ZipArchive<BufReader<File>>>,
+        path: &str,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>> {
+        match self.entries.get(path) {
+            None => Ok(None),
+            Some(EntryData::Memory(bytes)) => {
+                Ok(Some(bytes[..bytes.len().min(max_bytes)].to_vec()))
+            }
+            Some(EntryData::Archive { index, .. }) => {
+                if archive.is_none() {
+                    *archive = Some(self.open_source_archive()?);
+                }
+                let zip = archive.as_mut().expect("archive opened above");
+                let entry = zip.by_index(*index)?;
+                let mut buf = Vec::new();
+                entry.take(max_bytes as u64).read_to_end(&mut buf)?;
+                Ok(Some(buf))
+            }
+        }
+    }
+
     /// Internal reader that reuses a single open `ZipArchive` across loops (RV-03).
     fn read_entry_with_archive(
         &self,
@@ -320,6 +394,19 @@ impl EpubBook {
     }
     pub fn warnings(&self) -> &[BookWarning] {
         &self.warnings
+    }
+    /// DRM/encryption/font-obfuscation state detected at open (NO2-02).
+    pub fn protection(&self) -> &BookProtection {
+        &self.protection
+    }
+    /// Clone for background workers/save without the undo stack
+    /// (NO2-03): snapshots are not needed off-thread and cloning them
+    /// was pure allocation.
+    pub(crate) fn clone_without_undo(&self) -> Self {
+        let mut clone = self.clone();
+        clone.undo_stack.clear();
+        clone.undo_stack.shrink_to_fit();
+        clone
     }
     pub fn can_undo(&self) -> bool {
         !self.undo_stack.is_empty()
@@ -666,7 +753,13 @@ impl EpubBook {
             }
         }
 
+        // NO2-02: detect DRM/encryption/font-obfuscation before any edit.
+        let protection = detect_protection(&entries, &mut archive);
+        let original_identifier = unique_identifier_value(&opf);
         let mut warnings = Vec::new();
+        if protection.is_protected() {
+            warnings.push(BookWarning::ProtectedBook);
+        }
         if !saw_mimetype {
             // Missing mimetype is repairable on save (written correctly),
             // so warn instead of rejecting; wrong content rejects above.
@@ -682,6 +775,8 @@ impl EpubBook {
             backing: Some(backing),
             fingerprint: Some(fingerprint),
             warnings,
+            protection,
+            original_identifier,
             undo_stack: Vec::new(),
             edit_revision: 0,
         })
@@ -689,6 +784,15 @@ impl EpubBook {
 
     /// Returns all image files inside the EPUB (manifest images plus any orphan image files).
     pub fn list_images(&self) -> Vec<ImageAsset> {
+        self.list_images_with_warnings().0
+    }
+
+    /// Image inventory plus scan warnings (NO2-01/NO2-06): image
+    /// dimensions come from a bounded header prefix, referencing
+    /// documents are read once, and documents that cannot be read are
+    /// reported instead of silently undercounting references. Callers
+    /// on the UI thread should run this on a worker.
+    pub fn list_images_with_warnings(&self) -> (Vec<ImageAsset>, Vec<BookWarning>) {
         let sizes: BTreeMap<String, u64> = self
             .entries
             .iter()
@@ -696,16 +800,48 @@ impl EpubBook {
             .collect();
         // RV-03: reuse one open ZipArchive across the entire inventory pass.
         let mut archive = None;
-        let mut read = |path: &str| {
-            self.read_entry_with_archive(&mut archive, path)
-                .ok()
-                .flatten()
+        let (assets, unreadable) = {
+            // Two closures cannot both mutably borrow `archive`; read
+            // documents first into the reference index via one closure
+            // that also serves prefixes by reopening lazily is wasteful,
+            // so use a RefCell for the shared handle.
+            let archive_cell = std::cell::RefCell::new(&mut archive);
+            let mut read = |path: &str| {
+                let mut guard = archive_cell.borrow_mut();
+                self.read_entry_with_archive(&mut guard, path)
+                    .ok()
+                    .flatten()
+            };
+            let mut read_prefix = |path: &str, max: usize| {
+                let mut guard = archive_cell.borrow_mut();
+                self.read_entry_prefix_with_archive(&mut guard, path, max)
+                    .ok()
+                    .flatten()
+            };
+            build_image_inventory_lazy_mut(
+                &self.opf_path,
+                &self.opf,
+                &sizes,
+                &mut read,
+                &mut read_prefix,
+            )
         };
-        build_image_inventory_lazy_mut(&self.opf_path, &self.opf, &sizes, &mut read)
+        let warnings = unreadable
+            .into_iter()
+            .map(|path| BookWarning::UnreadableDocument { path })
+            .collect();
+        (assets, warnings)
     }
 
     /// Sets the active cover image using Sigil-compatible EPUB 2 & 3 semantics.
     pub fn set_cover(&mut self, manifest_id: &str, write_epub2_fallback: bool) -> Result<()> {
+        // NO2-02: never re-point the cover at an encrypted entry.
+        if let Some(item) = self.opf.manifest.iter().find(|i| i.id == manifest_id) {
+            let path = resolve_opf_href(&self.opf_path, &item.href);
+            if self.protection.is_entry_protected(&path) {
+                return Err(EpubError::ProtectedBook);
+            }
+        }
         if !self
             .opf
             .manifest
@@ -870,6 +1006,9 @@ impl EpubBook {
         make_cover: bool,
         write_epub2_fallback: bool,
     ) -> Result<String> {
+        if self.protection.is_entry_protected(archive_path) {
+            return Err(EpubError::ProtectedBook);
+        }
         if let Some(item) = self
             .opf
             .manifest
@@ -922,6 +1061,9 @@ impl EpubBook {
     /// extra attributes, cleaning cover references, and returning warnings
     /// for guide/XHTML/CSS/NCX references that would dangle (NO-06).
     pub fn remove_image(&mut self, archive_path: &str) -> Result<Vec<BookWarning>> {
+        if self.protection.is_entry_protected(archive_path) {
+            return Err(EpubError::ProtectedBook);
+        }
         let mut id_counts: BTreeMap<String, usize> = BTreeMap::new();
         let mut removed_occurrences: Vec<(String, usize)> = Vec::new();
         let mut removed_indices: BTreeSet<usize> = BTreeSet::new();
@@ -1042,6 +1184,15 @@ impl EpubBook {
         prefs: &Prefs,
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<SaveReport> {
+        // NO2-02: refuse saves that could corrupt a protected book.
+        if self.protection.blocks_save() {
+            return Err(EpubError::ProtectedBook);
+        }
+        if !self.protection.obfuscated_fonts.is_empty()
+            && unique_identifier_value(&self.opf) != self.original_identifier
+        {
+            return Err(EpubError::ProtectedBook);
+        }
         let resolved_target = resolve_save_target(target_path);
         let saving_over_source = same_file_path(&resolved_target, &self.source_path);
         if saving_over_source {
@@ -1720,4 +1871,111 @@ pub fn parse_container_rootfile(xml_bytes: &[u8]) -> Result<String> {
         .ok_or_else(|| EpubError::InvalidContainer {
             detail: "No <rootfile full-path=\"...\"> found in META-INF/container.xml".to_string(),
         })
+}
+
+/// Value of the package unique-identifier entry (or first
+/// `dc:identifier`), the key font obfuscation derives from (NO2-02).
+fn unique_identifier_value(opf: &OpfDocument) -> Option<String> {
+    if let Some(uid) = opf.unique_identifier_id() {
+        if let Some(entry) = opf.metadata.iter().find(|m| m.id() == Some(uid)) {
+            return Some(entry.value.clone());
+        }
+    }
+    opf.first_dc("dc:identifier").map(str::to_string)
+}
+
+const FONT_OBFUSCATION_ALGORITHMS: [&str; 2] = [
+    "http://www.idpf.org/2008/embedding",
+    "http://ns.adobe.com/pdf/enc#RC",
+];
+
+/// Parses `META-INF/encryption.xml` / `rights.xml` from the entry index
+/// (NO2-02). Unreadable/malformed encryption metadata is treated as
+/// protected (fail closed): a book claiming encryption we cannot parse
+/// must not be rewritten blindly.
+fn detect_protection(
+    entries: &BTreeMap<String, EntryData>,
+    archive: &mut ZipArchive<BufReader<File>>,
+) -> BookProtection {
+    let mut protection = BookProtection {
+        has_rights: entries.contains_key("META-INF/rights.xml"),
+        ..Default::default()
+    };
+    let Some(EntryData::Archive { index, .. }) = entries.get("META-INF/encryption.xml") else {
+        return protection;
+    };
+    let xml = archive.by_index(*index).and_then(|entry| {
+        read_entry_capped(entry, "META-INF/encryption.xml").map_err(|_| {
+            zip::result::ZipError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "encryption.xml unreadable",
+            ))
+        })
+    });
+    let Ok(xml) = xml else {
+        protection
+            .encrypted_entries
+            .insert("META-INF/encryption.xml".to_string());
+        return protection;
+    };
+    let text = match decode_xml_text(&xml) {
+        Ok(text) => text,
+        Err(_) => {
+            protection
+                .encrypted_entries
+                .insert("META-INF/encryption.xml".to_string());
+            return protection;
+        }
+    };
+    let mut reader = Reader::from_str(&text);
+    let mut buf = Vec::new();
+    let mut current_algorithm: Option<String> = None;
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                let local = e.local_name();
+                let local = local.as_ref();
+                if local == "EncryptionMethod" || local == "CipherReference" {
+                    for attr in e.attributes().flatten() {
+                        let Ok(val) = attr.normalized_value(XmlVersion::Implicit1_0) else {
+                            continue;
+                        };
+                        match (local, attr.key.as_ref()) {
+                            ("EncryptionMethod", "Algorithm") => {
+                                current_algorithm = Some(val.into_owned());
+                            }
+                            ("CipherReference", "URI") => {
+                                let raw = val.trim().trim_start_matches('/');
+                                let path =
+                                    percent_decode_path(raw).unwrap_or_else(|| raw.to_string());
+                                if FONT_OBFUSCATION_ALGORITHMS
+                                    .contains(&current_algorithm.as_deref().unwrap_or(""))
+                                {
+                                    protection.obfuscated_fonts.insert(path);
+                                } else {
+                                    protection.encrypted_entries.insert(path);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            Ok(Event::End(e)) => {
+                if e.local_name().as_ref() == "EncryptedData" {
+                    current_algorithm = None;
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => {
+                protection
+                    .encrypted_entries
+                    .insert("META-INF/encryption.xml".to_string());
+                break;
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+    protection
 }

@@ -11,6 +11,8 @@ import {
   avifDimensions,
   checkedResolveOpfHref,
   decodeXmlText,
+  detectProtection,
+  protectionBlocksSave,
   exportMaxCompressedEpub,
   extractDocumentReferences,
   getNestedFlattenWarnings,
@@ -768,5 +770,37 @@ describe('cross-language parity contract vectors (REV-13)', () => {
           assert.fail(`Unknown parity vector kind: ${kind}`);
       }
     }
+  });
+});
+
+describe('DRM/encryption detection (NO2-02)', () => {
+  const prevDOMParser = globalThis.DOMParser;
+  before(() => {
+    (globalThis as Record<string, unknown>).DOMParser = ShimDOMParser;
+  });
+  after(() => {
+    (globalThis as Record<string, unknown>).DOMParser = prevDOMParser;
+  });
+  const enc = (algorithm: string, uri: string) =>
+    new TextEncoder().encode(
+      `<?xml version="1.0"?><encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="${algorithm}"/><enc:CipherData><enc:CipherReference URI="${uri}"/></enc:CipherData></enc:EncryptedData></encryption>`,
+    );
+  it('classifies encrypted entries, obfuscated fonts and rights', () => {
+    const drm = detectProtection(
+      new Map([['META-INF/encryption.xml', enc('http://www.w3.org/2001/04/xmlenc#aes256-cbc', 'OEBPS/images/cover.png')]]),
+    );
+    assert.deepEqual(drm.encryptedEntries, ['OEBPS/images/cover.png']);
+    assert.equal(protectionBlocksSave(drm), true);
+
+    const font = detectProtection(
+      new Map([['META-INF/encryption.xml', enc('http://www.idpf.org/2008/embedding', 'OEBPS/fonts/book.otf')]]),
+    );
+    assert.deepEqual(font.obfuscatedFonts, ['OEBPS/fonts/book.otf']);
+    assert.equal(protectionBlocksSave(font), false);
+
+    const rights = detectProtection(new Map([['META-INF/rights.xml', new Uint8Array()]]));
+    assert.equal(rights.hasRights, true);
+    assert.equal(protectionBlocksSave(rights), true);
+    assert.equal(protectionBlocksSave(detectProtection(new Map())), false);
   });
 });

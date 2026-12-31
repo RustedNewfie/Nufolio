@@ -49,7 +49,7 @@ pub enum EditorTab {
 
 #[derive(Clone, Debug)]
 enum PendingBookAction {
-    OpenPath(PathBuf),
+    OpenPath(PathBuf, Vec<PathBuf>),
     PickOpen,
     CloseBook,
     CloseWindow,
@@ -65,6 +65,7 @@ enum TopModal {
     Unsaved,
     Validation,
     Saving,
+    Opening,
 }
 
 struct SaveProgress {
@@ -92,6 +93,31 @@ impl Drop for ActiveSave {
         self.progress.cancel.store(true, Ordering::Relaxed);
         self.take_and_join();
     }
+}
+
+type OpenResult = EpubResult<(EpubBook, Vec<ImageAsset>, Vec<crate::epub::BookWarning>)>;
+
+/// Background book open + image inventory (NO2-01): opening and the
+/// inventory scan never run on the UI thread.
+struct ActiveOpen {
+    path: PathBuf,
+    extra_instances: Vec<PathBuf>,
+    cancel: Arc<AtomicBool>,
+    rx: Receiver<OpenResult>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for ActiveOpen {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        // Detach rather than join: a pathological archive must not hang
+        // shutdown (NO2-08); the worker only owns its own book/clone.
+        let _ = self.thread.take();
+    }
+}
+
+struct ActiveInventory {
+    rx: Receiver<(u64, Vec<ImageAsset>, Vec<crate::epub::BookWarning>)>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -166,10 +192,31 @@ struct PendingPreviewDecode {
     cancel: Arc<AtomicBool>,
 }
 
+enum JobSource {
+    /// Entry handle into a shared book snapshot (NO2-01): the worker
+    /// decompresses, the UI thread never materializes entry bytes.
+    Book(Arc<EpubBook>),
+    #[cfg(test)]
+    Bytes(Vec<u8>),
+}
+
+impl JobSource {
+    fn read(&self, path: &str) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Book(book) => book
+                .read_entry(path)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("entry not found: {path}")),
+            #[cfg(test)]
+            Self::Bytes(bytes) => Ok(bytes.clone()),
+        }
+    }
+}
+
 struct PreviewDecodeJob {
     generation: u64,
     path: String,
-    bytes: Vec<u8>,
+    source: JobSource,
     ctx: egui::Context,
     cancel: Arc<AtomicBool>,
 }
@@ -234,7 +281,10 @@ impl PreviewDecodeWorker {
                 if job.cancel.load(Ordering::Relaxed) {
                     continue;
                 }
-                let decode_result = decode_preview_color_image(&job.bytes, &job.cancel);
+                let decode_result = job
+                    .source
+                    .read(&job.path)
+                    .and_then(|bytes| decode_preview_color_image(&bytes, &job.cancel));
                 if !job.cancel.load(Ordering::Relaxed) {
                     let _ = tx.send((job.generation, job.path, decode_result));
                     job.ctx.request_repaint();
@@ -245,7 +295,31 @@ impl PreviewDecodeWorker {
         }
     }
 
-    fn submit(&mut self, path: String, bytes: Vec<u8>, ctx: egui::Context) -> PendingPreviewDecode {
+    fn submit(
+        &mut self,
+        path: String,
+        book: Arc<EpubBook>,
+        ctx: egui::Context,
+    ) -> PendingPreviewDecode {
+        self.submit_source(path, JobSource::Book(book), ctx)
+    }
+
+    #[cfg(test)]
+    fn submit_bytes(
+        &mut self,
+        path: String,
+        bytes: Vec<u8>,
+        ctx: egui::Context,
+    ) -> PendingPreviewDecode {
+        self.submit_source(path, JobSource::Bytes(bytes), ctx)
+    }
+
+    fn submit_source(
+        &mut self,
+        path: String,
+        source: JobSource,
+        ctx: egui::Context,
+    ) -> PendingPreviewDecode {
         self.ensure_started();
         self.next_generation = self.next_generation.wrapping_add(1).max(1);
         let generation = self.next_generation;
@@ -253,7 +327,7 @@ impl PreviewDecodeWorker {
         let job = PreviewDecodeJob {
             generation,
             path: path.clone(),
-            bytes,
+            source,
             ctx,
             cancel: Arc::clone(&cancel),
         };
@@ -337,7 +411,8 @@ type ThumbnailDecodeResult = (u64, String, Option<egui::ColorImage>);
 struct ThumbnailJob {
     epoch: u64,
     path: String,
-    bytes: Vec<u8>,
+    source: JobSource,
+    size_bytes: usize,
     ctx: egui::Context,
 }
 
@@ -396,7 +471,7 @@ impl ThumbnailWorker {
                     }
                     let popped = state.queue.pop_front();
                     if let Some(ref j) = popped {
-                        state.queued_bytes = state.queued_bytes.saturating_sub(j.bytes.len());
+                        state.queued_bytes = state.queued_bytes.saturating_sub(j.size_bytes);
                     }
                     (popped, state.epoch)
                 };
@@ -406,7 +481,11 @@ impl ThumbnailWorker {
                 if job.epoch != current_epoch {
                     continue;
                 }
-                let decoded = decode_thumbnail_color_image(&job.bytes);
+                let decoded = job
+                    .source
+                    .read(&job.path)
+                    .ok()
+                    .and_then(|bytes| decode_thumbnail_color_image(&bytes));
                 let _ = tx.send((job.epoch, job.path, decoded));
                 job.ctx.request_repaint();
             }) {
@@ -424,18 +503,35 @@ impl ThumbnailWorker {
         state.queued_bytes
     }
 
-    fn submit(&mut self, path: String, bytes: Vec<u8>, ctx: egui::Context) {
+    fn submit(&mut self, path: String, book: Arc<EpubBook>, size_bytes: usize, ctx: egui::Context) {
+        self.submit_source(path, JobSource::Book(book), size_bytes, ctx)
+    }
+
+    #[cfg(test)]
+    fn submit_bytes(&mut self, path: String, bytes: Vec<u8>, ctx: egui::Context) {
+        let size = bytes.len();
+        self.submit_source(path, JobSource::Bytes(bytes), size, ctx)
+    }
+
+    fn submit_source(
+        &mut self,
+        path: String,
+        source: JobSource,
+        size_bytes: usize,
+        ctx: egui::Context,
+    ) {
         self.ensure_started();
         let (lock, cvar) = &*self.shared;
         let mut state = match lock.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        state.queued_bytes = state.queued_bytes.saturating_add(bytes.len());
+        state.queued_bytes = state.queued_bytes.saturating_add(size_bytes);
         state.queue.push_back(ThumbnailJob {
             epoch: self.epoch,
             path,
-            bytes,
+            source,
+            size_bytes,
             ctx,
         });
         cvar.notify_one();
@@ -607,6 +703,10 @@ pub struct App {
     preview_worker: PreviewDecodeWorker,
     header_buttons_w: f32,
     active_save: Option<ActiveSave>,
+    active_open: Option<ActiveOpen>,
+    active_inventory: Option<ActiveInventory>,
+    inventory_refresh_pending: bool,
+    pending_extra_instances: Vec<PathBuf>,
     allow_close: bool,
     #[cfg(target_os = "macos")]
     native_menu: Option<menu::NativeMenu>,
@@ -720,6 +820,10 @@ impl App {
             preview_worker: PreviewDecodeWorker::new(),
             header_buttons_w: 580.0,
             active_save: None,
+            active_open: None,
+            active_inventory: None,
+            inventory_refresh_pending: false,
+            pending_extra_instances: Vec::new(),
             allow_close: false,
             log_expanded: false,
             pending_validation_save: None,
@@ -754,25 +858,88 @@ impl App {
         }
     }
 
+    /// Requests an asynchronous image-inventory refresh (NO2-01). The
+    /// scan (referencing documents + image headers) runs on a worker;
+    /// results for a stale edit revision are discarded and re-requested.
     fn refresh_image_cache(&mut self) {
-        self.cached_images = self
-            .book
-            .as_ref()
-            .map(|b| b.list_images())
-            .unwrap_or_default();
-        let live: HashSet<&str> = self
-            .cached_images
-            .iter()
-            .map(|a| a.archive_path.as_str())
-            .collect();
-        self.thumb_textures
-            .retain(|path, _| live.contains(path.as_str()));
-        self.thumb_pending
-            .retain(|path| live.contains(path.as_str()));
-        // Bump epoch so any in-flight decode for a deleted/replaced path
-        // cannot resurrect stale bytes after this refresh (AUD-04).
-        self.thumb_worker.reset();
-        self.thumb_pending.clear();
+        let Some(book) = self.book.as_ref() else {
+            self.cached_images.clear();
+            return;
+        };
+        if self.active_inventory.is_some() {
+            self.inventory_refresh_pending = true;
+            return;
+        }
+        let revision = book.edit_revision();
+        let snapshot = book.clone_without_undo();
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("nufolio-inventory".into())
+            .spawn(move || {
+                let (assets, warnings) = snapshot.list_images_with_warnings();
+                let _ = tx.send((revision, assets, warnings));
+            });
+        match spawned {
+            Ok(_) => {
+                self.active_inventory = Some(ActiveInventory { rx });
+            }
+            Err(err) => {
+                eprintln!("nufolio: failed to spawn inventory worker: {err}");
+            }
+        }
+    }
+
+    fn poll_active_inventory(&mut self, ctx: &egui::Context) {
+        let Some(active) = self.active_inventory.as_ref() else {
+            return;
+        };
+        match active.rx.try_recv() {
+            Ok((revision, assets, warnings)) => {
+                self.active_inventory = None;
+                let current_revision = self.book.as_ref().map(EpubBook::edit_revision);
+                if current_revision == Some(revision) && !self.inventory_refresh_pending {
+                    self.cached_images = assets;
+                    let live: HashSet<String> = self
+                        .cached_images
+                        .iter()
+                        .map(|a| a.archive_path.clone())
+                        .collect();
+                    self.thumb_textures.retain(|path, _| live.contains(path));
+                    self.thumb_worker.reset();
+                    self.thumb_pending.clear();
+                    for warning in warnings {
+                        let msg = warning.localize(self.lang.tr());
+                        self.push_log(LogKind::Warning, msg);
+                    }
+                    if self
+                        .selected_image_path
+                        .as_deref()
+                        .is_some_and(|sel| !live.contains(sel))
+                    {
+                        self.selected_image_path = self
+                            .cached_images
+                            .iter()
+                            .find(|i| i.is_cover)
+                            .or_else(|| self.cached_images.first())
+                            .map(|i| i.archive_path.clone());
+                        self.cover_texture = None;
+                        self.failed_preview_path = None;
+                        self.clear_pending_preview_decode();
+                    }
+                } else {
+                    // Stale result: book changed while scanning.
+                    self.inventory_refresh_pending = false;
+                    self.refresh_image_cache();
+                }
+            }
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(50));
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.active_inventory = None;
+                self.inventory_refresh_pending = false;
+            }
+        }
     }
 
     fn clear_pending_preview_decode(&mut self) {
@@ -799,6 +966,8 @@ impl App {
             Some(TopModal::Unsaved)
         } else if self.pending_validation_save.is_some() {
             Some(TopModal::Validation)
+        } else if self.active_open.is_some() {
+            Some(TopModal::Opening)
         } else if self.active_save.is_some() {
             Some(TopModal::Saving)
         } else {
@@ -813,6 +982,7 @@ impl App {
             || self.show_add_property
             || self.pending_remove_image.is_some()
             || self.pending_validation_save.is_some()
+            || self.active_open.is_some()
             || (self.pending_action.is_some() && self.active_save.is_none())
     }
 
@@ -835,10 +1005,85 @@ impl App {
         self.active_tab = EditorTab::MetadataTags;
     }
 
+    /// Extra instances from a multi-file launch, spawned only after the
+    /// first book opens successfully (NO2-07).
+    pub fn set_pending_extra_instances(&mut self, extra: Vec<PathBuf>) {
+        self.pending_extra_instances = extra;
+    }
+
     pub fn open_epub_path(&mut self, path: &Path) {
-        match EpubBook::open(path) {
-            Ok(book) => {
-                let images = book.list_images();
+        let extra = std::mem::take(&mut self.pending_extra_instances);
+        self.start_open(path.to_path_buf(), extra, None);
+    }
+
+    fn start_open(
+        &mut self,
+        path: PathBuf,
+        extra_instances: Vec<PathBuf>,
+        ctx: Option<egui::Context>,
+    ) {
+        if self.active_open.is_some() || self.active_save.is_some() {
+            return;
+        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("book.epub")
+            .to_string();
+        self.push_log(
+            LogKind::Info,
+            i18n::fill(self.lang.tr().log_opening, &[("name", &name)]),
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        let worker_path = path.clone();
+        let (tx, rx) = mpsc::channel();
+        let handle = match std::thread::Builder::new()
+            .name("nufolio-open".into())
+            .spawn(move || {
+                let result = EpubBook::open(&worker_path).and_then(|book| {
+                    if worker_cancel.load(Ordering::Relaxed) {
+                        return Err(EpubError::Cancelled);
+                    }
+                    let (images, warnings) = book.list_images_with_warnings();
+                    if worker_cancel.load(Ordering::Relaxed) {
+                        return Err(EpubError::Cancelled);
+                    }
+                    Ok((book, images, warnings))
+                });
+                let _ = tx.send(result);
+                if let Some(ctx) = ctx {
+                    ctx.request_repaint();
+                }
+            }) {
+            Ok(h) => h,
+            Err(err) => {
+                let tr = self.lang.tr();
+                self.push_log(
+                    LogKind::Error,
+                    i18n::fill(tr.log_open_failed, &[("err", &err.to_string())]),
+                );
+                return;
+            }
+        };
+        self.active_open = Some(ActiveOpen {
+            path,
+            extra_instances,
+            cancel,
+            rx,
+            thread: Some(handle),
+        });
+    }
+
+    fn poll_active_open(&mut self, ctx: &egui::Context) {
+        let Some(active) = self.active_open.as_ref() else {
+            return;
+        };
+        match active.rx.try_recv() {
+            Ok(Ok((book, images, inventory_warnings))) => {
+                let finished = self.active_open.take().expect("checked above");
+                let path = finished.path.clone();
+                let extra = finished.extra_instances.clone();
                 self.selected_image_path = images
                     .iter()
                     .find(|i| i.is_cover)
@@ -860,21 +1105,48 @@ impl App {
                         ("count", &images.len().to_string()),
                     ],
                 );
+                let book_warnings: Vec<String> = book
+                    .warnings()
+                    .iter()
+                    .map(|w| w.localize(self.lang.tr()))
+                    .collect();
                 self.book = Some(book);
                 self.cached_images = images;
                 self.cached_validation = None;
                 self.cached_opf_xml = None;
                 self.cached_metadata_tags = None;
                 self.push_log(LogKind::Info, msg);
+                for warning in book_warnings {
+                    self.push_log(LogKind::Warning, warning);
+                }
+                for warning in inventory_warnings {
+                    let msg = warning.localize(self.lang.tr());
+                    self.push_log(LogKind::Warning, msg);
+                }
+                // NO2-07: extras spawn only after the first book opened.
+                if !extra.is_empty() {
+                    self.spawn_extra_instances(&extra);
+                }
             }
-            Err(err) => {
-                self.push_log(
-                    LogKind::Error,
-                    i18n::fill(
-                        self.lang.tr().log_open_failed,
-                        &[("err", &err.localize(self.lang.tr()))],
-                    ),
-                );
+            Ok(Err(err)) => {
+                self.active_open = None;
+                if matches!(err, EpubError::Cancelled) {
+                    self.push_log(LogKind::Info, err.localize(self.lang.tr()));
+                } else {
+                    self.push_log(
+                        LogKind::Error,
+                        i18n::fill(
+                            self.lang.tr().log_open_failed,
+                            &[("err", &err.localize(self.lang.tr()))],
+                        ),
+                    );
+                }
+            }
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(50));
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.active_open = None;
             }
         }
     }
@@ -889,8 +1161,10 @@ impl App {
 
     fn execute_book_action(&mut self, action: PendingBookAction, ctx: &egui::Context) {
         match action {
-            PendingBookAction::OpenPath(path) => self.open_epub_path(&path),
-            PendingBookAction::PickOpen => self.pick_open_file(),
+            PendingBookAction::OpenPath(path, extra) => {
+                self.start_open(path, extra, Some(ctx.clone()))
+            }
+            PendingBookAction::PickOpen => self.pick_open_file(ctx),
             PendingBookAction::CloseBook => {
                 self.book = None;
                 self.selected_image_path = None;
@@ -910,12 +1184,12 @@ impl App {
         }
     }
 
-    fn pick_open_file(&mut self) {
+    fn pick_open_file(&mut self, ctx: &egui::Context) {
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("EPUB eBook", &["epub"])
             .pick_file()
         {
-            self.open_epub_path(&path);
+            self.start_open(path, Vec::new(), Some(ctx.clone()));
         }
     }
 
@@ -960,7 +1234,7 @@ impl App {
         };
         // RV-14: clone is O(1) via Arc backing snapshot + Arc<[u8]> memory
         // entries, so streaming DEFLATE-9 compression runs off the UI thread.
-        let mut book_clone = book.clone();
+        let mut book_clone = book.clone_without_undo();
         let prefs = self.prefs.clone();
         let total_entries = book_clone.entry_index().len();
         let progress = Arc::new(SaveProgress {
@@ -1097,18 +1371,18 @@ impl App {
         self.cached_metadata_tags = None;
         self.cached_remove_warnings = None;
         self.refresh_image_cache();
+        // Inventory refresh is async (NO2-01); selection validity is
+        // checked against the book itself, and poll_active_inventory
+        // re-selects once fresh assets land.
         let selected_valid = self.selected_image_path.as_deref().is_some_and(|sel| {
-            self.cached_images
-                .iter()
-                .any(|asset| asset.archive_path == sel)
+            self.book
+                .as_ref()
+                .is_some_and(|book| book.contains_entry(sel))
         });
         if !selected_valid {
-            self.selected_image_path = self
-                .cached_images
-                .iter()
-                .find(|i| i.is_cover)
-                .or_else(|| self.cached_images.first())
-                .map(|i| i.archive_path.clone());
+            self.selected_image_path = None;
+            self.cover_texture = None;
+            self.failed_preview_path = None;
         }
     }
 
@@ -1238,34 +1512,19 @@ impl App {
             self.failed_preview_path = Some(path);
             return;
         }
-        let read_result = self.book.as_ref().map(|b| b.read_entry(&path));
-        let bytes = match read_result {
-            Some(Ok(Some(bytes))) => bytes,
-            Some(Ok(None)) | None => {
-                self.cover_texture = None;
-                self.failed_preview_path = Some(path);
-                return;
-            }
-            Some(Err(err)) => {
-                self.cover_texture = None;
-                self.failed_preview_path = Some(path.clone());
-                self.push_log(
-                    LogKind::Warning,
-                    i18n::fill(
-                        self.lang.tr().err_image_rejected,
-                        &[(
-                            "detail",
-                            &format!("{path}: {}", err.localize(self.lang.tr())),
-                        )],
-                    ),
-                );
-                return;
-            }
+        // NO2-01: hand the worker an entry handle (shared book
+        // snapshot); decompression happens off the UI thread.
+        let Some(book) = self.book.as_ref() else {
+            return;
         };
-        // IMP-09: reuse a single bounded PreviewDecodeWorker with generation tracking
-        // so rapidly changing selection never spawns unbounded decoder threads.
+        if !book.contains_entry(&path) {
+            self.cover_texture = None;
+            self.failed_preview_path = Some(path);
+            return;
+        }
+        let snapshot = Arc::new(book.clone_without_undo());
         self.clear_pending_preview_decode();
-        self.pending_preview_decode = Some(self.preview_worker.submit(path, bytes, ctx.clone()));
+        self.pending_preview_decode = Some(self.preview_worker.submit(path, snapshot, ctx.clone()));
     }
 
     fn poll_thumbnails(&mut self, ctx: &egui::Context) {
@@ -1331,28 +1590,22 @@ impl App {
         if to_queue.is_empty() {
             return;
         }
-        let entries = self
-            .book
-            .as_ref()
-            .map(|b| b.read_entries(&to_queue))
-            .unwrap_or_default();
-        for (path, read_result) in entries {
-            match read_result {
-                Ok(Some(bytes)) => {
-                    self.thumb_pending.insert(path.clone());
-                    self.thumb_worker.submit(path, bytes, ctx.clone());
-                }
-                Ok(None) => {
-                    self.thumb_textures.insert(path, None);
-                }
-                Err(err) => {
-                    self.push_log(
-                        LogKind::Error,
-                        format!("Thumbnail read failed for {path}: {err}"),
-                    );
-                    self.thumb_textures.insert(path, None);
-                }
-            }
+        // NO2-01: workers receive entry handles into one shared book
+        // snapshot and decompress off the UI thread.
+        let Some(book) = self.book.as_ref() else {
+            return;
+        };
+        let snapshot = Arc::new(book.clone_without_undo());
+        let sizes: std::collections::HashMap<&str, usize> = self
+            .cached_images
+            .iter()
+            .map(|a| (a.archive_path.as_str(), a.size_bytes))
+            .collect();
+        for path in to_queue {
+            let size = sizes.get(path.as_str()).copied().unwrap_or(0);
+            self.thumb_pending.insert(path.clone());
+            self.thumb_worker
+                .submit(path, Arc::clone(&snapshot), size, ctx.clone());
         }
     }
 
@@ -1386,8 +1639,9 @@ impl App {
             .collect();
         let (first, extra) = crate::open_instances::plan(epubs, false);
         if let Some(first) = first {
-            self.spawn_extra_instances(&extra);
-            self.request_action(PendingBookAction::OpenPath(first), ctx);
+            // NO2-07: extras spawn after the first book opens and the
+            // unsaved-changes guard passes, not before.
+            self.request_action(PendingBookAction::OpenPath(first, extra), ctx);
         } else {
             let tr = self.lang.tr();
             self.push_log(
@@ -1562,7 +1816,7 @@ impl App {
                     ))
                     .clicked()
                 {
-                    self.pick_open_file();
+                    self.pick_open_file(ui.ctx());
                 }
             });
         });
@@ -3349,6 +3603,42 @@ impl App {
         }
     }
 
+    fn render_opening_dialog(&mut self, ctx: &egui::Context) {
+        let Some(active) = self.active_open.as_ref() else {
+            return;
+        };
+        let tr = self.lang.tr();
+        let name = active
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("book.epub")
+            .to_string();
+        let cancelling = active.cancel.load(Ordering::Relaxed);
+        let mut cancel_clicked = false;
+        egui::Window::new(i18n::fill(tr.log_opening, &[("name", &name)]))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_min_width(260.0);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(i18n::fill(tr.log_opening, &[("name", &name)]));
+                });
+                ui.add_space(6.0);
+                if ui
+                    .add_enabled(!cancelling, egui::Button::new(tr.btn_cancel))
+                    .clicked()
+                {
+                    cancel_clicked = true;
+                }
+            });
+        if cancel_clicked {
+            active.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
     fn render_unsaved_dialog(&mut self, ctx: &egui::Context, handle_escape: bool) {
         if self.active_save.is_some() || self.pending_validation_save.is_some() {
             return;
@@ -3417,7 +3707,9 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let tr = self.lang.tr();
         self.poll_active_save(&ctx);
-        let saving = self.active_save.is_some();
+        self.poll_active_open(&ctx);
+        self.poll_active_inventory(&ctx);
+        let saving = self.active_save.is_some() || self.active_open.is_some();
         let modal_open = self.any_modal_open();
         let ui_blocked = saving || modal_open;
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
@@ -3438,9 +3730,8 @@ impl eframe::App for App {
                 let pending = crate::macos_open::take_pending();
                 if !pending.is_empty() {
                     let (first, extra) = crate::open_instances::plan(pending, false);
-                    self.spawn_extra_instances(&extra);
                     if let Some(first) = first {
-                        self.request_action(PendingBookAction::OpenPath(first), &ctx);
+                        self.request_action(PendingBookAction::OpenPath(first, extra), &ctx);
                     }
                 }
             }
@@ -3658,6 +3949,7 @@ impl eframe::App for App {
 
         let top_modal = self.top_modal();
         self.render_saving_dialog(&ctx);
+        self.render_opening_dialog(&ctx);
         self.render_validation_dialog(&ctx, top_modal == Some(TopModal::Validation));
         self.render_unsaved_dialog(&ctx, top_modal == Some(TopModal::Unsaved));
         self.render_remove_image_dialog(&ctx, top_modal == Some(TopModal::RemoveImage));
@@ -3715,6 +4007,10 @@ mod tests {
             preview_worker: PreviewDecodeWorker::new(),
             header_buttons_w: 580.0,
             active_save: None,
+            active_open: None,
+            active_inventory: None,
+            inventory_refresh_pending: false,
+            pending_extra_instances: Vec::new(),
             allow_close: false,
             #[cfg(target_os = "macos")]
             native_menu: None,
@@ -3835,9 +4131,9 @@ mod tests {
             8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2,
             0, 0, 5, 0, 1, 122, 94, 171, 63, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
         ];
-        let p1 = worker.submit("a.png".into(), tiny_png.to_vec(), ctx.clone());
+        let p1 = worker.submit_bytes("a.png".into(), tiny_png.to_vec(), ctx.clone());
         p1.cancel.store(true, Ordering::Relaxed);
-        let p2 = worker.submit("b.png".into(), tiny_png.to_vec(), ctx);
+        let p2 = worker.submit_bytes("b.png".into(), tiny_png.to_vec(), ctx);
         assert!(p2.generation > p1.generation);
         let (_generation, path, res) = worker
             .result_rx
@@ -3868,10 +4164,30 @@ mod tests {
     }
 
     #[test]
+    fn no2_01_open_runs_on_worker_and_poll_installs_book() {
+        let (dir, _book) = sample_book();
+        let path = dir.path().join("sample.epub");
+        let ctx = egui::Context::default();
+        let mut app = test_app();
+        app.open_epub_path(&path);
+        assert!(app.active_open.is_some(), "open must be asynchronous");
+        assert!(app.book.is_none(), "book not installed before poll");
+        for _ in 0..200 {
+            app.poll_active_open(&ctx);
+            if app.book.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(app.book.is_some(), "worker result installed by poll");
+        assert!(app.active_open.is_none());
+    }
+
+    #[test]
     fn aud03_04_08_thumbnail_worker_resets_bytes_and_active_save_joins_cleanly() {
         let mut worker = ThumbnailWorker::new();
         let ctx = egui::Context::default();
-        worker.submit("a.png".into(), vec![0u8; 16], ctx);
+        worker.submit_bytes("a.png".into(), vec![0u8; 16], ctx);
         worker.reset();
         assert_eq!(worker.queued_bytes(), 0);
         drop(worker);

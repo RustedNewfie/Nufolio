@@ -56,6 +56,9 @@ pub enum EpubError {
     },
     /// Save cancelled via the progress callback (NO-04); original intact.
     Cancelled,
+    /// Book is DRM/encryption/font-obfuscation protected (NO2-02); the
+    /// requested edit/save could corrupt it and was refused.
+    ProtectedBook,
 }
 
 impl EpubError {
@@ -96,6 +99,7 @@ impl EpubError {
             Self::SaveFailed { detail } => fill(tr.err_save_failed, &[("detail", detail)]),
             Self::NotFound { path } => fill(tr.err_not_found, &[("path", path)]),
             Self::Cancelled => tr.err_cancelled.to_string(),
+            Self::ProtectedBook => tr.err_protected_book.to_string(),
         }
     }
 }
@@ -123,6 +127,10 @@ impl fmt::Display for EpubError {
             Self::SaveFailed { detail } => write!(f, "Save failed: {detail}"),
             Self::NotFound { path } => write!(f, "Not found: {path}"),
             Self::Cancelled => write!(f, "Save cancelled"),
+            Self::ProtectedBook => write!(
+                f,
+                "Protected book (DRM/encryption/obfuscated fonts): edit refused to avoid corruption"
+            ),
         }
     }
 }

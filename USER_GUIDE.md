@@ -59,6 +59,8 @@ Nufolio edits **one `.epub` file at a time**:
 - Drag and drop an `.epub` file directly onto the Nufolio window, or
 - Use the operating system's **Open With** entry for an `.epub` file (Finder on macOS, Explorer on Windows — registered by the installer as an optional task, on by default, without changing your existing default EPUB handler — or your Linux file manager). This also works when Nufolio is not yet running, and opening another EPUB while it is running goes through the same unsaved-changes warning. Selecting **several** EPUBs and choosing Open/Open With opens the first in the current window and every additional file in its own Nufolio instance (separate window per book); the same applies to dropping several EPUBs onto the window.
 
+Opening runs in the background with a cancelable progress dialog, so even large, image-heavy books do not freeze the window. If the book is DRM/encryption-protected or has obfuscated fonts, Nufolio warns on open and blocks saves or edits that could corrupt it (a book with only obfuscated fonts can still be saved as long as you do not change `dc:identifier`).
+
 If you have unsaved edits in the currently open book, Nufolio warns before replacing them.
 
 ## 3. Editing Cover Artwork & Embedded Images

@@ -155,6 +155,10 @@ export interface Translations {
   err_unsupported_image: string;
   err_image_rejected: string;
   err_cancelled: string;
+  log_opening: string;
+  warn_protected_book: string;
+  err_protected_book: string;
+  warn_unreadable_doc: string;
 }
 
 export const LANGUAGES: ReadonlyArray<LanguageInfo> = [
@@ -330,6 +334,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Unsupported image: {path}",
     err_image_rejected: "Image rejected: {detail}",
     err_cancelled: "Save cancelled",
+    log_opening: "Opening {name}…",
+    warn_protected_book: "This book is protected (DRM/encryption or obfuscated fonts). Edits that could corrupt it are blocked.",
+    err_protected_book: "This protected book cannot be saved or edited this way because it could be corrupted.",
+    warn_unreadable_doc: "{path} could not be scanned; image reference counts may be incomplete.",
     meta_item_names: [
       "Author",
       "Contributor",
@@ -522,6 +530,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Imagen no compatible: {path}",
     err_image_rejected: "Imagen rechazada: {detail}",
     err_cancelled: "Guardado cancelado",
+    log_opening: "Abriendo {name}…",
+    warn_protected_book: "Este libro está protegido (DRM/cifrado o fuentes ofuscadas). Las ediciones que podrían dañarlo están bloqueadas.",
+    err_protected_book: "Este libro protegido no se puede guardar ni editar así porque podría dañarse.",
+    warn_unreadable_doc: "No se pudo analizar {path}; el recuento de referencias de imágenes puede estar incompleto.",
     meta_item_names: [
       "Autor",
       "Colaborador",
@@ -714,6 +726,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Image non prise en charge : {path}",
     err_image_rejected: "Image rejetée : {detail}",
     err_cancelled: "Enregistrement annulé",
+    log_opening: "Ouverture de {name}…",
+    warn_protected_book: "Ce livre est protégé (DRM/chiffrement ou polices obfusquées). Les modifications qui pourraient le corrompre sont bloquées.",
+    err_protected_book: "Ce livre protégé ne peut pas être enregistré ni modifié ainsi, car il pourrait être corrompu.",
+    warn_unreadable_doc: "{path} n'a pas pu être analysé ; le nombre de références d'images peut être incomplet.",
     meta_item_names: [
       "Auteur",
       "Contributeur",
@@ -906,6 +922,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Imagem não suportada: {path}",
     err_image_rejected: "Imagem rejeitada: {detail}",
     err_cancelled: "Gravação cancelada",
+    log_opening: "A abrir {name}…",
+    warn_protected_book: "Este livro está protegido (DRM/criptografia ou fontes ofuscadas). As edições que o poderiam corromper estão bloqueadas.",
+    err_protected_book: "Este livro protegido não pode ser guardado nem editado desta forma porque poderia ficar corrompido.",
+    warn_unreadable_doc: "Não foi possível analisar {path}; a contagem de referências de imagens pode estar incompleta.",
     meta_item_names: [
       "Autor",
       "Contribuidor",
@@ -1098,6 +1118,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Nicht unterstütztes Bild: {path}",
     err_image_rejected: "Bild abgelehnt: {detail}",
     err_cancelled: "Speichern abgebrochen",
+    log_opening: "{name} wird geöffnet…",
+    warn_protected_book: "Dieses Buch ist geschützt (DRM/Verschlüsselung oder obfuskierte Schriften). Änderungen, die es beschädigen könnten, sind blockiert.",
+    err_protected_book: "Dieses geschützte Buch kann so nicht gespeichert oder bearbeitet werden, weil es beschädigt werden könnte.",
+    warn_unreadable_doc: "{path} konnte nicht durchsucht werden; die Anzahl der Bildreferenzen ist möglicherweise unvollständig.",
     meta_item_names: [
       "Autor",
       "Mitwirkender",
@@ -1290,6 +1314,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Desteklenmeyen görsel: {path}",
     err_image_rejected: "Görsel reddedildi: {detail}",
     err_cancelled: "Kaydetme iptal edildi",
+    log_opening: "{name} açılıyor…",
+    warn_protected_book: "Bu kitap korumalıdır (DRM/şifreleme veya gizlenmiş yazı tipleri). Onu bozabilecek düzenlemeler engellenmiştir.",
+    err_protected_book: "Bu korumalı kitap bu şekilde kaydedilemez veya düzenlenemez, çünkü bozulabilir.",
+    warn_unreadable_doc: "{path} taranamadı; görüntü başvuru sayıları eksik olabilir.",
     meta_item_names: [
       "Yazar",
       "Katkıda Bulunan",
@@ -1482,6 +1510,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Nieobsługiwany obraz: {path}",
     err_image_rejected: "Odrzucono obraz: {detail}",
     err_cancelled: "Zapisywanie anulowane",
+    log_opening: "Otwieranie {name}…",
+    warn_protected_book: "Ta książka jest chroniona (DRM/szyfrowanie lub zaciemnione fonty). Edycje, które mogłyby ją uszkodzić, są zablokowane.",
+    err_protected_book: "Tej chronionej książki nie można zapisać ani edytować w ten sposób, ponieważ mogłaby zostać uszkodzona.",
+    warn_unreadable_doc: "Nie udało się przeskanować {path}; liczba odwołań do obrazów może być niepełna.",
     meta_item_names: [
       "Autor",
       "Współtwórca",
@@ -1674,6 +1706,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Nepodporovaný obrázek: {path}",
     err_image_rejected: "Obrázek odmítnut: {detail}",
     err_cancelled: "Ukládání zrušeno",
+    log_opening: "Otevírání {name}…",
+    warn_protected_book: "Tato kniha je chráněná (DRM/šifrování nebo obfuskovaná písma). Úpravy, které by ji mohly poškodit, jsou blokovány.",
+    err_protected_book: "Tuto chráněnou knihu nelze takto uložit ani upravit, protože by se mohla poškodit.",
+    warn_unreadable_doc: "{path} se nepodařilo prohledat; počty odkazů na obrázky mohou být neúplné.",
     meta_item_names: [
       "Autor",
       "Přispěvatel",
@@ -1866,6 +1902,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Bildformat stöds inte: {path}",
     err_image_rejected: "Bilden avvisades: {detail}",
     err_cancelled: "Sparning avbruten",
+    log_opening: "Öppnar {name}…",
+    warn_protected_book: "Denna bok är skyddad (DRM/kryptering eller obfuskerade typsnitt). Redigeringar som kan skada den är blockerade.",
+    err_protected_book: "Denna skyddade bok kan inte sparas eller redigeras på detta sätt eftersom den kan skadas.",
+    warn_unreadable_doc: "{path} kunde inte skannas; antalet bildreferenser kan vara ofullständigt.",
     meta_item_names: [
       "Författare",
       "Medverkande",
@@ -2058,6 +2098,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Kuvaa ei tueta: {path}",
     err_image_rejected: "Kuva hylätty: {detail}",
     err_cancelled: "Tallennus peruutettu",
+    log_opening: "Avataan {name}…",
+    warn_protected_book: "Tämä kirja on suojattu (DRM/salaus tai obfuskoidut fontit). Muokkaukset, jotka voisivat vahingoittaa sitä, on estetty.",
+    err_protected_book: "Tätä suojattua kirjaa ei voi tallentaa tai muokata näin, koska se voisi vahingoittua.",
+    warn_unreadable_doc: "{path} ei voitu tarkistaa; kuvaviittausten määrä voi olla puutteellinen.",
     meta_item_names: [
       "Tekijä",
       "Avustaja",
@@ -2250,6 +2294,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Bildet støttes ikke: {path}",
     err_image_rejected: "Bildet ble avvist: {detail}",
     err_cancelled: "Lagring avbrutt",
+    log_opening: "Åpner {name}…",
+    warn_protected_book: "Denne boken er beskyttet (DRM/kryptering eller obfuskerte skrifter). Redigeringer som kan skade den, er blokkert.",
+    err_protected_book: "Denne beskyttede boken kan ikke lagres eller redigeres på denne måten fordi den kan bli skadet.",
+    warn_unreadable_doc: "{path} kunne ikke skannes; antall bildereferanser kan være ufullstendig.",
     meta_item_names: [
       "Forfatter",
       "Bidragsyter",
@@ -2442,6 +2490,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Billedet understøttes ikke: {path}",
     err_image_rejected: "Billedet blev afvist: {detail}",
     err_cancelled: "Gemning annulleret",
+    log_opening: "Åbner {name}…",
+    warn_protected_book: "Denne bog er beskyttet (DRM/kryptering eller obfuskerede skrifttyper). Redigeringer, der kan beskadige den, er blokeret.",
+    err_protected_book: "Denne beskyttede bog kan ikke gemmes eller redigeres på denne måde, fordi den kan blive beskadiget.",
+    warn_unreadable_doc: "{path} kunne ikke scannes; antallet af billedreferencer kan være ufuldstændigt.",
     meta_item_names: [
       "Forfatter",
       "Bidragyder",
@@ -2634,6 +2686,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Nepodporovaný obrázok: {path}",
     err_image_rejected: "Obrázok odmietnutý: {detail}",
     err_cancelled: "Ukladanie zrušené",
+    log_opening: "Otváranie {name}…",
+    warn_protected_book: "Táto kniha je chránená (DRM/šifrovanie alebo obfuskované písma). Úpravy, ktoré by ju mohli poškodiť, sú blokované.",
+    err_protected_book: "Túto chránenú knihu nemožno takto uložiť ani upraviť, pretože by sa mohla poškodiť.",
+    warn_unreadable_doc: "{path} sa nepodarilo prehľadať; počty odkazov na obrázky môžu byť neúplné.",
     meta_item_names: [
       "Autor",
       "Prispievateľ",
@@ -2826,6 +2882,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Nepodprta slika: {path}",
     err_image_rejected: "Slika zavrnjena: {detail}",
     err_cancelled: "Shranjevanje preklicano",
+    log_opening: "Odpiranje {name}…",
+    warn_protected_book: "Ta knjiga je zaščitena (DRM/šifriranje ali zakrite pisave). Urejanja, ki bi jo lahko poškodovala, so blokirana.",
+    err_protected_book: "Te zaščitene knjige ni mogoče shraniti ali urediti na ta način, ker bi se lahko poškodovala.",
+    warn_unreadable_doc: "{path} ni bilo mogoče pregledati; število sklicev na slike je lahko nepopolno.",
     meta_item_names: [
       "Avtor",
       "Sodelavec",
@@ -3018,6 +3078,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Nepodržana slika: {path}",
     err_image_rejected: "Slika odbijena: {detail}",
     err_cancelled: "Spremanje otkazano",
+    log_opening: "Otvaranje {name}…",
+    warn_protected_book: "Ova je knjiga zaštićena (DRM/šifriranje ili zamagljeni fontovi). Uređivanja koja bi je mogla oštetiti su blokirana.",
+    err_protected_book: "Ova zaštićena knjiga ne može se spremiti ni urediti na ovaj način jer bi se mogla oštetiti.",
+    warn_unreadable_doc: "{path} nije moguće skenirati; broj referenci na slike može biti nepotpun.",
     meta_item_names: [
       "Autor",
       "Suradnik",
@@ -3210,6 +3274,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Immagine non supportata: {path}",
     err_image_rejected: "Immagine rifiutata: {detail}",
     err_cancelled: "Salvataggio annullato",
+    log_opening: "Apertura di {name}…",
+    warn_protected_book: "Questo libro è protetto (DRM/crittografia o font offuscati). Le modifiche che potrebbero danneggiarlo sono bloccate.",
+    err_protected_book: "Questo libro protetto non può essere salvato o modificato in questo modo perché potrebbe danneggiarsi.",
+    warn_unreadable_doc: "Impossibile analizzare {path}; il conteggio dei riferimenti alle immagini potrebbe essere incompleto.",
     meta_item_names: [
       "Autore",
       "Contributore",
@@ -3402,6 +3470,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Niet-ondersteunde afbeelding: {path}",
     err_image_rejected: "Afbeelding geweigerd: {detail}",
     err_cancelled: "Opslaan geannuleerd",
+    log_opening: "{name} openen…",
+    warn_protected_book: "Dit boek is beveiligd (DRM/versleuteling of geobfusceerde lettertypen). Bewerkingen die het kunnen beschadigen, zijn geblokkeerd.",
+    err_protected_book: "Dit beveiligde boek kan niet op deze manier worden opgeslagen of bewerkt, omdat het beschadigd kan raken.",
+    warn_unreadable_doc: "{path} kon niet worden gescand; het aantal afbeeldingsverwijzingen kan onvolledig zijn.",
     meta_item_names: [
       "Auteur",
       "Bijdrager",
@@ -3594,6 +3666,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Nem támogatott kép: {path}",
     err_image_rejected: "Kép elutasítva: {detail}",
     err_cancelled: "Mentés megszakítva",
+    log_opening: "{name} megnyitása…",
+    warn_protected_book: "Ez a könyv védett (DRM/titkosítás vagy obfuszkált betűtípusok). A károsodást okozó szerkesztések le vannak tiltva.",
+    err_protected_book: "Ez a védett könyv így nem menthető és nem szerkeszthető, mert károsodhat.",
+    warn_unreadable_doc: "A(z) {path} nem vizsgálható; a képhivatkozások száma hiányos lehet.",
     meta_item_names: [
       "Szerző",
       "Közreműködő",
@@ -3786,6 +3862,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Imagine neacceptată: {path}",
     err_image_rejected: "Imagine respinsă: {detail}",
     err_cancelled: "Salvare anulată",
+    log_opening: "Se deschide {name}…",
+    warn_protected_book: "Această carte este protejată (DRM/criptare sau fonturi obfuscate). Editările care ar putea-o corupe sunt blocate.",
+    err_protected_book: "Această carte protejată nu poate fi salvată sau editată astfel, deoarece s-ar putea corupe.",
+    warn_unreadable_doc: "{path} nu a putut fi scanat; numărul de referințe la imagini poate fi incomplet.",
     meta_item_names: [
       "Autor",
       "Contribuitor",
@@ -3978,6 +4058,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Nepalaikomas vaizdas: {path}",
     err_image_rejected: "Vaizdas atmestas: {detail}",
     err_cancelled: "Įrašymas atšauktas",
+    log_opening: "Atidaroma {name}…",
+    warn_protected_book: "Ši knyga apsaugota (DRM/šifravimas arba užmaskuoti šriftai). Redagavimai, galintys ją sugadinti, užblokuoti.",
+    err_protected_book: "Šios apsaugotos knygos negalima išsaugoti ar redaguoti šiuo būdu, nes ji gali būti sugadinta.",
+    warn_unreadable_doc: "Nepavyko nuskaityti {path}; vaizdų nuorodų skaičius gali būti nepilnas.",
     meta_item_names: [
       "Autorius",
       "Bendradarbis",
@@ -4170,6 +4254,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Neatbalstīts attēls: {path}",
     err_image_rejected: "Attēls noraidīts: {detail}",
     err_cancelled: "Saglabāšana atcelta",
+    log_opening: "Atver {name}…",
+    warn_protected_book: "Šī grāmata ir aizsargāta (DRM/šifrēšana vai maskēti fonti). Rediģējumi, kas to varētu sabojāt, ir bloķēti.",
+    err_protected_book: "Šo aizsargāto grāmatu nevar saglabāt vai rediģēt šādā veidā, jo tā varētu tikt sabojāta.",
+    warn_unreadable_doc: "Neizdevās skenēt {path}; attēlu atsauču skaits var būt nepilnīgs.",
     meta_item_names: [
       "Autors",
       "Līdzstrādnieks",
@@ -4362,6 +4450,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Toetamata pilt: {path}",
     err_image_rejected: "Pilt lükati tagasi: {detail}",
     err_cancelled: "Salvestamine tühistatud",
+    log_opening: "Avatakse {name}…",
+    warn_protected_book: "See raamat on kaitstud (DRM/krüptimine või hägustatud fondid). Redigeerimised, mis võiksid seda kahjustada, on blokeeritud.",
+    err_protected_book: "Seda kaitstud raamatut ei saa niimoodi salvestada ega redigeerida, sest see võiks kahjustuda.",
+    warn_unreadable_doc: "{path} ei saanud skannida; pildiviidete arv võib olla puudulik.",
     meta_item_names: [
       "Autor",
       "Kaastööline",
@@ -4554,6 +4646,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Mynd ekki studd: {path}",
     err_image_rejected: "Mynd hafnað: {detail}",
     err_cancelled: "Hætt við vistun",
+    log_opening: "Opna {name}…",
+    warn_protected_book: "Þessi bók er varin (DRM/dulkóðun eða duldir leturgerðir). Breytingar sem gætu skemmt hana eru lokaðar.",
+    err_protected_book: "Ekki er hægt að vista eða breyta þessari varðu bók á þennan hátt því hún gæti skemmst.",
+    warn_unreadable_doc: "Ekki tókst að skanna {path}; fjöldi myndatilvísana gæti verið ófullkominn.",
     meta_item_names: [
       "Höfundur",
       "Framlagsaðili",
@@ -4746,6 +4842,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Imatge no compatible: {path}",
     err_image_rejected: "Imatge rebutjada: {detail}",
     err_cancelled: "S'ha cancel·lat el desament",
+    log_opening: "Obrint {name}…",
+    warn_protected_book: "Aquest llibre està protegit (DRM/xifratge o fonts ofuscades). Les edicions que el podrien corrompre estan bloquejades.",
+    err_protected_book: "Aquest llibre protegit no es pot desar ni editar d'aquesta manera perquè es podria corrompre.",
+    warn_unreadable_doc: "No s'ha pogut analitzar {path}; el recompte de referències d'imatges pot ser incomplet.",
     meta_item_names: [
       "Autor",
       "Col·laborador",
@@ -4938,6 +5038,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Onartu gabeko irudia: {path}",
     err_image_rejected: "Irudia baztertua: {detail}",
     err_cancelled: "Gordetzea bertan behera utzi da",
+    log_opening: "{name} irekitzen…",
+    warn_protected_book: "Liburu hau babestuta dago (DRM/zifratzea edo letra-tipo ilunduak). Hura honda dezaketen edizioak blokeatuta daude.",
+    err_protected_book: "Babestutako liburu hau ezin da horrela gorde edo editatu, hondatu egin daitekeelako.",
+    warn_unreadable_doc: "Ezin izan da {path} eskaneatu; irudi-erreferentzien kopurua osatugabea izan daiteke.",
     meta_item_names: [
       "Egilea",
       "Laguntzailea",
@@ -5130,6 +5234,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Imaxe non compatible: {path}",
     err_image_rejected: "Imaxe rexeitada: {detail}",
     err_cancelled: "Gardado cancelado",
+    log_opening: "Abrindo {name}…",
+    warn_protected_book: "Este libro está protexido (DRM/cifrado ou fontes ofuscadas). As edicións que o poderían corromper están bloqueadas.",
+    err_protected_book: "Este libro protexido non se pode gardar nin editar así porque podería corromperse.",
+    warn_unreadable_doc: "Non se puido analizar {path}; o reconto de referencias de imaxes pode estar incompleto.",
     meta_item_names: [
       "Autor",
       "Colaborador",
@@ -5322,6 +5430,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Delwedd heb ei chefnogi: {path}",
     err_image_rejected: "Delwedd wedi'i gwrthod: {detail}",
     err_cancelled: "Cadw wedi'i ganslo",
+    log_opening: "Yn agor {name}…",
+    warn_protected_book: "Mae'r llyfr hwn wedi'i ddiogelu (DRM/amgryptio neu ffontiau cuddiedig). Mae golygiadau a allai ei lygru wedi'u blocio.",
+    err_protected_book: "Ni ellir cadw na golygu'r llyfr diogel hwn fel hyn oherwydd gallai gael ei lygru.",
+    warn_unreadable_doc: "Ni ellid sganio {path}; gall nifer y cyfeiriadau delwedd fod yn anghyflawn.",
     meta_item_names: [
       "Awdur",
       "Cyfrannwr",
@@ -5514,6 +5626,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Íomhá gan tacaíocht: {path}",
     err_image_rejected: "Íomhá diúltaithe: {detail}",
     err_cancelled: "Sábháil curtha ar ceal",
+    log_opening: "Ag oscailt {name}…",
+    warn_protected_book: "Tá an leabhar seo faoi chosaint (DRM/criptiú nó clónna ceilte). Tá eagarthóireachtaí a d'fhéadfadh é a mhilleadh bactha.",
+    err_protected_book: "Ní féidir an leabhar cosanta seo a shábháil ná a eagarthóireacht ar an mbealach seo mar d'fhéadfadh sé a mhilleadh.",
+    warn_unreadable_doc: "Níorbh fhéidir {path} a scanadh; d'fhéadfadh líon na dtagairtí íomhá a bheith neamhiomlán.",
     meta_item_names: [
       "Údar",
       "Rannpháirtí",
@@ -5706,6 +5822,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Immaġni mhux appoġġjata: {path}",
     err_image_rejected: "Immaġni miċħuda: {detail}",
     err_cancelled: "Is-salvatġġ ġie kkanċellat",
+    log_opening: "Qed jinfetaħ {name}…",
+    warn_protected_book: "Dan il-ktieb huwa protett (DRM/kriptaġġ jew fonts moħbija). L-editjar li jista' jħassru huwa mblukkat.",
+    err_protected_book: "Dan il-ktieb protett ma jistax jiġi ssejvjat jew editjat b'dan il-mod għax jista' jitħassar.",
+    warn_unreadable_doc: "{path} ma setax jiġi skannjat; l-għadd tar-referenzi tal-immaġini jista' jkun mhux komplut.",
     meta_item_names: [
       "Awtur",
       "Kontributur",
@@ -5898,6 +6018,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Figurë e pambështetur: {path}",
     err_image_rejected: "Figura u refuzua: {detail}",
     err_cancelled: "Ruajtja u anulua",
+    log_opening: "Po hapet {name}…",
+    warn_protected_book: "Ky libër është i mbrojtur (DRM/kriptim ose fonte të fshehura). Ndryshimet që mund ta dëmtojnë janë të bllokuara.",
+    err_protected_book: "Ky libër i mbrojtur nuk mund të ruhet ose të ndryshohet në këtë mënyrë sepse mund të dëmtohet.",
+    warn_unreadable_doc: "{path} nuk mund të skanohej; numri i referencave të imazheve mund të jetë i paplotë.",
     meta_item_names: [
       "Autori",
       "Kontribuesi",
@@ -6090,6 +6214,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Hình không được hỗ trợ: {path}",
     err_image_rejected: "Hình bị từ chối: {detail}",
     err_cancelled: "Đã hủy lưu",
+    log_opening: "Đang mở {name}…",
+    warn_protected_book: "Cuốn sách này được bảo vệ (DRM/mã hóa hoặc phông chữ bị làm rối). Các chỉnh sửa có thể làm hỏng sách đã bị chặn.",
+    err_protected_book: "Không thể lưu hoặc chỉnh sửa cuốn sách được bảo vệ này theo cách này vì nó có thể bị hỏng.",
+    warn_unreadable_doc: "Không thể quét {path}; số lượng tham chiếu hình ảnh có thể chưa đầy đủ.",
     meta_item_names: [
       "Tác giả",
       "Người đóng góp",
@@ -6282,6 +6410,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Gambar tidak didukung: {path}",
     err_image_rejected: "Gambar ditolak: {detail}",
     err_cancelled: "Penyimpanan dibatalkan",
+    log_opening: "Membuka {name}…",
+    warn_protected_book: "Buku ini dilindungi (DRM/enkripsi atau font yang disamarkan). Pengeditan yang dapat merusaknya diblokir.",
+    err_protected_book: "Buku yang dilindungi ini tidak dapat disimpan atau diedit dengan cara ini karena dapat rusak.",
+    warn_unreadable_doc: "{path} tidak dapat dipindai; jumlah referensi gambar mungkin tidak lengkap.",
     meta_item_names: [
       "Penulis",
       "Kontributor",
@@ -6474,6 +6606,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Imej tidak disokong: {path}",
     err_image_rejected: "Imej ditolak: {detail}",
     err_cancelled: "Simpanan dibatalkan",
+    log_opening: "Membuka {name}…",
+    warn_protected_book: "Buku ini dilindungi (DRM/penyulitan atau fon yang dikaburkan). Suntingan yang boleh merosakkannya disekat.",
+    err_protected_book: "Buku yang dilindungi ini tidak boleh disimpan atau disunting dengan cara ini kerana ia boleh rosak.",
+    warn_unreadable_doc: "{path} tidak dapat diimbas; bilangan rujukan imej mungkin tidak lengkap.",
     meta_item_names: [
       "Pengarang",
       "Penyumbang",
@@ -6666,6 +6802,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Hindi suportadong larawan: {path}",
     err_image_rejected: "Tinanggihan ang larawan: {detail}",
     err_cancelled: "Kinansela ang pag-save",
+    log_opening: "Binubuksan ang {name}…",
+    warn_protected_book: "Protektado ang aklat na ito (DRM/encryption o mga font na itinago). Hinaharang ang mga pag-edit na maaaring makasira dito.",
+    err_protected_book: "Hindi maaaring i-save o i-edit ang protektadong aklat na ito sa ganitong paraan dahil maaari itong masira.",
+    warn_unreadable_doc: "Hindi ma-scan ang {path}; maaaring hindi kumpleto ang bilang ng mga sanggunian sa larawan.",
     meta_item_names: [
       "May-akda",
       "Kontribyutor",
@@ -6858,6 +6998,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Picha haiungwi mkono: {path}",
     err_image_rejected: "Picha imekataliwa: {detail}",
     err_cancelled: "Uhifadhi umeghairiwa",
+    log_opening: "Inafungua {name}…",
+    warn_protected_book: "Kitabu hiki kimelindwa (DRM/usimbaji fiche au fonti zilizofichwa). Uhariri unaoweza kukiharibu umezuiwa.",
+    err_protected_book: "Kitabu hiki kilicholindwa hakiwezi kuhifadhiwa au kuhaririwa kwa njia hii kwa sababu kinaweza kuharibika.",
+    warn_unreadable_doc: "{path} haikuweza kuchanganuliwa; idadi ya marejeleo ya picha inaweza kuwa haijakamilika.",
     meta_item_names: [
       "Mwandishi",
       "Mchangiaji",
@@ -7050,6 +7194,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Зображення не підтримується: {path}",
     err_image_rejected: "Зображення відхилено: {detail}",
     err_cancelled: "Збереження скасовано",
+    log_opening: "Відкриття {name}…",
+    warn_protected_book: "Ця книга захищена (DRM/шифрування або обфусковані шрифти). Редагування, які можуть її пошкодити, заблоковано.",
+    err_protected_book: "Цю захищену книгу не можна зберегти або редагувати в такий спосіб, оскільки її можна пошкодити.",
+    warn_unreadable_doc: "Не вдалося просканувати {path}; кількість посилань на зображення може бути неповною.",
     meta_item_names: [
       "Автор",
       "Учасник",
@@ -7242,6 +7390,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Неподдържана снимка: {path}",
     err_image_rejected: "Снимката е отхвърлена: {detail}",
     err_cancelled: "Записът е отменен",
+    log_opening: "Отваряне на {name}…",
+    warn_protected_book: "Тази книга е защитена (DRM/шифроване или обфускирани шрифтове). Редакциите, които могат да я повредят, са блокирани.",
+    err_protected_book: "Тази защитена книга не може да бъде запазена или редактирана по този начин, защото може да се повреди.",
+    warn_unreadable_doc: "{path} не можа да бъде сканиран; броят на препратките към изображения може да е непълен.",
     meta_item_names: [
       "Автор",
       "Сътрудник",
@@ -7434,6 +7586,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Неподржана слика: {path}",
     err_image_rejected: "Слика одбијена: {detail}",
     err_cancelled: "Чување је отказано",
+    log_opening: "Отварање {name}…",
+    warn_protected_book: "Ова књига је заштићена (DRM/шифровање или замагљени фонтови). Измене које би је могле оштетити су блокиране.",
+    err_protected_book: "Ова заштићена књига се не може сачувати нити уредити на овај начин јер би се могла оштетити.",
+    warn_unreadable_doc: "{path} није могуће скенирати; број референци на слике може бити непотпун.",
     meta_item_names: [
       "Autor",
       "Saradnik",
@@ -7626,6 +7782,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Неподдерживаемое изображение: {path}",
     err_image_rejected: "Изображение отклонено: {detail}",
     err_cancelled: "Сохранение отменено",
+    log_opening: "Открытие {name}…",
+    warn_protected_book: "Эта книга защищена (DRM/шифрование или обфусцированные шрифты). Правки, которые могут её повредить, заблокированы.",
+    err_protected_book: "Эту защищённую книгу нельзя сохранить или отредактировать таким способом, так как она может быть повреждена.",
+    warn_unreadable_doc: "Не удалось просканировать {path}; количество ссылок на изображения может быть неполным.",
     meta_item_names: [
       "Автор",
       "Участник",
@@ -7818,6 +7978,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Малюнак не падтрымліваецца: {path}",
     err_image_rejected: "Малюнак адхілены: {detail}",
     err_cancelled: "Захаванне адменена",
+    log_opening: "Адкрыццё {name}…",
+    warn_protected_book: "Гэтая кніга абаронена (DRM/шыфраванне або абфушаваныя шрыфты). Праўкі, якія могуць яе пашкодзіць, заблакаваны.",
+    err_protected_book: "Гэтую абароненую кнігу нельга захаваць або рэдагаваць такім чынам, бо яна можа быць пашкоджана.",
+    warn_unreadable_doc: "Не ўдалося прасканаваць {path}; колькасць спасылак на выявы можа быць няпоўнай.",
     meta_item_names: [
       "Аўтар",
       "Удзельнік",
@@ -8010,6 +8174,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Неподдржана слика: {path}",
     err_image_rejected: "Сликата е одбиена: {detail}",
     err_cancelled: "Зачувувањето е откажано",
+    log_opening: "Отворање на {name}…",
+    warn_protected_book: "Оваа книга е заштитена (DRM/шифрирање или замаглени фонтови). Измените што би можеле да ја оштетат се блокирани.",
+    err_protected_book: "Оваа заштитена книга не може да се зачува или уреди на овој начин бидејќи може да се оштети.",
+    warn_unreadable_doc: "{path} не можеше да се скенира; бројот на референци на слики може да е нецелосен.",
     meta_item_names: [
       "Автор",
       "Соработник",
@@ -8202,6 +8370,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Μη υποστηριζόμενη εικόνα: {path}",
     err_image_rejected: "Η εικόνα απορρίφθηκε: {detail}",
     err_cancelled: "Η αποθήκευση ακυρώθηκε",
+    log_opening: "Άνοιγμα {name}…",
+    warn_protected_book: "Αυτό το βιβλίο προστατεύεται (DRM/κρυπτογράφηση ή συσκοτισμένες γραμματοσειρές). Οι επεξεργασίες που θα μπορούσαν να το καταστρέψουν έχουν αποκλειστεί.",
+    err_protected_book: "Αυτό το προστατευμένο βιβλίο δεν μπορεί να αποθηκευτεί ή να επεξεργαστεί με αυτόν τον τρόπο, επειδή μπορεί να καταστραφεί.",
+    warn_unreadable_doc: "Δεν ήταν δυνατή η σάρωση του {path}; ο αριθμός αναφορών εικόνων μπορεί να είναι ελλιπής.",
     meta_item_names: [
       "Συγγραφέας",
       "Συνεισφέρων",
@@ -8394,6 +8566,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "Չաջակցվող պատկեր՝ {path}",
     err_image_rejected: "Պատկերը մերժվեց՝ {detail}",
     err_cancelled: "Պահպանումը չեղարկվեց",
+    log_opening: "Բացվում է {name}…",
+    warn_protected_book: "Այս գիրքը պաշտպանված է (DRM/գաղտնագրում կամ թաքցված տառատեսակներ)։ Խմբագրումները, որոնք կարող են վնասել այն, արգելափակված են։",
+    err_protected_book: "Այս պաշտպանված գիրքը չի կարող պահպանվել կամ խմբագրվել այս կերպ, քանի որ կարող է վնասվել։",
+    warn_unreadable_doc: "{path}-ը չհաջողվեց սկանավորել; պատկերների հղումների քանակը կարող է թերի լինել։",
     meta_item_names: [
       "Հեղինակ",
       "Մասնակից",
@@ -8586,6 +8762,10 @@ export const TRANSLATIONS: Record<LangCode, Translations> = {
     err_unsupported_image: "მხარდაუჭერელი სურათი: {path}",
     err_image_rejected: "სურათი უარყოფილია: {detail}",
     err_cancelled: "შენახვა გაუქმდა",
+    log_opening: "იხსნება {name}…",
+    warn_protected_book: "ეს წიგნი დაცულია (DRM/დაშიფვრა ან დამალული შრიფტები). რედაქტირებები, რომლებმაც შეიძლება დააზიანოს, დაბლოკილია.",
+    err_protected_book: "ამ დაცული წიგნის შენახვა ან რედაქტირება ამ გზით შეუძლებელია, რადგან შეიძლება დაზიანდეს.",
+    warn_unreadable_doc: "{path} ვერ დასკანირდა; გამოსახულებების მითითებების რაოდენობა შეიძლება არასრული იყოს.",
     meta_item_names: [
       "ავტორი",
       "მონაწილე",
