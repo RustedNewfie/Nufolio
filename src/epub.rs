@@ -159,7 +159,14 @@ impl Drop for CreatedDirsGuard {
     fn drop(&mut self) {
         if self.armed {
             for dir in &self.dirs {
-                let _ = fs::remove_dir(dir);
+                // Retry briefly: on Windows a just-closed temp file can
+                // keep its directory busy for a moment.
+                for _ in 0..5 {
+                    if fs::remove_dir(dir).is_ok() || !dir.exists() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
             }
         }
     }
