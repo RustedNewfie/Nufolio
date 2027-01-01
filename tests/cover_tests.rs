@@ -581,3 +581,37 @@ fn no2_08_thumbnail_and_preview_limits_are_tighter() {
         Some(MAX_THUMBNAIL_ALLOC_BYTES)
     );
 }
+
+#[test]
+fn svgz_gzip_header_validates_optional_fields_and_truncation() {
+    // Valid header with FEXTRA (0x04) + FNAME (0x08) + FCOMMENT (0x10) + FHCRC (0x02),
+    // followed by 1 byte of payload + 8-byte CRC32/ISIZE trailer.
+    let mut valid = vec![0x1F, 0x8B, 0x08, 0x1E, 0, 0, 0, 0, 0, 0];
+    valid.extend_from_slice(&2u16.to_le_bytes()); // XLEN = 2
+    valid.extend_from_slice(b"EX");
+    valid.extend_from_slice(b"icon.svg\0");
+    valid.extend_from_slice(b"note\0");
+    valid.extend_from_slice(&[0xAA, 0xBB]); // FHCRC
+    valid.extend_from_slice(&[0x03]); // compressed payload byte
+    valid.extend_from_slice(&[0u8; 8]); // trailer
+    assert!(validate_imported_image("image/svg+xml", &valid).is_ok());
+
+    // Truncated frame (< 18 bytes).
+    assert!(validate_imported_image("image/svg+xml", &[0x1F, 0x8B, 0x08, 0x00, 0, 0, 0, 0, 0, 0]).is_err());
+
+    // FEXTRA with XLEN exceeding remaining bytes.
+    let mut bad_fextra = vec![0x1F, 0x8B, 0x08, 0x04, 0, 0, 0, 0, 0, 0];
+    bad_fextra.extend_from_slice(&100u16.to_le_bytes());
+    bad_fextra.extend_from_slice(&[0u8; 10]);
+    assert!(validate_imported_image("image/svg+xml", &bad_fextra).is_err());
+
+    // FCOMMENT without NUL terminator.
+    let mut bad_fcomment = vec![0x1F, 0x8B, 0x08, 0x10, 0, 0, 0, 0, 0, 0];
+    bad_fcomment.extend_from_slice(&[b'c'; 12]);
+    assert!(validate_imported_image("image/svg+xml", &bad_fcomment).is_err());
+
+    // FHCRC truncated before 8-byte trailer.
+    let mut bad_fhcrc = vec![0x1F, 0x8B, 0x08, 0x02, 0, 0, 0, 0, 0, 0];
+    bad_fhcrc.extend_from_slice(&[0u8; 8]); // 18 bytes total, leaves 6 < 9 after FHCRC
+    assert!(validate_imported_image("image/svg+xml", &bad_fhcrc).is_err());
+}

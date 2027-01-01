@@ -518,3 +518,21 @@ fn no2_14_prefs_unknown_keys_bounded_read_and_symlink() {
         assert!(std::fs::read_to_string(&target).unwrap().contains("theme="));
     }
 }
+
+#[test]
+fn parse_opf_version_and_theme_is_dark_cover_boundaries() {
+    use nufolio_epub_editor::types::EpubVersion;
+    assert_eq!(EpubVersion::parse_opf_version("2"), Some(EpubVersion::V2));
+    assert_eq!(EpubVersion::parse_opf_version("2.0"), Some(EpubVersion::V2));
+    assert_eq!(EpubVersion::parse_opf_version(" 2.0.1 "), Some(EpubVersion::V2));
+    assert_eq!(EpubVersion::parse_opf_version("3"), Some(EpubVersion::V3));
+    assert_eq!(EpubVersion::parse_opf_version("3.0"), Some(EpubVersion::V3));
+    assert_eq!(EpubVersion::parse_opf_version("3.2"), Some(EpubVersion::V3));
+    assert_eq!(EpubVersion::parse_opf_version("1.0"), None);
+    assert_eq!(EpubVersion::parse_opf_version("4.0"), None);
+    assert_eq!(EpubVersion::parse_opf_version("3.x"), None);
+    assert_eq!(EpubVersion::parse_opf_version(""), None);
+
+    assert!(!AppTheme::Light.is_dark());
+    assert!(AppTheme::Dark.is_dark());
+}

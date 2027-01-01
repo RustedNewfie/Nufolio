@@ -1,7 +1,8 @@
 use eframe::egui;
 use nufolio_epub_editor::app::{
-    eink_visuals, log_line_color, made_with_layout_job, remove_image_warnings, shortcut_action,
-    LogKind, ShortcutAction, ABOUT_HEART_COLOR, DEFAULT_APP_ICON_BYTES,
+    eink_visuals, log_line_color, made_with_layout_job, made_with_layout_job_themed,
+    remove_image_warnings, shortcut_action, LogKind, ShortcutAction, ABOUT_HEART_COLOR,
+    DEFAULT_APP_ICON_BYTES,
 };
 use nufolio_epub_editor::i18n::Language;
 use nufolio_epub_editor::types::AppTheme;
@@ -115,4 +116,30 @@ fn no09_shortcut_dispatch() {
     );
     assert_eq!(shortcut_action(false, false, Key::S), None);
     assert_eq!(shortcut_action(true, false, Key::X), None);
+}
+
+#[test]
+fn made_with_layout_job_themed_adapts_heart_color_for_dark_mode() {
+    let light = made_with_layout_job_themed(
+        "Made with \u{2764} by RustedNewfie",
+        egui::FontId::proportional(13.0),
+        egui::Color32::BLACK,
+        false,
+    );
+    assert!(light
+        .sections
+        .iter()
+        .any(|s| s.format.color == ABOUT_HEART_COLOR));
+
+    let dark = made_with_layout_job_themed(
+        "Made with \u{2764} by RustedNewfie",
+        egui::FontId::proportional(13.0),
+        egui::Color32::WHITE,
+        true,
+    );
+    let expected_dark_heart = log_line_color(LogKind::Error, true);
+    assert!(dark
+        .sections
+        .iter()
+        .any(|s| s.format.color == expected_dark_heart));
 }

@@ -332,7 +332,10 @@ export function checkedResolveOpfHref(opfPath: string, href: string): string | n
 }
 
 export function mimeForImageName(name: string): string | null {
-  const ext = name.split('.').pop()?.toLowerCase() ?? '';
+  const base = name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1);
+  const dot = base.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const ext = base.slice(dot + 1).toLowerCase();
   switch (ext) {
     case 'jpg':
     case 'jpeg':

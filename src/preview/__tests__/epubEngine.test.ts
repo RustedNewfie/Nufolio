@@ -9,27 +9,44 @@ import {
   type OpfDocument,
   applyCoverId,
   avifDimensions,
+  buildImageInventory,
   checkedResolveOpfHref,
+  clearCoverIfMatches,
   decodeXmlText,
   detectProtection,
   protectionBlocksSave,
   exportMaxCompressedEpub,
   extractDocumentReferences,
+  formatBytes,
   formatUtcIso8601,
+  getActiveCoverId,
+  getFirstDc,
+  getMetaProperty,
   getNestedFlattenWarnings,
+  getSeriesInfo,
   hasExternalDoctype,
+  isReferencingDoc,
   isSafeZipPath,
   isSvgRootDocument,
+  loadPrefs,
+  mimeForImageName,
+  nextUniqueImageLocation,
+  nextUniqueManifestId,
   openEpubFile,
   parseOpfXml,
   percentDecodePath,
   promoteOrphanImage,
   relativeHrefFromOpf,
   resolveOpfHref,
+  savePrefs,
   serializeOpfXml,
+  setFirstDc,
+  setMetaProperty,
   setSeriesInfo,
   sniffImageMediaType,
+  touchModifiedNow,
   unescapeXmlRefValue,
+  uniqueIdentifierValue,
   validateImageBytes,
   validateOpf,
 } from '../epubEngine';
@@ -845,5 +862,253 @@ describe('DRM/encryption detection (NO2-02)', () => {
     assert.equal(rights.hasRights, true);
     assert.equal(protectionBlocksSave(rights), true);
     assert.equal(protectionBlocksSave(detectProtection(new Map())), false);
+  });
+});
+
+describe('metadata, cover, and series helpers', () => {
+  it('resolves uniqueIdentifierValue from package attribute or falls back to first dc:identifier', () => {
+    const opf = makeOpf({
+      packageAttrs: { version: '3.0', 'unique-identifier': 'isbn-id' },
+      metadata: [
+        { uid: 1, kind: 'dc', name: 'dc:identifier', value: 'urn:uuid:first', attrs: { id: 'other' } },
+        { uid: 2, kind: 'dc', name: 'dc:identifier', value: '9780000000001', attrs: { id: 'isbn-id' } },
+      ],
+    });
+    assert.equal(uniqueIdentifierValue(opf), '9780000000001');
+
+    const fallback = makeOpf({
+      packageAttrs: { version: '3.0', 'unique-identifier': 'missing' },
+      metadata: [{ uid: 1, kind: 'dc', name: 'dc:identifier', value: 'urn:uuid:fb', attrs: {} }],
+    });
+    assert.equal(uniqueIdentifierValue(fallback), 'urn:uuid:fb');
+
+    const none = makeOpf({ metadata: [] });
+    assert.equal(uniqueIdentifierValue(none), null);
+  });
+
+  it('reads/updates dc entries and meta properties, removing blank refined meta', () => {
+    let opf = makeOpf();
+    assert.equal(getFirstDc(opf, 'dc:title'), 'Sample');
+    assert.equal(getFirstDc(opf, 'dc:publisher'), '');
+
+    opf = setFirstDc(opf, 'dc:title', 'Updated');
+    opf = setFirstDc(opf, 'dc:publisher', 'Nufolio Press');
+    assert.equal(getFirstDc(opf, 'dc:title'), 'Updated');
+    assert.equal(getFirstDc(opf, 'dc:publisher'), 'Nufolio Press');
+
+    opf = setMetaProperty(opf, 'dcterms:modified', '2026-01-01T00:00:00Z');
+    assert.equal(getMetaProperty(opf, 'dcterms:modified'), '2026-01-01T00:00:00Z');
+
+    // Blank unrefined value is ignored when absent
+    const before = opf.metadata.length;
+    opf = setMetaProperty(opf, 'schema:accessMode', '   ');
+    assert.equal(opf.metadata.length, before);
+
+    // Blank refined value deletes the existing refined entry
+    opf = setMetaProperty(opf, 'role', 'aut', '#c1');
+    assert.equal(getMetaProperty(opf, 'role'), 'aut');
+    opf = setMetaProperty(opf, 'role', '  ', '#c1');
+    assert.equal(getMetaProperty(opf, 'role'), '');
+  });
+
+  it('prefers EPUB 3 cover-image, falls back to EPUB 2 meta, and clears only matching ID', () => {
+    const both = makeOpf({
+      manifest: [
+        { id: 'c3', href: 'images/c3.png', mediaType: 'image/png', properties: 'cover-image' },
+        { id: 'c2', href: 'images/c2.png', mediaType: 'image/png' },
+      ],
+      metadata: [
+        ...makeOpf().metadata,
+        { uid: 10, kind: 'meta', name: 'meta', value: '', attrs: { name: 'cover', content: 'c2' } },
+      ],
+      nextUid: 11,
+    });
+    assert.equal(getActiveCoverId(both), 'c3');
+
+    // Non-matching clear is a no-op for c3
+    const untouched = clearCoverIfMatches(both, 'other');
+    assert.equal(getActiveCoverId(untouched), 'c3');
+
+    // Clearing c3 reveals fallback c2; clearing c2 clears completely
+    const afterC3 = clearCoverIfMatches(both, 'c3');
+    assert.equal(getActiveCoverId(afterC3), 'c2');
+    assert.equal(getActiveCoverId(clearCoverIfMatches(afterC3, 'c2')), null);
+  });
+
+  it('round-trips and clears series info for both EPUB 2 and EPUB 3', () => {
+    let opf3 = setSeriesInfo(makeOpf(), 'Northern Sea', '3');
+    assert.deepEqual(getSeriesInfo(opf3), { name: 'Northern Sea', position: '3' });
+    opf3 = setSeriesInfo(opf3, 'Northern Sea Revised', '');
+    assert.deepEqual(getSeriesInfo(opf3), { name: 'Northern Sea Revised', position: '' });
+    opf3 = setSeriesInfo(opf3, '', '');
+    assert.deepEqual(getSeriesInfo(opf3), { name: '', position: '' });
+
+    let opf2 = makeOpf({ version: '2.0' });
+    opf2 = setSeriesInfo(opf2, 'Fjord Tales', '1.5');
+    assert.deepEqual(getSeriesInfo(opf2), { name: 'Fjord Tales', position: '1.5' });
+    opf2 = setSeriesInfo(opf2, '', '');
+    assert.deepEqual(getSeriesInfo(opf2), { name: '', position: '' });
+  });
+
+  it('updates dcterms:modified on EPUB 3 only with valid UTC ISO-8601', () => {
+    const updated3 = touchModifiedNow(makeOpf());
+    assert.match(
+      getMetaProperty(updated3, 'dcterms:modified'),
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/,
+    );
+
+    const opf2 = makeOpf({ version: '2.0' });
+    assert.equal(touchModifiedNow(opf2), opf2);
+  });
+});
+
+describe('format, MIME, naming, prefs, and inventory helpers', () => {
+  it('formats byte counts across B, KB, and MB boundaries', () => {
+    assert.equal(formatBytes(0), '0 B');
+    assert.equal(formatBytes(1023), '1023 B');
+    assert.equal(formatBytes(1024), '1.0 KB');
+    assert.equal(formatBytes(1536), '1.5 KB');
+    assert.equal(formatBytes(1024 * 1024), '1.00 MB');
+  });
+
+  it('resolves image MIME types matching Rust Path::extension semantics', () => {
+    assert.equal(mimeForImageName('cover.JPG'), 'image/jpeg');
+    assert.equal(mimeForImageName('OEBPS/art.svgz'), 'image/svg+xml');
+    assert.equal(mimeForImageName('photo.avif'), 'image/avif');
+    assert.equal(mimeForImageName('pic.webp'), 'image/webp');
+    assert.equal(mimeForImageName('anim.gif'), 'image/gif');
+    assert.equal(mimeForImageName('png'), null);
+    assert.equal(mimeForImageName('.png'), null);
+    assert.equal(mimeForImageName('OEBPS/.png'), null);
+    assert.equal(mimeForImageName('book.epub'), null);
+  });
+
+  it('classifies referencing document extensions case-insensitively', () => {
+    for (const p of ['a.xhtml', 'b.HTML', 'c.htm', 'd.css', 'e.ncx', 'f.SVG']) {
+      assert.equal(isReferencingDoc(p), true, p);
+    }
+    for (const p of ['a.jpg', 'b.opf', 'c.xml', 'd.txt']) {
+      assert.equal(isReferencingDoc(p), false, p);
+    }
+  });
+
+  it('generates collision-free image paths and manifest IDs', () => {
+    const opf = makeOpf({
+      manifest: [
+        { id: 'cover', href: 'images/cover.png', mediaType: 'image/png' },
+        { id: 'ch1', href: 'text/ch1.xhtml', mediaType: 'application/xhtml+xml' },
+      ],
+    });
+    const entries = new Map<string, Uint8Array>([
+      ['OEBPS/images/Cover.png', new Uint8Array([1])],
+    ]);
+    assert.deepEqual(nextUniqueImageLocation('OEBPS/content.opf', opf, entries, 'cover.png'), {
+      href: 'images/cover-1.png',
+      archivePath: 'OEBPS/images/cover-1.png',
+    });
+    assert.deepEqual(nextUniqueImageLocation('OEBPS/content.opf', opf, new Map(), '.png'), {
+      href: 'images/image.png',
+      archivePath: 'OEBPS/images/image.png',
+    });
+    assert.equal(nextUniqueManifestId(opf, 'cover.png'), 'cover_1');
+    assert.equal(nextUniqueManifestId(opf, '123.png'), 'img_123');
+    assert.equal(nextUniqueManifestId(opf, '.png'), 'image');
+  });
+
+  it('loads and saves prefs with recovery for corrupt JSON and invalid fields', () => {
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const store = new Map<string, string>();
+    g.window = {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+      },
+    };
+    try {
+      const saved = {
+        theme: 'dark' as const,
+        language: 'pl' as const,
+        autoUpdateModified: false,
+        writeEpub2CoverMeta: false,
+      };
+      savePrefs(saved);
+      assert.deepEqual(loadPrefs(), saved);
+
+      store.set('nufolio_prefs_v1', '{not valid json');
+      assert.equal(loadPrefs().theme, 'light');
+
+      store.set(
+        'nufolio_prefs_v1',
+        JSON.stringify({ theme: 'purple', language: 'xx', autoUpdateModified: 'yes' }),
+      );
+      const recovered = loadPrefs();
+      assert.equal(recovered.theme, 'light');
+      assert.equal(recovered.autoUpdateModified, true);
+      assert.equal(recovered.writeEpub2CoverMeta, true);
+    } finally {
+      g.window = prevWindow;
+    }
+  });
+
+  it('builds image inventory with cover sorting, orphans, and XHTML/CSS ref counts', async () => {
+    const g = globalThis as Record<string, unknown>;
+    const prevImage = g.Image;
+    const prevCreateUrl = URL.createObjectURL;
+    let urlSeq = 0;
+    URL.createObjectURL = () => `blob:test-${++urlSeq}`;
+    g.Image = class FakeImage {
+      naturalWidth = 42;
+      naturalHeight = 24;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_v: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    };
+    try {
+      const opf = applyCoverId(
+        makeOpf({
+          manifest: [
+            { id: 'img-a', href: 'images/a.png', mediaType: 'image/png' },
+            { id: 'cover-img', href: 'images/cover.png', mediaType: 'image/png' },
+          ],
+        }),
+        'cover-img',
+        false,
+      );
+      const enc = new TextEncoder();
+      const book: EpubBook = {
+        fileName: 'inv.epub',
+        originalSizeBytes: 100,
+        opfPath: 'OEBPS/content.opf',
+        opf,
+        entries: new Map([
+          ['OEBPS/images/a.png', new Uint8Array([1, 2])],
+          ['OEBPS/images/cover.png', new Uint8Array([3, 4, 5])],
+          ['OEBPS/images/orphan.jpg', new Uint8Array([6])],
+          ['OEBPS/text/ch1.xhtml', enc.encode('<img src="../images/a.png"/>')],
+          ['OEBPS/styles/main.css', enc.encode('body{background:url(../images/a.png)}')],
+        ]),
+        dirty: false,
+      };
+      const inv = await buildImageInventory(book);
+      assert.equal(inv.length, 3);
+      assert.equal(inv[0].id, 'cover-img');
+      assert.equal(inv[0].isCover, true);
+      assert.equal(inv[0].width, 42);
+      assert.equal(inv[0].height, 24);
+      const a = inv.find((x) => x.id === 'img-a');
+      assert.equal(a?.xhtmlRefs, 2);
+      assert.equal(a?.isOrphan, false);
+      const orphan = inv.find((x) => x.isOrphan);
+      assert.equal(orphan?.archivePath, 'OEBPS/images/orphan.jpg');
+      assert.equal(orphan?.xhtmlRefs, 0);
+    } finally {
+      URL.createObjectURL = prevCreateUrl;
+      g.Image = prevImage;
+    }
   });
 });

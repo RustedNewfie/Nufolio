@@ -147,3 +147,25 @@ fn no2_02_unprotected_book_unaffected() {
     assert!(!book.warnings().contains(&BookWarning::ProtectedBook));
     book.save_to(&path, &Prefs::default()).unwrap();
 }
+
+#[test]
+fn is_entry_protected_matches_encrypted_and_obfuscated_paths() {
+    let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"
+  xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+  <enc:EncryptedData>
+    <enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/>
+    <enc:CipherData><enc:CipherReference URI="OEBPS/images/cover.png"/></enc:CipherData>
+  </enc:EncryptedData>
+  <enc:EncryptedData>
+    <enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/>
+    <enc:CipherData><enc:CipherReference URI="OEBPS/fonts/book.otf"/></enc:CipherData>
+  </enc:EncryptedData>
+</encryption>"#;
+    let (_dir, _path, book) = fixture(&[("META-INF/encryption.xml", xml.to_vec())]);
+    let prot = book.protection();
+    assert!(prot.is_entry_protected("OEBPS/images/cover.png"));
+    assert!(prot.is_entry_protected("OEBPS/fonts/book.otf"));
+    assert!(!prot.is_entry_protected("OEBPS/text/ch1.xhtml"));
+    assert!(prot.blocks_save());
+}

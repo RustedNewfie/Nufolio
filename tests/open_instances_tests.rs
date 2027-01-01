@@ -116,3 +116,15 @@ fn no2_07_instance_plan_is_capped_and_reports_dropped() {
         assert!(!filled.contains("{count}"), "{lang:?}");
     }
 }
+
+#[test]
+fn is_epub_path_is_case_insensitive_and_strict_on_extension() {
+    use nufolio_epub_editor::open_instances::is_epub_path;
+    assert!(is_epub_path(&p("book.epub")));
+    assert!(is_epub_path(&p("book.EPUB")));
+    assert!(is_epub_path(&p("/tmp/My.Book.EpUb")));
+    assert!(!is_epub_path(&p("book.epub.zip")));
+    assert!(!is_epub_path(&p("notes.txt")));
+    assert!(!is_epub_path(&p("epub")));
+    assert!(!is_epub_path(&p(".epub")));
+}

@@ -583,3 +583,52 @@ fn no2_05_save_precheck_rejects_oversized_memory_entry() {
     book.save_to(&out, &Prefs::default()).unwrap();
     assert!(out.exists());
 }
+
+#[test]
+fn parse_container_rootfiles_lists_entries_skips_blank_paths_and_rejects_bad_xml() {
+    use nufolio_epub_editor::{epub::parse_container_rootfiles, error::EpubError};
+    let xml = br#"<?xml version="1.0" encoding="utf-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="" media-type="application/oebps-package+xml"/>
+    <rootfile full-path="first.xml"/>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>"#;
+    let list = parse_container_rootfiles(xml).unwrap();
+    assert_eq!(
+        list,
+        vec![
+            ("first.xml".to_string(), None),
+            (
+                "OEBPS/content.opf".to_string(),
+                Some("application/oebps-package+xml".to_string())
+            ),
+        ]
+    );
+    assert!(matches!(
+        parse_container_rootfiles(b"<container><unclosed>"),
+        Err(EpubError::InvalidContainer { .. })
+    ));
+}
+
+#[test]
+fn add_meta_entry_marks_dirty_and_supports_undo() {
+    use nufolio_epub_editor::types::MetaEntry;
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("book.epub");
+    write_max_compressed_epub(File::create(&src).unwrap(), &build_fixture_entries()).unwrap();
+    let mut book = EpubBook::open(&src).unwrap();
+    let initial_count = book.opf().metadata.len();
+    assert!(!book.is_dirty());
+
+    let uid = book.opf().next_uid;
+    book.add_meta_entry(MetaEntry::new_dc(uid, "dc:subject", "History"));
+    assert!(book.is_dirty());
+    assert_eq!(book.opf().metadata.len(), initial_count + 1);
+    assert_eq!(book.opf().first_dc("dc:subject"), Some("History"));
+
+    assert!(book.undo());
+    assert_eq!(book.opf().metadata.len(), initial_count);
+    assert_eq!(book.opf().first_dc("dc:subject"), None);
+}

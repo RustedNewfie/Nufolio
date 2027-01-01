@@ -485,3 +485,84 @@ fn no2_12_utc_format_matches_known_timestamps() {
     assert_eq!(format_utc_iso8601(4_102_444_800), "2100-01-01T00:00:00Z");
     assert_eq!(format_utc_iso8601(-1), "1969-12-31T23:59:59Z");
 }
+
+#[test]
+fn purge_and_reindex_manifest_extra_attrs_shifts_duplicate_ids_only() {
+    let opf = br#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:reindex</dc:identifier>
+    <dc:title>Reindex</dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="dup" href="images/first.png" media-type="image/png" data-pos="first"/>
+    <item id="dup" href="images/second.png" media-type="image/png" data-pos="second"/>
+    <item id="other" href="images/other.png" media-type="image/png" data-pos="keep"/>
+  </manifest>
+  <spine/>
+</package>"#;
+    let mut doc = parse_opf_document(opf).unwrap();
+    // Remove first duplicate occurrence (index 0) from both manifest and extra-attr map.
+    doc.manifest.remove(0);
+    doc.purge_and_reindex_manifest_extra_attrs(&[("dup".to_string(), 0)]);
+    let out = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
+    assert!(!out.contains("data-pos=\"first\""), "{out}");
+    assert!(out.contains("data-pos=\"second\""), "{out}");
+    assert!(out.contains("data-pos=\"keep\""), "{out}");
+
+    // Empty removal list is a no-op.
+    doc.purge_and_reindex_manifest_extra_attrs(&[]);
+    let out2 = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
+    assert_eq!(out, out2);
+}
+
+#[test]
+fn unique_identifier_id_extra_sections_raw_and_touch_modified_now() {
+    let opf = br#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:meta-accessors</dc:identifier>
+    <dc:title>Accessors</dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest/>
+  <spine/>
+  <custom-ext attr="1"/>
+</package>"#;
+    let mut doc = parse_opf_document(opf).unwrap();
+    assert_eq!(doc.unique_identifier_id(), Some("book-id"));
+    assert_eq!(doc.extra_sections_raw().len(), 1);
+    assert!(doc.extra_sections_raw()[0].contains("custom-ext"));
+
+    doc.touch_modified_now();
+    let now_entry = doc
+        .metadata
+        .iter()
+        .find(|m| m.kind == MetaKind::Meta && m.property() == Some("dcterms:modified"))
+        .expect("dcterms:modified inserted");
+    let ts = now_entry.value.as_bytes();
+    assert_eq!(ts.len(), 20, "expected YYYY-MM-DDTHH:MM:SSZ, got {}", now_entry.value);
+    assert_eq!(ts[4], b'-');
+    assert_eq!(ts[7], b'-');
+    assert_eq!(ts[10], b'T');
+    assert_eq!(ts[13], b':');
+    assert_eq!(ts[16], b':');
+    assert_eq!(ts[19], b'Z');
+}
+
+#[test]
+fn serialize_rejects_invalid_xml10_control_chars_and_allows_whitespace() {
+    for bad in ['\u{0000}', '\u{0008}', '\u{000B}', '\u{000C}', '\u{000E}', '\u{001F}'] {
+        let mut doc = parse_opf_document(SAMPLE_OPF_3.as_bytes()).unwrap();
+        doc.set_first_dc("dc:title", &format!("a{bad}b"));
+        assert!(
+            serialize_opf_document(&doc).is_err(),
+            "expected error for U+{:04X}",
+            bad as u32
+        );
+    }
+    let mut valid_ws = parse_opf_document(SAMPLE_OPF_3.as_bytes()).unwrap();
+    valid_ws.set_first_dc("dc:title", "line1\tword\nline2\rline3");
+    assert!(serialize_opf_document(&valid_ws).is_ok());
+}
