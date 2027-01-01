@@ -542,7 +542,12 @@ fn unique_identifier_id_extra_sections_raw_and_touch_modified_now() {
         .find(|m| m.kind == MetaKind::Meta && m.property() == Some("dcterms:modified"))
         .expect("dcterms:modified inserted");
     let ts = now_entry.value.as_bytes();
-    assert_eq!(ts.len(), 20, "expected YYYY-MM-DDTHH:MM:SSZ, got {}", now_entry.value);
+    assert_eq!(
+        ts.len(),
+        20,
+        "expected YYYY-MM-DDTHH:MM:SSZ, got {}",
+        now_entry.value
+    );
     assert_eq!(ts[4], b'-');
     assert_eq!(ts[7], b'-');
     assert_eq!(ts[10], b'T');
@@ -553,7 +558,9 @@ fn unique_identifier_id_extra_sections_raw_and_touch_modified_now() {
 
 #[test]
 fn serialize_rejects_invalid_xml10_control_chars_and_allows_whitespace() {
-    for bad in ['\u{0000}', '\u{0008}', '\u{000B}', '\u{000C}', '\u{000E}', '\u{001F}'] {
+    for bad in [
+        '\u{0000}', '\u{0008}', '\u{000B}', '\u{000C}', '\u{000E}', '\u{001F}',
+    ] {
         let mut doc = parse_opf_document(SAMPLE_OPF_3.as_bytes()).unwrap();
         doc.set_first_dc("dc:title", &format!("a{bad}b"));
         assert!(

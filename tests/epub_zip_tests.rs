@@ -622,7 +622,17 @@ fn add_meta_entry_marks_dirty_and_supports_undo() {
     let initial_count = book.opf().metadata.len();
     assert!(!book.is_dirty());
 
-    let uid = book.opf().next_uid;
+    // `OpfDocument::next_uid` is private and `EpubBook::opf()` only lends a
+    // shared reference, so allocate a uid that cannot collide with an
+    // existing metadata entry.
+    let uid = book
+        .opf()
+        .metadata
+        .iter()
+        .map(|entry| entry.uid)
+        .max()
+        .unwrap_or(0)
+        + 1;
     book.add_meta_entry(MetaEntry::new_dc(uid, "dc:subject", "History"));
     assert!(book.is_dirty());
     assert_eq!(book.opf().metadata.len(), initial_count + 1);
