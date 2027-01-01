@@ -1,8 +1,5 @@
-//! NO2 wave 1 (P1) regression tests: NO2-01 header-prefix inventory,
-//! NO2-02 DRM/encryption/font-obfuscation detection and edit blocks,
-//! NO2-06 unreadable referencing documents surfaced as warnings.
+//! DRM, encryption.xml, rights.xml, and font-obfuscation detection and edit/save guards.
 use nufolio_epub_editor::{
-    cover::ReferenceIndex,
     epub::{write_max_compressed_epub, BookWarning, EpubBook},
     error::EpubError,
     i18n::Language,
@@ -16,8 +13,8 @@ const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container version="1.0" xmlns
 const OPF: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:identifier id="uid">urn:uuid:no2-wave1</dc:identifier>
-    <dc:title>Wave1</dc:title><dc:language>en</dc:language>
+    <dc:identifier id="uid">urn:uuid:drm-tests</dc:identifier>
+    <dc:title>DRM Protection Tests</dc:title><dc:language>en</dc:language>
   </metadata>
   <manifest>
     <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
@@ -149,60 +146,4 @@ fn no2_02_unprotected_book_unaffected() {
     assert!(!book.protection().is_protected());
     assert!(!book.warnings().contains(&BookWarning::ProtectedBook));
     book.save_to(&path, &Prefs::default()).unwrap();
-}
-
-#[test]
-fn no2_01_prefix_read_is_bounded_and_inventory_uses_header() {
-    let mut big_png = PNG_1X1.to_vec();
-    big_png.resize(3 * 1024 * 1024, 0);
-    let dir = tempdir().unwrap();
-    let path = dir.path().join("book.epub");
-    let mut entries = BTreeMap::new();
-    entries.insert("META-INF/container.xml".into(), CONTAINER.to_vec());
-    entries.insert("OEBPS/content.opf".into(), OPF.as_bytes().to_vec());
-    entries.insert(
-        "OEBPS/text/ch1.xhtml".into(),
-        b"<html><body><img src=\"../images/cover.png\"/></body></html>".to_vec(),
-    );
-    entries.insert("OEBPS/images/cover.png".into(), big_png);
-    entries.insert("OEBPS/fonts/book.otf".into(), b"fake".to_vec());
-    write_max_compressed_epub(File::create(&path).unwrap(), &entries).unwrap();
-    let book = EpubBook::open(&path).unwrap();
-
-    let prefix = book
-        .read_entry_prefix("OEBPS/images/cover.png", 64)
-        .unwrap()
-        .unwrap();
-    assert_eq!(prefix.len(), 64);
-    assert_eq!(book.read_entry_prefix("nope", 64).unwrap(), None);
-
-    let (assets, warnings) = book.list_images_with_warnings();
-    assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(assets.len(), 1);
-    assert_eq!(assets[0].dimensions, Some((1, 1)));
-    assert_eq!(assets[0].xhtml_refs, 1);
-    // Inventory equivalence with the plain wrapper.
-    assert_eq!(book.list_images().len(), assets.len());
-}
-
-#[test]
-fn no2_06_unreadable_referencing_doc_is_reported() {
-    let paths = ["OEBPS/text/ch1.xhtml", "OEBPS/text/ch2.xhtml"];
-    let index = ReferenceIndex::build_lazy(paths.iter().copied(), &|path| {
-        if path.ends_with("ch1.xhtml") {
-            Some(b"<html><img src=\"../images/cover.png\"/></html>".to_vec())
-        } else {
-            None // exists in the index but cannot be read
-        }
-    });
-    assert_eq!(index.count_for("OEBPS/images/cover.png"), 1);
-    assert_eq!(index.unreadable_docs(), ["OEBPS/text/ch2.xhtml"]);
-    let warning = BookWarning::UnreadableDocument {
-        path: "OEBPS/text/ch2.xhtml".into(),
-    };
-    for lang in Language::ALL {
-        let msg = warning.localize(lang.tr());
-        assert!(msg.contains("ch2.xhtml"), "{msg}");
-        assert!(!msg.contains("{path}"), "{msg}");
-    }
 }

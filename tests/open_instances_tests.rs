@@ -80,3 +80,39 @@ fn aud07_epub_args_accepts_hyphen_names_and_dedupes_canonical_paths() {
     assert_eq!(paths, vec![hyphen, regular]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn no2_07_instance_plan_is_capped_and_reports_dropped() {
+    use nufolio_epub_editor::{
+        i18n::{fill, Language},
+        open_instances::{plan_capped, MAX_EXTRA_INSTANCES},
+    };
+    let paths: Vec<PathBuf> = (0..40)
+        .map(|i| PathBuf::from(format!("/tmp/book{i}.epub")))
+        .collect();
+    let (first, extra, dropped) = plan_capped(paths.clone(), false);
+    assert_eq!(first, Some(PathBuf::from("/tmp/book0.epub")));
+    assert_eq!(extra.len(), MAX_EXTRA_INSTANCES);
+    assert_eq!(dropped, 40 - 1 - MAX_EXTRA_INSTANCES);
+    // Order preserved.
+    assert_eq!(extra[0], PathBuf::from("/tmp/book1.epub"));
+    // plan() wrapper caps too.
+    let (_, extra2) = plan(paths, false);
+    assert_eq!(extra2.len(), MAX_EXTRA_INSTANCES);
+    // Spawned instance keeps only its first file, drops nothing extra.
+    let (first3, extra3, dropped3) = plan_capped(
+        vec![PathBuf::from("/tmp/a.epub"), PathBuf::from("/tmp/b.epub")],
+        true,
+    );
+    assert_eq!(first3, Some(PathBuf::from("/tmp/a.epub")));
+    assert!(extra3.is_empty());
+    assert_eq!(dropped3, 0);
+    // Cap message localized in all 44 languages with {count} filled.
+    for lang in Language::ALL {
+        let tr = lang.tr();
+        assert!(!tr.log_instances_capped.is_empty(), "{lang:?}");
+        let filled = fill(tr.log_instances_capped, &[("count", "7")]);
+        assert!(filled.contains('7'), "{lang:?}: {filled}");
+        assert!(!filled.contains("{count}"), "{lang:?}");
+    }
+}

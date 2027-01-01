@@ -384,3 +384,200 @@ fn aud11_12_14_svg_root_notation_uri_schemes_and_dot_filenames() {
     assert_eq!(href, "images/image.png");
     assert_eq!(archive_path, "OEBPS/images/image.png");
 }
+
+#[test]
+fn no10_single_pass_reference_extraction() {
+    use nufolio_epub_editor::cover::ReferenceIndex;
+    let xhtml = r#"<html><head><link href="../styles/main.css"/><style>.a{background:url('../images/bg%20tile.png')}</style></head>
+<body><img src="../images/cover%20art.jpg"/><p>cover art.jpg mentioned in prose</p>
+<a href="https://example.com/images/cover%20art.jpg">ext</a><img data-src="../images/lazy.png"/></body></html>"#;
+    let refs = extract_document_references("OEBPS/text/ch1.xhtml", xhtml);
+    assert!(
+        refs.contains(&"OEBPS/styles/main.css".to_string()),
+        "{refs:?}"
+    );
+    assert!(
+        refs.contains(&"OEBPS/images/bg tile.png".to_string()),
+        "{refs:?}"
+    );
+    assert!(
+        refs.contains(&"OEBPS/images/cover art.jpg".to_string()),
+        "{refs:?}"
+    );
+    assert!(
+        !refs.iter().any(|r| r.contains("lazy")),
+        "data-src ignored: {refs:?}"
+    );
+    assert_eq!(
+        refs.iter()
+            .filter(|r| *r == "OEBPS/images/cover art.jpg")
+            .count(),
+        1,
+        "deduped per document, prose mention does not count"
+    );
+    // Index + cache agree; CSS references count too.
+    let mut entries = BTreeMap::new();
+    entries.insert("OEBPS/text/ch1.xhtml".into(), xhtml.as_bytes().to_vec());
+    entries.insert(
+        "OEBPS/styles/main.css".into(),
+        b".x{background:url(../images/cover%20art.jpg)}".to_vec(),
+    );
+    let index = ReferenceIndex::build_lazy(entries.keys().map(String::as_str), &|path| {
+        entries.get(path).cloned()
+    });
+    assert_eq!(index.count_for("OEBPS/images/cover art.jpg"), 2);
+}
+
+#[test]
+fn rev09_css_url_scanner_skips_quoted_strings_and_handles_escaped_paren() {
+    let css = r#"
+      .a::before { content: "url(fake.png)"; }
+      .b { background: url(images/a\)b.png); }
+      .c { background: url('images/real.jpg'); }
+    "#;
+    let refs = extract_document_references("OEBPS/styles/main.css", css);
+    assert!(!refs.iter().any(|r| r == "OEBPS/styles/fake.png"));
+    assert!(refs.iter().any(|r| r == "OEBPS/styles/images/a)b.png"));
+    assert!(refs.iter().any(|r| r == "OEBPS/styles/images/real.jpg"));
+}
+
+#[test]
+fn rst01_svg_doctype_entity_rejected() {
+    use nufolio_epub_editor::error::EpubError;
+    let svg =
+        br#"<!DOCTYPE svg [<!ENTITY x "boom">]><svg xmlns="http://www.w3.org/2000/svg"></svg>"#;
+    let err = validate_imported_image("image/svg+xml", svg).unwrap_err();
+    assert!(matches!(err, EpubError::ImageRejected { .. }), "{err}");
+}
+
+#[test]
+fn rst02_gzip_header_rejects_reserved_bits_and_truncated_fname() {
+    let mut bad_reserved = vec![0x1F, 0x8B, 0x08, 0xE0];
+    bad_reserved.extend_from_slice(&[0u8; 20]);
+    assert!(validate_imported_image("image/svg+xml", &bad_reserved).is_err());
+
+    // FNAME flag set without NUL terminator.
+    let mut bad_fname = vec![0x1F, 0x8B, 0x08, 0x08];
+    bad_fname.extend_from_slice(&[b'a'; 20]);
+    assert!(validate_imported_image("image/svg+xml", &bad_fname).is_err());
+}
+
+#[test]
+fn rst08_scanner_edge_cases() {
+    // Unclosed quoted url(...) must not emit a ref.
+    let refs = extract_document_references("OEBPS/main.css", r#"a{background:url("unclosed.png"#);
+    assert!(refs.is_empty(), "{refs:?}");
+
+    // foo@import must not match @import.
+    let refs = extract_document_references("OEBPS/main.css", r#"foo@import "fake.css";"#);
+    assert!(refs.is_empty(), "{refs:?}");
+
+    // Comma inside srcset URL must not split the URL.
+    let xhtml = r#"<html><body><img srcset="a,b.png 2x, c.png 1x"/></body></html>"#;
+    let refs = extract_document_references("OEBPS/ch1.xhtml", xhtml);
+    assert!(refs.contains(&"OEBPS/a,b.png".to_string()), "{refs:?}");
+    assert!(refs.contains(&"OEBPS/c.png".to_string()), "{refs:?}");
+
+    // </style> inside a CSS comment/string must not prematurely terminate <style>.
+    let xhtml = r#"<html><head><style>/* </style> */ .a{background:url("real.png");}</style></head></html>"#;
+    let refs = extract_document_references("OEBPS/ch1.xhtml", xhtml);
+    assert!(refs.contains(&"OEBPS/real.png".to_string()), "{refs:?}");
+}
+
+#[test]
+fn no2_01_prefix_read_is_bounded_and_inventory_uses_header() {
+    use nufolio_epub_editor::epub::{write_max_compressed_epub, EpubBook};
+    use std::fs::File;
+    use tempfile::tempdir;
+
+    const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+    const OPF: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:prefix-read</dc:identifier>
+    <dc:title>Prefix Read</dc:title><dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="cover" href="images/cover.png" media-type="image/png" properties="cover-image"/>
+    <item id="font" href="fonts/book.otf" media-type="font/otf"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#;
+    const PNG_1X1: [u8; 68] = [
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2, 0, 0, 5, 0,
+        1, 122, 94, 171, 63, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+
+    let mut big_png = PNG_1X1.to_vec();
+    big_png.resize(3 * 1024 * 1024, 0);
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let mut entries = BTreeMap::new();
+    entries.insert("META-INF/container.xml".into(), CONTAINER.to_vec());
+    entries.insert("OEBPS/content.opf".into(), OPF.as_bytes().to_vec());
+    entries.insert(
+        "OEBPS/text/ch1.xhtml".into(),
+        b"<html><body><img src=\"../images/cover.png\"/></body></html>".to_vec(),
+    );
+    entries.insert("OEBPS/images/cover.png".into(), big_png);
+    entries.insert("OEBPS/fonts/book.otf".into(), b"fake".to_vec());
+    write_max_compressed_epub(File::create(&path).unwrap(), &entries).unwrap();
+    let book = EpubBook::open(&path).unwrap();
+
+    let prefix = book
+        .read_entry_prefix("OEBPS/images/cover.png", 64)
+        .unwrap()
+        .unwrap();
+    assert_eq!(prefix.len(), 64);
+    assert_eq!(book.read_entry_prefix("nope", 64).unwrap(), None);
+
+    let (assets, warnings) = book.list_images_with_warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(assets.len(), 1);
+    assert_eq!(assets[0].dimensions, Some((1, 1)));
+    assert_eq!(assets[0].xhtml_refs, 1);
+    // Inventory equivalence with the plain wrapper.
+    assert_eq!(book.list_images().len(), assets.len());
+}
+
+#[test]
+fn no2_06_unreadable_referencing_doc_is_reported() {
+    use nufolio_epub_editor::{cover::ReferenceIndex, epub::BookWarning, i18n::Language};
+    let paths = ["OEBPS/text/ch1.xhtml", "OEBPS/text/ch2.xhtml"];
+    let index = ReferenceIndex::build_lazy(paths.iter().copied(), &|path| {
+        if path.ends_with("ch1.xhtml") {
+            Some(b"<html><img src=\"../images/cover.png\"/></html>".to_vec())
+        } else {
+            None // exists in the index but cannot be read
+        }
+    });
+    assert_eq!(index.count_for("OEBPS/images/cover.png"), 1);
+    assert_eq!(index.unreadable_docs(), ["OEBPS/text/ch2.xhtml"]);
+    let warning = BookWarning::UnreadableDocument {
+        path: "OEBPS/text/ch2.xhtml".into(),
+    };
+    for lang in Language::ALL {
+        let msg = warning.localize(lang.tr());
+        assert!(msg.contains("ch2.xhtml"), "{msg}");
+        assert!(!msg.contains("{path}"), "{msg}");
+    }
+}
+
+#[test]
+fn no2_08_thumbnail_and_preview_limits_are_tighter() {
+    use nufolio_epub_editor::cover::{
+        thumbnail_image_limits, MAX_IMAGE_ALLOC_BYTES, MAX_THUMBNAIL_ALLOC_BYTES,
+    };
+    assert_eq!(MAX_IMAGE_ALLOC_BYTES, 64 * 1024 * 1024);
+    assert_eq!(MAX_THUMBNAIL_ALLOC_BYTES, 32 * 1024 * 1024);
+    assert_eq!(
+        preview_image_limits().max_alloc,
+        Some(MAX_IMAGE_ALLOC_BYTES)
+    );
+    assert_eq!(
+        thumbnail_image_limits().max_alloc,
+        Some(MAX_THUMBNAIL_ALLOC_BYTES)
+    );
+}

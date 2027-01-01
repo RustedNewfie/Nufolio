@@ -435,3 +435,86 @@ fn aud14_save_report_delta_bytes_clamps_without_overflow() {
     };
     assert_eq!(max_neg.delta_bytes(), i64::MIN);
 }
+
+#[test]
+fn no16_atomic_prefs_roundtrip_and_failure() {
+    use nufolio_epub_editor::{i18n::Language, types::save_prefs_to};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sub/settings.cfg");
+    let prefs = Prefs {
+        theme: AppTheme::Dark,
+        language: Some(Language::Pl),
+        auto_update_modified: false,
+        write_epub2_cover_meta: false,
+        ..Default::default()
+    };
+    save_prefs_to(&path, &prefs).unwrap();
+    let loaded = parse_prefs(&std::fs::read_to_string(&path).unwrap());
+    assert_eq!(loaded, prefs);
+    // Overwrite replaces cleanly and leaves no temp files behind.
+    save_prefs_to(&path, &Prefs::default()).unwrap();
+    let leftovers: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name() != "settings.cfg")
+        .collect();
+    assert!(leftovers.is_empty(), "temp leftovers: {leftovers:?}");
+    // Failure (parent is a file) errors without touching the target.
+    let blocker = dir.path().join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    assert!(save_prefs_to(&blocker.join("settings.cfg"), &prefs).is_err());
+}
+
+#[test]
+fn no15_single_resolver_equivalence() {
+    use nufolio_epub_editor::types::resolve_archive_href;
+    for (opf, href) in [
+        ("OEBPS/content.opf", "images/cover.jpg"),
+        ("OEBPS/package/content.opf", "../images/my%20cover.jpg#frag"),
+        ("content.opf", "text/ch1.xhtml"),
+        ("OEBPS/content.opf", "../../escape.xhtml"),
+        ("OEBPS/content.opf", "/etc/passwd"),
+        ("OEBPS/content.opf", "images\\cover.jpg"),
+        ("OEBPS/content.opf", ""),
+    ] {
+        assert_eq!(
+            checked_resolve_opf_href(opf, href),
+            resolve_archive_href(opf, href),
+            "{opf} {href}"
+        );
+    }
+}
+
+#[test]
+fn no2_14_prefs_unknown_keys_bounded_read_and_symlink() {
+    use nufolio_epub_editor::types::load_prefs_from;
+    #[cfg(unix)]
+    use nufolio_epub_editor::types::save_prefs_to;
+    // Unknown keys round-trip; known keys are not shadowed.
+    let prefs = parse_prefs("theme=dark\nfuture_option=on\nx-custom=hello world\n");
+    assert_eq!(prefs.unknown_keys.len(), 2);
+    let text = serialize_prefs(&prefs);
+    assert!(text.contains("future_option=on"), "{text}");
+    assert!(text.contains("x-custom=hello world"), "{text}");
+    assert_eq!(parse_prefs(&text), prefs);
+
+    let dir = tempfile::tempdir().unwrap();
+    // Oversized settings file is rejected with a warning, defaults used.
+    let big = dir.path().join("settings.cfg");
+    std::fs::write(&big, "x".repeat(70 * 1024)).unwrap();
+    let (loaded, warning) = load_prefs_from(&big);
+    assert_eq!(loaded, Prefs::default());
+    assert!(warning.is_some());
+
+    // Symlinked settings: save replaces the target, link survives.
+    #[cfg(unix)]
+    {
+        let target = dir.path().join("real.cfg");
+        std::fs::write(&target, "theme=light\n").unwrap();
+        let link = dir.path().join("link.cfg");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        save_prefs_to(&link, &Prefs::default()).unwrap();
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(std::fs::read_to_string(&target).unwrap().contains("theme="));
+    }
+}

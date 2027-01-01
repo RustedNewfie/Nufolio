@@ -1,7 +1,7 @@
 use eframe::egui;
 use nufolio_epub_editor::app::{
-    eink_visuals, log_line_color, made_with_layout_job, remove_image_warnings, LogKind,
-    ABOUT_HEART_COLOR, DEFAULT_APP_ICON_BYTES,
+    eink_visuals, log_line_color, made_with_layout_job, remove_image_warnings, shortcut_action,
+    LogKind, ShortcutAction, ABOUT_HEART_COLOR, DEFAULT_APP_ICON_BYTES,
 };
 use nufolio_epub_editor::i18n::Language;
 use nufolio_epub_editor::types::AppTheme;
@@ -92,4 +92,27 @@ fn remove_image_warnings_reports_active_cover_and_xhtml_refs() {
     // Localized (NO-08): Polish rendering differs and is non-empty.
     let pl = remove_image_warnings(Language::Pl.tr(), true, 2);
     assert!(pl[0].contains("okładka"));
+}
+
+#[test]
+fn no09_shortcut_dispatch() {
+    use eframe::egui::Key;
+    assert_eq!(
+        shortcut_action(true, false, Key::O),
+        Some(ShortcutAction::Open)
+    );
+    assert_eq!(
+        shortcut_action(true, false, Key::S),
+        Some(ShortcutAction::Save)
+    );
+    assert_eq!(
+        shortcut_action(true, true, Key::S),
+        Some(ShortcutAction::SaveAs)
+    );
+    assert_eq!(
+        shortcut_action(true, false, Key::Z),
+        Some(ShortcutAction::Undo)
+    );
+    assert_eq!(shortcut_action(false, false, Key::S), None);
+    assert_eq!(shortcut_action(true, false, Key::X), None);
 }

@@ -324,3 +324,164 @@ fn aud13_unknown_xml_entity_reports_entity_and_position() {
     assert!(err.contains("&nbsp;"), "expected entity name in: {err}");
     assert!(err.contains("byte "), "expected byte position in: {err}");
 }
+
+#[test]
+fn no03_unknown_sections_link_and_nested_flatten_warning() {
+    let opf = r#"<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:x</dc:identifier>
+    <dc:title>Keep <b>nested</b> title</dc:title>
+    <dc:language>en</dc:language>
+    <link rel="record" href="meta.xml" media-type="application/xml"/>
+    <custom-thing a="1">hello</custom-thing>
+  </metadata>
+  <manifest><item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/><vendor-item foo="bar"/></manifest>
+  <spine><itemref idref="ch1"/></spine>
+  <spine-notes><note priority="high">do not drop</note></spine-notes>
+  <collection role="series"><dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">Series</dc:title></collection>
+</package>"#;
+    let mut doc = parse_opf_document(opf.as_bytes()).unwrap();
+    let link = doc
+        .metadata
+        .iter()
+        .find(|m| m.name == "link")
+        .expect("link modeled");
+    assert_eq!(link.kind, MetaKind::Link);
+    assert!(doc
+        .metadata
+        .iter()
+        .any(|m| m.name == "custom-thing" && m.kind == MetaKind::Other));
+    let xml = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
+    assert!(xml.contains("<spine-notes>"), "{xml}");
+    assert!(xml.contains("do not drop"), "{xml}");
+    assert!(xml.contains("<collection"), "{xml}");
+    assert!(xml.contains("vendor-item"), "{xml}");
+    assert!(xml.contains("<link"), "{xml}");
+    assert!(
+        xml.contains("nested"),
+        "untouched nested XML preserved: {xml}"
+    );
+    assert!(doc.nested_flatten_warnings().is_empty());
+    doc.set_first_dc("dc:title", "Edited");
+    assert_eq!(doc.nested_flatten_warnings(), vec!["dc:title".to_string()]);
+}
+
+#[test]
+fn no03_attribute_errors_propagate() {
+    // Undefined entity in an attribute value must not be silently dropped.
+    let opf = r#"<package version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title id="&undefined;">T</dc:title></metadata><manifest/><spine/></package>"#;
+    assert!(parse_opf_document(opf.as_bytes()).is_err());
+}
+
+#[test]
+fn rst04_serialize_rejects_bad_package_attr_and_control_char() {
+    let mut doc = parse_opf_document(SAMPLE_OPF_3.as_bytes()).unwrap();
+    doc.package_attrs.insert("bad attr".into(), "x".into());
+    assert!(serialize_opf_document(&doc).is_err());
+
+    let mut doc2 = parse_opf_document(SAMPLE_OPF_3.as_bytes()).unwrap();
+    doc2.set_first_dc("dc:title", "bad\u{0007}title");
+    assert!(serialize_opf_document(&doc2).is_err());
+}
+
+#[test]
+fn rst05_parse_opf_rejects_deep_nesting() {
+    let mut xml = String::from(
+        r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">"#,
+    );
+    for _ in 0..140 {
+        xml.push_str("<x>");
+    }
+    for _ in 0..140 {
+        xml.push_str("</x>");
+    }
+    xml.push_str("</metadata><manifest/><spine/></package>");
+    assert!(parse_opf_document(xml.as_bytes()).is_err());
+}
+
+#[test]
+fn rst20_decode_xml_text_bomless_utf16_and_unsupported_encoding() {
+    use nufolio_epub_editor::metadata::decode_xml_text;
+    let utf16le_bytes: Vec<u8> = "<package/>"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    assert_eq!(decode_xml_text(&utf16le_bytes).unwrap(), "<package/>");
+
+    let latin1 = br#"<?xml version="1.0" encoding="ISO-8859-1"?><package/>"#;
+    assert!(decode_xml_text(latin1).is_err());
+}
+
+#[test]
+fn no2_10_opf_roundtrip_preserves_manifest_attrs_comments_and_values() {
+    let opf = br#"<?xml version="1.0" encoding="utf-8"?>
+<!-- prolog comment -->
+<!DOCTYPE package>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <!-- package comment -->
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:x</dc:identifier>
+    <dc:title>  Spaced Title  </dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest id="man" data-custom="yes">
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+  <custom-section foo="bar"/>
+</package>
+<!-- epilog comment -->
+"#;
+    let doc = parse_opf_document(opf).unwrap();
+    assert_eq!(
+        doc.manifest_attrs.get("id").map(String::as_str),
+        Some("man")
+    );
+    assert_eq!(
+        doc.manifest_attrs.get("data-custom").map(String::as_str),
+        Some("yes")
+    );
+    assert_eq!(doc.first_dc("dc:title"), Some("  Spaced Title  "));
+    let out = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
+    assert!(out.contains("<!-- prolog comment -->"), "{out}");
+    assert!(out.contains("<!DOCTYPE package>"), "{out}");
+    assert!(out.contains("<!-- package comment -->"), "{out}");
+    assert!(out.contains("<!-- epilog comment -->"), "{out}");
+    assert!(out.contains("custom-section"), "{out}");
+    assert!(out.contains("data-custom=\"yes\""), "{out}");
+    // Re-parse of the serialized form is stable.
+    let doc2 = parse_opf_document(out.as_bytes()).unwrap();
+    let out2 = String::from_utf8(serialize_opf_document(&doc2).unwrap()).unwrap();
+    assert_eq!(out, out2);
+}
+
+#[test]
+fn no2_10_empty_metadata_and_manifest_are_not_duplicated() {
+    let opf =
+        br#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"/>
+<manifest id="empty-man"/>
+<spine/>
+</package>"#;
+    let doc = parse_opf_document(opf).unwrap();
+    assert!(doc.metadata.is_empty());
+    assert!(doc.manifest.is_empty());
+    assert_eq!(
+        doc.manifest_attrs.get("id").map(String::as_str),
+        Some("empty-man")
+    );
+    let out = String::from_utf8(serialize_opf_document(&doc).unwrap()).unwrap();
+    assert_eq!(out.matches("<metadata").count(), 1, "{out}");
+    assert_eq!(out.matches("<manifest").count(), 1, "{out}");
+}
+
+#[test]
+fn no2_12_utc_format_matches_known_timestamps() {
+    use nufolio_epub_editor::metadata::format_utc_iso8601;
+    assert_eq!(format_utc_iso8601(0), "1970-01-01T00:00:00Z");
+    assert_eq!(format_utc_iso8601(951_782_400), "2000-02-29T00:00:00Z");
+    assert_eq!(format_utc_iso8601(1_798_761_600), "2027-01-01T00:00:00Z");
+    assert_eq!(format_utc_iso8601(4_102_444_800), "2100-01-01T00:00:00Z");
+    assert_eq!(format_utc_iso8601(-1), "1969-12-31T23:59:59Z");
+}

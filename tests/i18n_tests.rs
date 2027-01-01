@@ -196,3 +196,226 @@ fn macos_bundle_declares_all_ui_localizations() {
         "CFBundleLocalizations must list every Language::ALL code in order"
     );
 }
+
+#[test]
+fn apply_and_orphan_badge_strings_present_in_all_44_languages() {
+    for lang in Language::ALL {
+        let tr = lang.tr();
+        assert!(!tr.btn_apply.trim().is_empty(), "{lang:?} btn_apply");
+        assert!(
+            !tr.label_orphan_badge.trim().is_empty(),
+            "{lang:?} orphan badge"
+        );
+    }
+}
+
+#[test]
+fn no08_typed_errors_localize_in_all_languages() {
+    use nufolio_epub_editor::epub::BookWarning;
+    let err = EpubError::ExternalChange {
+        path: "book.epub".into(),
+    };
+    for lang in Language::ALL {
+        let text = err.localize(lang.tr());
+        assert!(text.contains("book.epub"), "{}: {text}", lang.code());
+        assert!(!text.contains("{path}"), "{}: {text}", lang.code());
+        let tr = lang.tr();
+        for template in [
+            tr.btn_undo,
+            tr.heading_validation,
+            tr.validation_missing_field,
+            tr.warn_xhtml_refs,
+            tr.err_invalid_opf,
+        ] {
+            assert!(!template.is_empty(), "{}", lang.code());
+        }
+        assert!(tr.validation_missing_field.contains("{field}"));
+        assert!(tr.warn_xhtml_refs.contains("{count}"));
+    }
+    assert_ne!(
+        err.localize(Language::Pl.tr()),
+        err.localize(Language::En.tr())
+    );
+    let warning = BookWarning::GuideReference {
+        image: "cover.png".into(),
+    };
+    assert!(warning.localize(Language::Pl.tr()).contains("cover.png"));
+}
+
+#[test]
+fn no2_11_fill_is_single_pass() {
+    use nufolio_epub_editor::i18n::fill;
+    assert_eq!(fill("{a} {b}", &[("a", "{b}"), ("b", "X")]), "{b} X");
+    assert_eq!(fill("{unknown}", &[("a", "1")]), "{unknown}");
+    assert_eq!(fill("plain", &[("a", "1")]), "plain");
+    assert_eq!(fill("{a", &[("a", "1")]), "{a");
+    assert_eq!(fill("{{a}}", &[("a", "1")]), "{{a}}");
+}
+
+#[test]
+fn no2_11_i18n_exhaustive_fields_and_placeholders() {
+    use nufolio_epub_editor::i18n::fill;
+    use std::collections::BTreeSet;
+    // Parse the Translations struct + all 44 const blocks from source and
+    // verify every field is present, non-empty, and carries the same
+    // placeholder set as English.
+    // Normalize CRLF: Windows checkouts may convert line endings, and
+    // the "\n}" / "\n};" sentinels below must still match.
+    let src_owned = include_str!("../src/i18n/mod.rs").replace("\r\n", "\n");
+    let src = src_owned.as_str();
+    let struct_start = src.find("pub struct Translations {").unwrap();
+    let struct_end = src[struct_start..].find("\n}").unwrap() + struct_start;
+    let fields: Vec<String> = src[struct_start..struct_end]
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            line.strip_prefix("pub ")
+                .and_then(|rest| rest.split(':').next())
+                .map(|name| name.trim().to_string())
+                .filter(|name| {
+                    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                })
+        })
+        .collect();
+    assert!(fields.len() > 100, "fields: {}", fields.len());
+
+    let placeholders = |template: &str| -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        let mut rest = template;
+        while let Some(open) = rest.find('{') {
+            let after = &rest[open + 1..];
+            match after.find('}') {
+                Some(close) => {
+                    out.insert(after[..close].to_string());
+                    rest = &after[close + 1..];
+                }
+                None => break,
+            }
+        }
+        out
+    };
+
+    let mut blocks: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for chunk in src.split("const TR_").skip(1) {
+        let code = chunk[..2].to_string();
+        let body_start = chunk.find("Translations {").unwrap();
+        let body = &chunk[body_start..];
+        let body_end = body.find("\n};").unwrap();
+        let mut entries: Vec<(String, String)> = Vec::new();
+        for line in body[..body_end].lines() {
+            let line = line.trim();
+            let field_name = line
+                .split_once(':')
+                .map(|(name, _)| name.trim())
+                .filter(|name| fields.iter().any(|f| f == name));
+            match field_name {
+                Some(name) => {
+                    let rest = line.split_once(':').unwrap().1;
+                    entries.push((name.to_string(), rest.trim().to_string()));
+                }
+                // Continuation of a multi-line value/array.
+                None => {
+                    if let Some((_, value)) = entries.last_mut() {
+                        value.push_str(line);
+                    }
+                }
+            }
+        }
+        for (_, value) in &mut entries {
+            *value = value.trim().trim_end_matches(',').to_string();
+        }
+        blocks.push((code, entries));
+    }
+    assert_eq!(blocks.len(), 44, "language blocks");
+    let english = &blocks[0].1;
+    assert_eq!(english.len(), fields.len(), "en field count");
+    for (code, entries) in &blocks {
+        assert_eq!(entries.len(), fields.len(), "{code} field count");
+        for ((field, value), (_, en_value)) in entries.iter().zip(english.iter()) {
+            assert!(
+                value.len() > 2 || value == "[",
+                "{code}.{field} empty: {value}"
+            );
+            assert_eq!(
+                placeholders(value),
+                placeholders(en_value),
+                "{code}.{field} placeholders"
+            );
+        }
+    }
+    // Prefs-failed and image-filter strings localized everywhere.
+    for lang in Language::ALL {
+        let tr = lang.tr();
+        assert!(!tr.log_prefs_failed.is_empty(), "{lang:?}");
+        assert!(!tr.label_images_filter.is_empty(), "{lang:?}");
+        assert!(fill(tr.log_prefs_failed, &[("detail", "x")]).contains('x'));
+    }
+}
+
+#[test]
+fn no2_17_error_kind_detail_and_localization_all_variants() {
+    use nufolio_epub_editor::error::EpubErrorKind;
+    let errors = [
+        (EpubError::io("x"), EpubErrorKind::Io),
+        (
+            EpubError::InvalidArchive { detail: "x".into() },
+            EpubErrorKind::InvalidArchive,
+        ),
+        (
+            EpubError::UnsafePath { path: "x".into() },
+            EpubErrorKind::UnsafePath,
+        ),
+        (
+            EpubError::DuplicateEntry { path: "x".into() },
+            EpubErrorKind::DuplicateEntry,
+        ),
+        (
+            EpubError::TooLarge { detail: "x".into() },
+            EpubErrorKind::TooLarge,
+        ),
+        (
+            EpubError::Missing { path: "x".into() },
+            EpubErrorKind::Missing,
+        ),
+        (EpubError::invalid_opf("x"), EpubErrorKind::InvalidOpf),
+        (
+            EpubError::InvalidContainer { detail: "x".into() },
+            EpubErrorKind::InvalidContainer,
+        ),
+        (
+            EpubError::UnsupportedImage { path: "x".into() },
+            EpubErrorKind::UnsupportedImage,
+        ),
+        (EpubError::image_rejected("x"), EpubErrorKind::ImageRejected),
+        (
+            EpubError::ExternalChange { path: "x".into() },
+            EpubErrorKind::ExternalChange,
+        ),
+        (EpubError::InvalidMimetype, EpubErrorKind::InvalidMimetype),
+        (
+            EpubError::EmptyImage { path: "x".into() },
+            EpubErrorKind::EmptyImage,
+        ),
+        (
+            EpubError::SaveFailed { detail: "x".into() },
+            EpubErrorKind::SaveFailed,
+        ),
+        (
+            EpubError::NotFound { path: "x".into() },
+            EpubErrorKind::NotFound,
+        ),
+        (EpubError::Cancelled, EpubErrorKind::Cancelled),
+        (EpubError::ProtectedBook, EpubErrorKind::ProtectedBook),
+    ];
+    for (err, kind) in &errors {
+        assert_eq!(err.kind(), *kind);
+        for lang in Language::ALL {
+            let text = err.localize(lang.tr());
+            assert!(!text.is_empty(), "{kind:?} {lang:?}");
+            assert!(!text.contains("{detail}"), "{kind:?} {lang:?}: {text}");
+            assert!(!text.contains("{path}"), "{kind:?} {lang:?}: {text}");
+        }
+    }
+    assert_eq!(EpubError::io("boom").detail(), Some("boom"));
+    assert_eq!(EpubError::Cancelled.detail(), None);
+}

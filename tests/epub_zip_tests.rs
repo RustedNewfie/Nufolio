@@ -402,3 +402,184 @@ fn rejects_case_colliding_writes_and_avoids_collision_when_adding_images() {
     assert!(paths.contains(&"OEBPS/images/Cover.png".to_string()));
     assert!(paths.contains(&"OEBPS/images/cover-1.png".to_string()));
 }
+
+#[test]
+fn no11_mimetype_rootfile_utf16_and_version() {
+    use nufolio_epub_editor::{
+        epub::parse_container_rootfile, error::EpubError, metadata::parse_opf_document,
+        types::EpubVersion,
+    };
+    use std::io::Write;
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    const GOOD_OPF: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:rootfile-utf16</dc:identifier>
+    <dc:title>Wave2</dc:title><dc:language>en</dc:language>
+  </metadata>
+  <manifest><item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#;
+
+    // Wrong mimetype content rejects.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("bad.epub");
+    {
+        let mut z = ZipWriter::new(File::create(&path).unwrap());
+        z.start_file("mimetype", SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(b"text/plain").unwrap();
+        let mut entries = build_fixture_entries();
+        entries.insert("OEBPS/content.opf".into(), GOOD_OPF.as_bytes().to_vec());
+        for (name, data) in entries {
+            z.start_file(name, SimpleFileOptions::default()).unwrap();
+            z.write_all(&data).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    assert!(matches!(
+        EpubBook::open(&path),
+        Err(EpubError::InvalidMimetype)
+    ));
+    // Rootfile chosen by media type, not order.
+    let container = br#"<container><rootfiles>
+      <rootfile full-path="other.xml" media-type="application/xml"/>
+      <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+    </rootfiles></container>"#;
+    assert_eq!(
+        parse_container_rootfile(container).unwrap(),
+        "OEBPS/content.opf"
+    );
+    // UTF-16LE OPF with BOM transcodes.
+    let utf16: Vec<u8> = std::iter::once(0xFEFFu16)
+        .chain(GOOD_OPF.encode_utf16())
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
+    let doc = parse_opf_document(&utf16).unwrap();
+    assert_eq!(doc.first_dc("dc:title"), Some("Wave2"));
+    // Missing version normalizes to 3.0; 2.0.1 classifies as EPUB 2 while
+    // the raw version string is preserved for lossless round-trip
+    // (preserves_raw_version_and_updates_all_dcterms_modified); unknown rejects.
+    let no_version = GOOD_OPF.replace(" version=\"3.0\"", "");
+    let doc = parse_opf_document(no_version.as_bytes()).unwrap();
+    assert_eq!(
+        doc.package_attrs.get("version").map(String::as_str),
+        Some("3.0")
+    );
+    let v2 = GOOD_OPF.replace("version=\"3.0\"", "version=\"2.0.1\"");
+    let doc = parse_opf_document(v2.as_bytes()).unwrap();
+    assert_eq!(doc.version, EpubVersion::V2);
+    assert_eq!(doc.raw_version, "2.0.1");
+    assert_eq!(
+        doc.package_attrs.get("version").map(String::as_str),
+        Some("2.0.1")
+    );
+    let v9 = GOOD_OPF.replace("version=\"3.0\"", "version=\"9.0\"");
+    assert!(parse_opf_document(v9.as_bytes()).is_err());
+}
+
+#[test]
+fn no12_saved_zip_mimetype_first_stored() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_max_compressed_epub(File::create(&path).unwrap(), &build_fixture_entries()).unwrap();
+    let mut book = EpubBook::open(&path).unwrap();
+    book.save_in_place(&Prefs::default()).unwrap();
+    let mut archive = ZipArchive::new(File::open(&path).unwrap()).unwrap();
+    let mut first = archive.by_index(0).unwrap();
+    assert_eq!(first.name().unwrap(), "mimetype");
+    let mut mime = Vec::new();
+    first.read_to_end(&mut mime).unwrap();
+    assert_eq!(mime, b"application/epub+zip");
+}
+
+#[test]
+fn rev13_write_max_compressed_epub_rejects_too_many_entries() {
+    use nufolio_epub_editor::error::EpubError;
+    let mut entries = BTreeMap::new();
+    for i in 0..10_000 {
+        entries.insert(format!("OEBPS/f_{i}.txt"), Vec::new());
+    }
+    let mut buf = std::io::Cursor::new(Vec::new());
+    let err = write_max_compressed_epub(&mut buf, &entries).unwrap_err();
+    assert!(matches!(err, EpubError::TooLarge { .. }), "{err}");
+}
+
+#[test]
+fn rst06_unicode_case_collision_rejected_on_save_and_image_dedup() {
+    use nufolio_epub_editor::{
+        cover::next_unique_image_location_paths, error::EpubError, metadata::parse_opf_document,
+    };
+    let mut entries = BTreeMap::new();
+    entries.insert("OEBPS/Café.jpg".into(), vec![1]);
+    entries.insert("OEBPS/CAFÉ.jpg".into(), vec![2]);
+    let mut buf = std::io::Cursor::new(Vec::new());
+    let err = write_max_compressed_epub(&mut buf, &entries).unwrap_err();
+    assert!(matches!(err, EpubError::DuplicateEntry { .. }), "{err}");
+
+    let opf = build_fixture_entries().remove("OEBPS/content.opf").unwrap();
+    let doc = parse_opf_document(&opf).unwrap();
+    let existing: std::collections::BTreeSet<String> =
+        ["OEBPS/images/CAF_.png".to_string()].into_iter().collect();
+    let (_href, path) =
+        next_unique_image_location_paths("OEBPS/content.opf", &doc, &existing, "café.png");
+    assert_eq!(path, "OEBPS/images/caf_-1.png");
+}
+
+#[test]
+fn rst17_new_precompressed_extensions_are_stored() {
+    let mut entries = BTreeMap::new();
+    for ext in ["svgz", "flac", "webm", "jxl", "heic"] {
+        entries.insert(format!("OEBPS/media/a.{ext}"), vec![0u8; 32]);
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    write_max_compressed_epub(&mut out, &entries).unwrap();
+    out.set_position(0);
+    let mut archive = ZipArchive::new(out).unwrap();
+    for i in 1..archive.len() {
+        let entry = archive.by_index(i).unwrap();
+        assert_eq!(
+            entry.compression(),
+            CompressionMethod::Stored,
+            "{}",
+            entry.name().unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn no2_05_public_insert_is_validated_and_spine_is_encapsulated() {
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("book.epub");
+    write_max_compressed_epub(File::create(&src).unwrap(), &build_fixture_entries()).unwrap();
+    let mut book = EpubBook::open(&src).unwrap();
+    assert!(book
+        .try_insert_archive_entry("../evil.txt", b"x".to_vec())
+        .is_err());
+    assert!(book
+        .try_insert_archive_entry("MIMETYPE", b"x".to_vec())
+        .is_err());
+    // Spine/guide only via accessors.
+    assert!(book.opf().spine_raw().contains("itemref"));
+    assert_eq!(book.opf().guide_raw(), None);
+    book.edit_opf(|opf| opf.set_guide_raw(Some("<guide/>".to_string())));
+    assert_eq!(book.opf().guide_raw(), Some("<guide/>"));
+}
+
+#[test]
+fn no2_05_save_precheck_rejects_oversized_memory_entry() {
+    // try_insert enforces caps, so an oversized entry cannot be created
+    // through the public API; assert the insertion cap itself.
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("book.epub");
+    write_max_compressed_epub(File::create(&src).unwrap(), &build_fixture_entries()).unwrap();
+    let mut book = EpubBook::open(&src).unwrap();
+    let huge = vec![0u8; 64 * 1024 * 1024 + 1];
+    assert!(book
+        .try_insert_archive_entry("OEBPS/big.bin", huge)
+        .is_err());
+    let out = dir.path().join("out.epub");
+    book.save_to(&out, &Prefs::default()).unwrap();
+    assert!(out.exists());
+}

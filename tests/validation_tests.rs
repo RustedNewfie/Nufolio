@@ -217,3 +217,114 @@ fn imp06_validate_checks_case_insensitive_uri_schemes_and_rejects_script_or_mail
         "expected only javascript: and mailto: flagged, got {issues:?}"
     );
 }
+
+#[test]
+fn no05_validation_and_undo() {
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("validation-undo.epub");
+    let opf = r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title></dc:title><dc:creator>A</dc:creator><dc:creator>B</dc:creator>
+    <meta name="cover" content="ghost"/>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch1" href="text/gone.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#;
+    let container = r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+    let mut entries = BTreeMap::new();
+    entries.insert(
+        "META-INF/container.xml".to_string(),
+        container.as_bytes().to_vec(),
+    );
+    entries.insert("OEBPS/content.opf".to_string(), opf.as_bytes().to_vec());
+    entries.insert(
+        "OEBPS/text/ch1.xhtml".to_string(),
+        b"<html><body>hi</body></html>".to_vec(),
+    );
+    write_max_compressed_epub(File::create(&src).unwrap(), &entries).unwrap();
+
+    let mut book = EpubBook::open(&src).unwrap();
+    let issues = book.validate();
+    assert!(
+        issues.contains(&ValidationIssue::EmptyField {
+            field: "dc:title".into()
+        }),
+        "{issues:?}"
+    );
+    assert!(issues.contains(&ValidationIssue::MissingField {
+        field: "dc:identifier".into()
+    }));
+    assert!(issues.contains(&ValidationIssue::MissingField {
+        field: "dc:language".into()
+    }));
+    assert!(issues.contains(&ValidationIssue::DuplicateManifestId { id: "ch1".into() }));
+    assert!(issues
+        .iter()
+        .any(|i| matches!(i, ValidationIssue::MissingManifestFile { .. })));
+    assert!(issues.contains(&ValidationIssue::DanglingCover { id: "ghost".into() }));
+    // Repeatable creators both present.
+    assert_eq!(
+        book.opf()
+            .metadata
+            .iter()
+            .filter(|m| m.name == "dc:creator")
+            .count(),
+        2
+    );
+    // Undo restores pre-edit state and dirty is internal.
+    assert!(!book.is_dirty());
+    book.edit_opf(|opf| opf.set_first_dc("dc:title", "New"));
+    assert!(book.is_dirty());
+    assert_eq!(book.opf().first_dc("dc:title"), Some("New"));
+    assert!(book.undo());
+    assert_eq!(book.opf().first_dc("dc:title"), Some(""));
+    assert!(!book.undo() || book.can_undo());
+}
+
+#[test]
+fn rst10_validate_reports_duplicate_meta_id_dangling_spine_and_remote_hrefs() {
+    let opf = r#"<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:1</dc:identifier>
+    <dc:title id="dup">T</dc:title>
+    <dc:language id="dup">en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="rem" href="https://example.com/a.mp3" media-type="audio/mpeg"/>
+    <item id="bad" href="file:///etc/passwd" media-type="text/plain"/>
+  </manifest>
+  <spine><itemref idref="ch1"/><itemref idref="missing_spine"/></spine>
+</package>"#;
+    let container = r#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"#;
+    let mut entries = BTreeMap::new();
+    entries.insert(
+        "META-INF/container.xml".into(),
+        container.as_bytes().to_vec(),
+    );
+    entries.insert("OEBPS/content.opf".into(), opf.as_bytes().to_vec());
+    entries.insert("OEBPS/text/ch1.xhtml".into(), b"<html/>".to_vec());
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("rst10.epub");
+    let mut file = File::create(&path).unwrap();
+    write_max_compressed_epub(&mut file, &entries).unwrap();
+    drop(file);
+
+    let book = EpubBook::open(&path).unwrap();
+    let issues = book.validate();
+    assert!(issues.contains(&ValidationIssue::DuplicateMetadataId { id: "dup".into() }));
+    assert!(issues.contains(&ValidationIssue::DanglingSpineIdref {
+        idref: "missing_spine".into()
+    }));
+    assert!(issues.contains(&ValidationIssue::MissingRemoteResourcesProperty { id: "rem".into() }));
+    assert!(issues.contains(&ValidationIssue::UnsafeManifestHref {
+        path: "file:///etc/passwd".into()
+    }));
+}
