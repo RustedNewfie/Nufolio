@@ -524,7 +524,10 @@ fn parse_opf_version_and_theme_is_dark_cover_boundaries() {
     use nufolio_epub_editor::types::EpubVersion;
     assert_eq!(EpubVersion::parse_opf_version("2"), Some(EpubVersion::V2));
     assert_eq!(EpubVersion::parse_opf_version("2.0"), Some(EpubVersion::V2));
-    assert_eq!(EpubVersion::parse_opf_version(" 2.0.1 "), Some(EpubVersion::V2));
+    assert_eq!(
+        EpubVersion::parse_opf_version(" 2.0.1 "),
+        Some(EpubVersion::V2)
+    );
     assert_eq!(EpubVersion::parse_opf_version("3"), Some(EpubVersion::V3));
     assert_eq!(EpubVersion::parse_opf_version("3.0"), Some(EpubVersion::V3));
     assert_eq!(EpubVersion::parse_opf_version("3.2"), Some(EpubVersion::V3));

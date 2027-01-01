@@ -58,7 +58,10 @@ fn streaming_fixture(big_text: usize) -> (tempfile::TempDir, std::path::PathBuf,
         "META-INF/container.xml".into(),
         br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_vec(),
     );
-    entries.insert("OEBPS/content.opf".into(), STREAMING_OPF.as_bytes().to_vec());
+    entries.insert(
+        "OEBPS/content.opf".into(),
+        STREAMING_OPF.as_bytes().to_vec(),
+    );
     entries.insert(
         "OEBPS/text/ch1.xhtml".into(),
         format!("<html><body>{}</body></html>", "x".repeat(big_text)).into_bytes(),

@@ -597,7 +597,10 @@ fn svgz_gzip_header_validates_optional_fields_and_truncation() {
     assert!(validate_imported_image("image/svg+xml", &valid).is_ok());
 
     // Truncated frame (< 18 bytes).
-    assert!(validate_imported_image("image/svg+xml", &[0x1F, 0x8B, 0x08, 0x00, 0, 0, 0, 0, 0, 0]).is_err());
+    assert!(
+        validate_imported_image("image/svg+xml", &[0x1F, 0x8B, 0x08, 0x00, 0, 0, 0, 0, 0, 0])
+            .is_err()
+    );
 
     // FEXTRA with XLEN exceeding remaining bytes.
     let mut bad_fextra = vec![0x1F, 0x8B, 0x08, 0x04, 0, 0, 0, 0, 0, 0];

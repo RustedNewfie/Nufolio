@@ -2151,9 +2151,21 @@ pub fn parse_container_rootfiles(xml_bytes: &[u8]) -> Result<Vec<(String, Option
     reader.config_mut().trim_text(true);
     let mut buf = Vec::new();
     let mut rootfiles = Vec::new();
+    // quick-xml reports EOF even with elements still open, so track the
+    // element stack ourselves: a truncated container.xml must be rejected
+    // as InvalidContainer, not silently yield whatever rootfiles were seen.
+    let mut open_elements: Vec<String> = Vec::new();
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Empty(e)) | Ok(Event::Start(e)) => {
+            Ok(event) if matches!(event, Event::Empty(_) | Event::Start(_)) => {
+                let is_start = matches!(event, Event::Start(_));
+                let e = match event {
+                    Event::Empty(e) | Event::Start(e) => e,
+                    _ => unreachable!(),
+                };
+                if is_start {
+                    open_elements.push(e.name().as_ref().to_owned());
+                }
                 if e.local_name().as_ref() == "rootfile" {
                     let mut full_path = None;
                     let mut media_type = None;
@@ -2180,7 +2192,27 @@ pub fn parse_container_rootfiles(xml_bytes: &[u8]) -> Result<Vec<(String, Option
                     }
                 }
             }
-            Ok(Event::Eof) => break,
+            Ok(Event::End(e)) => {
+                let qname = e.name().as_ref().to_owned();
+                match open_elements.pop() {
+                    Some(open) if open == qname => {}
+                    _ => {
+                        return Err(EpubError::InvalidContainer {
+                            detail: format!(
+                                "container.xml parse error: unexpected closing tag </{qname}>"
+                            ),
+                        })
+                    }
+                }
+            }
+            Ok(Event::Eof) => {
+                if let Some(unclosed) = open_elements.last() {
+                    return Err(EpubError::InvalidContainer {
+                        detail: format!("container.xml parse error: unclosed element <{unclosed}>"),
+                    });
+                }
+                break;
+            }
             Err(err) => {
                 return Err(EpubError::InvalidContainer {
                     detail: err.to_string(),
