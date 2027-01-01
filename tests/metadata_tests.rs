@@ -1,4 +1,3 @@
-#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use nufolio_epub_editor::{
     metadata::{parse_opf_document, serialize_opf_document},
     types::{EpubVersion, MetaEntry, MetaKind},

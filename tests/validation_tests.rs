@@ -1,4 +1,3 @@
-#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use nufolio_epub_editor::{
     epub::{write_max_compressed_epub, EpubBook},
     types::ValidationIssue,

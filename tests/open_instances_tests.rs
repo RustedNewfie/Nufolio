@@ -1,4 +1,3 @@
-#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use nufolio_epub_editor::open_instances::{bundle_path, dedupe, epub_args, plan, INSTANCE_FLAG};
 use std::path::PathBuf;
 

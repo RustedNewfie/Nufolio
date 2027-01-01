@@ -1,4 +1,3 @@
-#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use nufolio_epub_editor::{
     cover::{extract_document_references, sniff_image_media_type, validate_imported_image},
     epub::{write_max_compressed_epub, EpubBook},

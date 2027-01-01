@@ -1,14 +1,13 @@
 //! NO2 audit wave 3 (P3) regression tests: NO2-09..NO2-17.
-#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 
 use nufolio_epub_editor::error::{EpubError, EpubErrorKind};
 use nufolio_epub_editor::i18n::{fill, Language};
 use nufolio_epub_editor::metadata::{
     format_utc_iso8601, parse_opf_document, serialize_opf_document,
 };
-use nufolio_epub_editor::types::{
-    load_prefs_from, parse_prefs, save_prefs_to, serialize_prefs, Prefs,
-};
+#[cfg(unix)]
+use nufolio_epub_editor::types::save_prefs_to;
+use nufolio_epub_editor::types::{load_prefs_from, parse_prefs, serialize_prefs, Prefs};
 use std::collections::BTreeSet;
 
 #[test]

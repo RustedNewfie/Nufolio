@@ -1,6 +1,5 @@
 //! Wave 2 audit regression tests: NO-01, NO-03, NO-05, NO-08, NO-09,
 //! NO-10, NO-11, NO-15.
-#![allow(clippy::all, dead_code, unused_imports, unused_variables, unused_mut)]
 use nufolio_epub_editor::{
     app::{shortcut_action, ShortcutAction},
     cover::{extract_document_references, ReferenceIndex},
