@@ -56,11 +56,6 @@ pub enum EpubVersion {
 }
 
 impl EpubVersion {
-    #[deprecated(note = "use parse_opf_version instead")]
-    pub fn from_opf_version(raw: &str) -> Self {
-        Self::parse_opf_version(raw).unwrap_or(Self::V3)
-    }
-
     /// Parses an OPF `version` attribute (NO-11): `2`, `2.0`, `2.0.1` map
     /// to EPUB 2 and `3`, `3.0`, `3.2` to EPUB 3; anything else is `None`
     /// so callers can reject instead of silently treating it as EPUB 3.
@@ -441,6 +436,9 @@ pub struct Prefs {
     pub language: Option<Language>,
     pub auto_update_modified: bool,
     pub write_epub2_cover_meta: bool,
+    /// Unknown `key=value` lines preserved verbatim (NO2-14) so a newer
+    /// or older Nufolio never silently drops settings it does not know.
+    pub unknown_keys: Vec<(String, String)>,
 }
 
 impl Default for Prefs {
@@ -450,16 +448,24 @@ impl Default for Prefs {
             language: None,
             auto_update_modified: true,
             write_epub2_cover_meta: true,
+            unknown_keys: Vec::new(),
         }
     }
+}
+
+/// Absolute environment path or `None` (NO2-14): a relative
+/// `HOME`/`XDG_CONFIG_HOME`/`APPDATA` must never make settings land in
+/// whatever directory the process was launched from.
+fn absolute_env_path(name: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(std::env::var_os(name)?);
+    path.is_absolute().then_some(path)
 }
 
 pub fn prefs_path() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
-        let home = std::env::var_os("HOME")?;
         Some(
-            PathBuf::from(home)
+            absolute_env_path("HOME")?
                 .join("Library")
                 .join("Application Support")
                 .join("Nufolio")
@@ -468,14 +474,16 @@ pub fn prefs_path() -> Option<PathBuf> {
     }
     #[cfg(target_os = "windows")]
     {
-        let appdata = std::env::var_os("APPDATA")?;
-        Some(PathBuf::from(appdata).join("Nufolio").join("settings.cfg"))
+        Some(
+            absolute_env_path("APPDATA")?
+                .join("Nufolio")
+                .join("settings.cfg"),
+        )
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+        let base = absolute_env_path("XDG_CONFIG_HOME")
+            .or_else(|| absolute_env_path("HOME").map(|h| h.join(".config")))?;
         Some(base.join("nufolio").join("settings.cfg"))
     }
 }
@@ -490,7 +498,8 @@ pub fn parse_prefs(content: &str) -> Prefs {
         let Some((key, val)) = trimmed.split_once('=') else {
             continue;
         };
-        let key = key.trim().to_ascii_lowercase();
+        let raw_key = key.trim();
+        let key = raw_key.to_ascii_lowercase();
         let val = val.trim();
         match key.as_str() {
             "theme" => {
@@ -513,7 +522,20 @@ pub fn parse_prefs(content: &str) -> Prefs {
                     prefs.write_epub2_cover_meta = enabled;
                 }
             }
-            _ => {}
+            _ => {
+                // NO2-14: preserve unknown keys for round-trip.
+                if let Some(existing) = prefs
+                    .unknown_keys
+                    .iter_mut()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(raw_key))
+                {
+                    existing.1 = val.to_string();
+                } else if prefs.unknown_keys.len() < 256 {
+                    prefs
+                        .unknown_keys
+                        .push((raw_key.to_string(), val.to_string()));
+                }
+            }
         }
     }
     prefs
@@ -532,22 +554,60 @@ pub fn serialize_prefs(prefs: &Prefs) -> String {
         .language
         .map(|l| format!("language={}\n", l.code()))
         .unwrap_or_default();
-    format!(
+    let mut out = format!(
         "theme={}\n{lang_line}auto_update_modified={}\nwrite_epub2_cover_meta={}\n",
         prefs.theme.as_str(),
         prefs.auto_update_modified,
         prefs.write_epub2_cover_meta,
-    )
+    );
+    for (key, value) in &prefs.unknown_keys {
+        // Only round-trip lines that cannot break the file format or
+        // shadow a known key.
+        let known = matches!(
+            key.to_ascii_lowercase().as_str(),
+            "theme" | "language" | "lang" | "auto_update_modified" | "write_epub2_cover_meta"
+        );
+        if !known
+            && !key.is_empty()
+            && !key.contains(['=', '\n', '\r'])
+            && !value.contains(['\n', '\r'])
+        {
+            out.push_str(&format!("{key}={value}\n"));
+        }
+    }
+    out
 }
 
+/// Maximum accepted `settings.cfg` size (NO2-14).
+pub const MAX_PREFS_BYTES: u64 = 64 * 1024;
+
 pub fn load_prefs_from(path: &Path) -> (Prefs, Option<String>) {
-    match fs::read_to_string(path) {
+    use std::io::Read;
+    // Bounded read (NO2-14): a huge or hostile settings file must not be
+    // slurped whole. The warning is a detail string; the UI localizes it
+    // (NO2-11 `log_prefs_failed`).
+    let read = (|| -> std::io::Result<String> {
+        let mut file = fs::File::open(path)?;
+        let mut buf = Vec::new();
+        file.by_ref()
+            .take(MAX_PREFS_BYTES + 1)
+            .read_to_end(&mut buf)?;
+        if buf.len() as u64 > MAX_PREFS_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("settings file exceeds {MAX_PREFS_BYTES} bytes"),
+            ));
+        }
+        String::from_utf8(buf)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))
+    })();
+    match read {
         Ok(content) => (parse_prefs(&content), None),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => (Prefs::default(), None),
         Err(err) => {
-            let msg = format!("Failed to read preferences from {}: {err}", path.display());
-            eprintln!("nufolio: {msg}");
-            (Prefs::default(), Some(msg))
+            let detail = format!("{}: {err}", path.display());
+            eprintln!("nufolio: failed to read preferences: {detail}");
+            (Prefs::default(), Some(detail))
         }
     }
 }
@@ -573,6 +633,20 @@ pub fn save_prefs(prefs: &Prefs) -> std::io::Result<()> {
     save_prefs_to(&path, prefs)
 }
 
+/// Strip the Windows verbatim (`\\?\`) prefix `canonicalize` adds:
+/// tempfile persist/rename over an existing file misbehaves with
+/// verbatim paths on some Windows setups. UNC verbatim paths
+/// (`\\?\UNC\...`) are left untouched.
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix("\\\\?\\") {
+        if !rest.starts_with("UNC\\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
 /// Atomically writes prefs via a sibling temp file + fsync + rename (NO-16),
 /// so an interrupted write never truncates the existing settings file.
 pub fn save_prefs_to(path: &Path, prefs: &Prefs) -> std::io::Result<()> {
@@ -582,11 +656,27 @@ pub fn save_prefs_to(path: &Path, prefs: &Prefs) -> std::io::Result<()> {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    // NO2-14: if settings.cfg is a symlink, replace its target instead of
+    // replacing the link itself with a regular file.
+    let target = fs::canonicalize(path)
+        .map(|canonical| strip_verbatim_prefix(&canonical))
+        .unwrap_or_else(|_| path.to_path_buf());
+    let target_parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(parent);
+    let mut tmp = tempfile::NamedTempFile::new_in(target_parent)?;
     tmp.write_all(serialize_prefs(prefs).as_bytes())?;
     tmp.as_file_mut().flush()?;
     tmp.as_file().sync_all()?;
-    tmp.persist(path).map_err(|e| e.error)?;
+    tmp.persist(&target).map_err(|e| e.error)?;
+    // Fsync the parent directory so the rename itself is durable.
+    #[cfg(unix)]
+    {
+        if let Ok(dir) = fs::File::open(target_parent) {
+            let _ = dir.sync_all();
+        }
+    }
     Ok(())
 }
 

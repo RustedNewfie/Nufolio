@@ -21,3 +21,15 @@ EXTRACT_REFS	OEBPS/styles/main.css	/* url(../images/comment.png) */ .a { content
 SNIFF_SVG	<!DOCTYPE svg [<!ENTITY x "a>b">]><svg xmlns="http://www.w3.org/2000/svg"></svg>	image/svg+xml
 SNIFF_SVG	<!-- comment --><svg></svg>	image/svg+xml
 SNIFF_SVG	<!DOCTYPE svg><html/>	NONE
+# NO2-16 expansion: protection classification, single-pass fill, UTC format, manifest attrs
+PROTECTION	NONE	0	||0
+PROTECTION	<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/><enc:CipherData><enc:CipherReference URI="OEBPS/text/ch1.xhtml"/></enc:CipherData></enc:EncryptedData></encryption>	0	OEBPS/text/ch1.xhtml||0
+PROTECTION	<encryption xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/><enc:CipherData><enc:CipherReference URI="OEBPS/fonts/a.otf"/></enc:CipherData></enc:EncryptedData><enc:EncryptedData><enc:EncryptionMethod Algorithm="http://ns.adobe.com/pdf/enc#RC"/><enc:CipherData><enc:CipherReference URI="/OEBPS/fonts/b%20c.ttf"/></enc:CipherData></enc:EncryptedData></encryption>	1	|OEBPS/fonts/a.otf,OEBPS/fonts/b c.ttf|1
+FILL	{a} and {b}	a={b},b=X	{b} and X
+FILL	no placeholders	a=1	no placeholders
+FILL	{unknown} stays	a=1	{unknown} stays
+UTC_FORMAT	0	1970-01-01T00:00:00Z
+UTC_FORMAT	951782400	2000-02-29T00:00:00Z
+UTC_FORMAT	1798761600	2027-01-01T00:00:00Z
+UTC_FORMAT	4102444800	2100-01-01T00:00:00Z
+OPF_MANIFEST_ATTRS	<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:uuid:x</dc:identifier><dc:title>  Spaced Title  </dc:title></metadata><manifest id="man" data-x="1"><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch1"/></spine></package>	id="man"

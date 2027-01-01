@@ -2,7 +2,7 @@
 //! NO-10, NO-11, NO-15.
 use nufolio_epub_editor::{
     app::{shortcut_action, ShortcutAction},
-    cover::{extract_document_references, ReferenceCache, ReferenceIndex},
+    cover::{extract_document_references, ReferenceIndex},
     epub::{parse_container_rootfile, write_max_compressed_epub, BookWarning, EpubBook},
     error::EpubError,
     i18n::Language,
@@ -283,21 +283,10 @@ fn no10_single_pass_reference_extraction() {
         "OEBPS/styles/main.css".into(),
         b".x{background:url(../images/cover%20art.jpg)}".to_vec(),
     );
-    let index = ReferenceIndex::build(&entries);
+    let index = ReferenceIndex::build_lazy(entries.keys().map(String::as_str), &|path| {
+        entries.get(path).cloned()
+    });
     assert_eq!(index.count_for("OEBPS/images/cover art.jpg"), 2);
-    let mut cache = ReferenceCache::default();
-    assert_eq!(
-        cache
-            .get_or_build(&entries)
-            .count_for("OEBPS/images/cover art.jpg"),
-        2
-    );
-    assert_eq!(
-        cache
-            .get_or_build(&entries)
-            .count_for("OEBPS/images/cover art.jpg"),
-        2
-    );
 }
 
 #[test]

@@ -582,6 +582,8 @@ fn aud11_reference_index_decodes_utf16le_xhtml() {
     }
     let mut entries = BTreeMap::new();
     entries.insert("OEBPS/text/ch1.xhtml".to_string(), bytes);
-    let idx = ReferenceIndex::build(&entries);
+    let idx = ReferenceIndex::build_lazy(entries.keys().map(String::as_str), &|path| {
+        entries.get(path).cloned()
+    });
     assert_eq!(idx.count_for("OEBPS/images/utf16.png"), 1);
 }

@@ -11,20 +11,6 @@ use std::{
     path::Path,
 };
 
-/// Collects every image file in the EPUB (manifest images + any orphan image files in the archive),
-/// measures dimensions, checks active cover status, and counts XHTML references.
-pub fn build_image_inventory(
-    opf_path: &str,
-    opf: &OpfDocument,
-    entries: &BTreeMap<String, Vec<u8>>,
-) -> Vec<ImageAsset> {
-    let sizes: BTreeMap<String, u64> = entries
-        .iter()
-        .map(|(path, data)| (path.clone(), data.len() as u64))
-        .collect();
-    build_image_inventory_lazy(opf_path, opf, &sizes, &|path| entries.get(path).cloned())
-}
-
 /// Lazy inventory (NO-04): sizes come from the entry index; bytes are
 /// read on demand only for referencing documents and image headers,
 /// one entry at a time.
@@ -700,12 +686,6 @@ pub struct ReferenceIndex {
 }
 
 impl ReferenceIndex {
-    pub fn build(entries: &BTreeMap<String, Vec<u8>>) -> Self {
-        Self::build_lazy(entries.keys().map(String::as_str), &|path| {
-            entries.get(path).cloned()
-        })
-    }
-
     /// Lazy variant (NO-04): referencing documents are read one at a
     /// time through `read`; nothing else is materialized.
     pub fn build_lazy<'a>(
@@ -754,44 +734,6 @@ impl ReferenceIndex {
     }
 }
 
-/// Cache for [`ReferenceIndex`] keyed by a fingerprint of the referencing
-/// documents, so repeated inventory builds do not rescan (NO-10).
-#[derive(Clone, Debug, Default)]
-pub struct ReferenceCache {
-    fingerprint: u64,
-    index: Option<ReferenceIndex>,
-}
-
-impl ReferenceCache {
-    pub fn get_or_build(&mut self, entries: &BTreeMap<String, Vec<u8>>) -> &ReferenceIndex {
-        let fingerprint = entries_fingerprint(entries);
-        if self.index.is_none() || self.fingerprint != fingerprint {
-            self.index = Some(ReferenceIndex::build(entries));
-            self.fingerprint = fingerprint;
-        }
-        self.index.as_ref().expect("index just built")
-    }
-}
-
-fn entries_fingerprint(entries: &BTreeMap<String, Vec<u8>>) -> u64 {
-    // FNV-1a over referencing-document paths and bytes.
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |bytes: &[u8]| {
-        for &b in bytes {
-            hash ^= u64::from(b);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    };
-    for (path, data) in entries {
-        if is_referencing_doc(path) {
-            mix(path.as_bytes());
-            mix(&data.len().to_le_bytes());
-            mix(data);
-        }
-    }
-    hash
-}
-
 pub const MAX_IMAGE_DIMENSION: u32 = 16_384;
 /// Preview decode allocation cap (NO2-08): the preview texture is at most
 /// 2048px, so decoding beyond ~16M pixels only wastes memory before the
@@ -834,17 +776,6 @@ fn sanitize_segment(raw: &str, allow_dot: bool) -> String {
             }
         })
         .collect()
-}
-
-/// Computes a collision-free `(href, archive_path)` inside the EPUB's image folder.
-pub fn next_unique_image_location(
-    opf_path: &str,
-    opf: &OpfDocument,
-    entries: &BTreeMap<String, Vec<u8>>,
-    raw_name: &str,
-) -> (String, String) {
-    let paths: BTreeSet<String> = entries.keys().cloned().collect();
-    next_unique_image_location_paths(opf_path, opf, &paths, raw_name)
 }
 
 /// Paths-only variant (NO-04): collision check needs the index, not bytes.

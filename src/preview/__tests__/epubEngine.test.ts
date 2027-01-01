@@ -15,6 +15,7 @@ import {
   protectionBlocksSave,
   exportMaxCompressedEpub,
   extractDocumentReferences,
+  formatUtcIso8601,
   getNestedFlattenWarnings,
   hasExternalDoctype,
   isSafeZipPath,
@@ -32,7 +33,7 @@ import {
   validateImageBytes,
   validateOpf,
 } from '../epubEngine';
-import { getTranslations } from '../i18n';
+import { fillTemplate, getTranslations } from '../i18n';
 
 interface ShimAttr {
   name: string;
@@ -734,6 +735,16 @@ describe('parseOpfXml and openEpubFile with streaming ZIP guards (REV-06, REV-10
 });
 
 describe('cross-language parity contract vectors (REV-13)', () => {
+  const prevDOMParser = globalThis.DOMParser;
+  const prevXMLSerializer = globalThis.XMLSerializer;
+  before(() => {
+    (globalThis as Record<string, unknown>).DOMParser = ShimDOMParser;
+    (globalThis as Record<string, unknown>).XMLSerializer = ShimXMLSerializer;
+  });
+  after(() => {
+    (globalThis as Record<string, unknown>).DOMParser = prevDOMParser;
+    (globalThis as Record<string, unknown>).XMLSerializer = prevXMLSerializer;
+  });
   it('matches every shared vector in tests/fixtures/parity_vectors.tsv', () => {
     const fixturePath = path.resolve(import.meta.dirname, '../../../tests/fixtures/parity_vectors.tsv');
     const raw = fs.readFileSync(fixturePath, 'utf8');
@@ -764,6 +775,38 @@ describe('cross-language parity contract vectors (REV-13)', () => {
         case 'SNIFF_SVG': {
           const text = cols[1].replace(/\\n/g, '\n');
           assert.equal(sniffImageMediaType(new TextEncoder().encode(text)) ?? 'NONE', cols[2]);
+          break;
+        }
+        case 'PROTECTION': {
+          const entries = new Map<string, Uint8Array>();
+          if (cols[1] !== 'NONE') {
+            entries.set('META-INF/encryption.xml', new TextEncoder().encode(cols[1]));
+          }
+          if (cols[2] === '1') {
+            entries.set('META-INF/rights.xml', new TextEncoder().encode('<rights/>'));
+          }
+          const protection = detectProtection(entries);
+          const got = `${[...protection.encryptedEntries].sort().join(',')}|${[...protection.obfuscatedFonts].sort().join(',')}|${protection.hasRights ? 1 : 0}`;
+          assert.equal(got, cols[3]);
+          break;
+        }
+        case 'FILL': {
+          const pairs: Record<string, string> = {};
+          for (const pair of cols[2].split(',')) {
+            const eq = pair.indexOf('=');
+            if (eq > 0) pairs[pair.slice(0, eq)] = pair.slice(eq + 1);
+          }
+          assert.equal(fillTemplate(cols[1], pairs), cols[3]);
+          break;
+        }
+        case 'UTC_FORMAT':
+          assert.equal(formatUtcIso8601(Number(cols[1])), cols[2]);
+          break;
+        case 'OPF_MANIFEST_ATTRS': {
+          const doc = parseOpfXml(cols[1]);
+          const out = serializeOpfXml(doc);
+          assert.ok(out.includes(cols[2]), `serialized OPF missing ${cols[2]}: ${out}`);
+          assert.ok(out.includes('  Spaced Title  '), out);
           break;
         }
         default:

@@ -1,6 +1,5 @@
 use crate::error::{EpubError, Result};
 use crate::types::{EpubVersion, ManifestItem, MetaEntry, MetaKind};
-use chrono::Utc;
 use quick_xml::{
     events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event},
     Reader, Writer, XmlVersion,
@@ -106,6 +105,8 @@ pub struct OpfDocument {
     pub raw_version: String,
     pub package_attrs: BTreeMap<String, String>,
     pub metadata_attrs: BTreeMap<String, String>,
+    /// Attributes on the `<manifest>` element itself, preserved (NO2-10).
+    pub manifest_attrs: BTreeMap<String, String>,
     pub metadata: Vec<MetaEntry>,
     pub manifest: Vec<ManifestItem>,
     /// Raw `<spine>` section, preserved verbatim. Crate-private field
@@ -119,6 +120,10 @@ pub struct OpfDocument {
     manifest_extra_attrs: BTreeMap<(String, usize), BTreeMap<String, String>>,
     extra_sections_raw: Vec<String>,
     manifest_unknown_raw: Vec<String>,
+    /// Comments/PIs/DocType before `<package>` (NO2-10), re-emitted in
+    /// the prolog; `epilog_raw` holds comments/PIs after `</package>`.
+    prolog_raw: Vec<String>,
+    epilog_raw: Vec<String>,
     next_uid: u64,
 }
 
@@ -182,14 +187,6 @@ impl OpfDocument {
             self.metadata
                 .push(MetaEntry::new_meta_epub2(uid, "cover", id));
         }
-    }
-
-    /// Drops preserved extra manifest attributes for removed item IDs (NO-06),
-    /// so a later import reusing an ID cannot resurrect stale attributes.
-    #[deprecated(note = "use purge_and_reindex_manifest_extra_attrs instead")]
-    pub fn purge_manifest_extra_attrs(&mut self, ids: &[String]) {
-        self.manifest_extra_attrs
-            .retain(|(id, _), _| !ids.contains(id));
     }
 
     /// Drops preserved extra manifest attributes for specific `(id, occurrence)`
@@ -274,8 +271,7 @@ impl OpfDocument {
     }
 
     pub fn touch_modified_now(&mut self) {
-        let now = Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-        self.set_modified_timestamp(&now);
+        self.set_modified_timestamp(&utc_now_iso8601());
     }
 
     pub fn first_dc(&self, tag: &str) -> Option<&str> {
@@ -385,6 +381,10 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
     let mut manifest_unknown_span: Option<(usize, usize)> = None;
     let mut saw_metadata = false;
     let mut saw_manifest = false;
+    let mut manifest_attrs: BTreeMap<String, String> = BTreeMap::new();
+    let mut prolog_raw: Vec<String> = Vec::new();
+    let mut epilog_raw: Vec<String> = Vec::new();
+    let mut root_closed = false;
     let mut open_elements: Vec<String> = Vec::new();
     let mut ns_scopes: Vec<BTreeMap<Option<String>, String>> = Vec::new();
     let mut raw_section_bytes = 0usize;
@@ -444,6 +444,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                 } else if parent_depth == 1 && local == "manifest" && is_opf_ns && !saw_manifest {
                     saw_manifest = true;
                     in_manifest = true;
+                    manifest_attrs = attrs;
                 } else if parent_depth == 1
                     && local == "spine"
                     && is_opf_ns
@@ -539,6 +540,22 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     }
                     saw_package_root = true;
                     package_attrs = attrs;
+                } else if open_elements.len() == 1
+                    && local == "metadata"
+                    && is_opf_ns
+                    && !saw_metadata
+                {
+                    // NO2-10: empty <metadata/> is the metadata section,
+                    // not an extra section to duplicate on serialize.
+                    saw_metadata = true;
+                    metadata_attrs = attrs;
+                } else if open_elements.len() == 1
+                    && local == "manifest"
+                    && is_opf_ns
+                    && !saw_manifest
+                {
+                    saw_manifest = true;
+                    manifest_attrs = attrs;
                 } else if open_elements.len() == 1
                     && local == "spine"
                     && is_opf_ns
@@ -653,6 +670,9 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                         )))
                     }
                 }
+                if open_elements.is_empty() {
+                    root_closed = true;
+                }
                 let closed_ns = ns_scopes
                     .last()
                     .and_then(|_| resolve_element_ns(&ns_scopes, &qname).map(str::to_owned));
@@ -705,8 +725,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     }
                 }
                 if local == "metadata" && is_opf_ns && in_metadata && closed_depth == 2 {
-                    if let Some(mut entry) = active_entry.take() {
-                        entry.value = entry.value.trim().to_string();
+                    if let Some(entry) = active_entry.take() {
                         metadata.push(entry);
                     }
                     metadata_depth = 0;
@@ -719,7 +738,15 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     metadata_depth -= 1;
                     if metadata_depth == 0 {
                         if let Some(mut entry) = active_entry.take() {
-                            entry.value = entry.value.trim().to_string();
+                            // NO2-10: metadata values are preserved
+                            // verbatim, not trimmed — except CR/LF at the
+                            // edges, which is pretty-printing/line-ending
+                            // noise (XML line-ending normalization), not
+                            // content. Spaces/tabs stay.
+                            entry.value = entry
+                                .value
+                                .trim_matches(|c| c == '\r' || c == '\n')
+                                .to_string();
                             if active_entry_has_nested {
                                 if let Some(raw_el) =
                                     active_entry_start.and_then(|s| raw_xml.get(s..pos_after))
@@ -757,8 +784,34 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
                     "OPF XML parse error: {err}"
                 )))
             }
-            // Comments, PIs, and DocType declarations outside raw-captured
-            // sections (spine/guide/extra_sections) are intentionally ignored.
+            Ok(Event::Comment(_)) | Ok(Event::PI(_)) | Ok(Event::DocType(_)) => {
+                // NO2-10: preserve comments/PIs/DocType outside the
+                // raw-captured sections. Inside metadata/manifest entries
+                // they remain part of nested raw XML only; at package
+                // level they join extra sections (relative order among
+                // themselves preserved, emitted after guide), before the
+                // root they stay in the prolog, after it in the epilog.
+                let pos_after = reader.buffer_position() as usize;
+                let in_raw_span = spine_span.is_some()
+                    || guide_span.is_some()
+                    || extra_section_span.is_some()
+                    || manifest_unknown_span.is_some();
+                if !in_raw_span && !in_metadata && !in_manifest {
+                    if let Some(slice) = raw_xml.get(pos_before..pos_after) {
+                        let raw = slice.trim_start_matches('\u{feff}').trim().to_string();
+                        if !raw.is_empty() {
+                            track_raw_bytes(&mut raw_section_bytes, &raw, "comment/PI")?;
+                            if root_closed {
+                                epilog_raw.push(raw);
+                            } else if open_elements.is_empty() {
+                                prolog_raw.push(raw);
+                            } else if open_elements.len() == 1 {
+                                extra_sections_raw.push(format!("  {raw}"));
+                            }
+                        }
+                    }
+                }
+            }
             _ => {}
         }
         buf.clear();
@@ -801,6 +854,7 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
         raw_version,
         package_attrs,
         metadata_attrs,
+        manifest_attrs,
         metadata,
         manifest,
         spine_raw,
@@ -809,6 +863,8 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
         manifest_extra_attrs,
         extra_sections_raw,
         manifest_unknown_raw,
+        prolog_raw,
+        epilog_raw,
         next_uid,
     })
 }
@@ -816,6 +872,11 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
 pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
     let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), ' ', 2);
     writer.write_event(Event::Decl(BytesDecl::new("1.0", Some("utf-8"), None)))?;
+    for raw in &doc.prolog_raw {
+        validate_xml10_text("OPF prolog", raw)?;
+        writer.get_mut().write_all(b"\n")?;
+        writer.get_mut().write_all(raw.as_bytes())?;
+    }
 
     let mut pkg = BytesStart::new("package");
     for (k, v) in &doc.package_attrs {
@@ -878,7 +939,17 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
     }
     writer.write_event(Event::End(BytesEnd::new("metadata")))?;
 
-    writer.write_event(Event::Start(BytesStart::new("manifest")))?;
+    let mut manifest_open = BytesStart::new("manifest");
+    for (k, v) in &doc.manifest_attrs {
+        if !crate::types::is_valid_xml_qname(k) {
+            return Err(EpubError::invalid_opf(format!(
+                "Invalid XML attribute name '{k}' on <manifest>"
+            )));
+        }
+        validate_xml10_text(&format!("attribute '{k}' on <manifest>"), v)?;
+        manifest_open.push_attribute((k.as_str(), v.as_str()));
+    }
+    writer.write_event(Event::Start(manifest_open))?;
     let mut manifest_id_counts: BTreeMap<&str, usize> = BTreeMap::new();
     for item in &doc.manifest {
         validate_xml10_text("manifest item id", &item.id)?;
@@ -936,6 +1007,11 @@ pub fn serialize_opf_document(doc: &OpfDocument) -> Result<Vec<u8>> {
         out.push('\n');
     }
     out.push_str("</package>\n");
+    for raw in &doc.epilog_raw {
+        validate_xml10_text("OPF epilog", raw)?;
+        out.push_str(raw);
+        out.push('\n');
+    }
     Ok(out.into_bytes())
 }
 
@@ -1038,4 +1114,37 @@ fn make_meta_entry(
         value: String::new(),
         attrs,
     }
+}
+
+/// Current UTC time as `YYYY-MM-DDTHH:MM:SSZ`, std-only (NO2-12: chrono
+/// was unmaintained and used for exactly this one timestamp).
+pub fn utc_now_iso8601() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    format_utc_iso8601(secs)
+}
+
+/// Formats Unix seconds as UTC ISO-8601 (civil-from-days algorithm).
+pub fn format_utc_iso8601(unix_secs: i64) -> String {
+    let days = unix_secs.div_euclid(86_400);
+    let secs_of_day = unix_secs.rem_euclid(86_400);
+    let (hour, minute, second) = (
+        secs_of_day / 3600,
+        (secs_of_day % 3600) / 60,
+        secs_of_day % 60,
+    );
+    // Howard Hinnant's civil_from_days, epoch shifted to 0000-03-01.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { y + 1 } else { y };
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }

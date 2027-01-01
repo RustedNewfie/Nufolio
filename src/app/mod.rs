@@ -2,10 +2,16 @@ mod console;
 mod dialogs;
 mod flags;
 mod theme;
+mod workers;
 
 pub use console::{log_line_color, LogKind, LogLine};
 pub use dialogs::{made_with_layout_job, made_with_layout_job_themed, ABOUT_HEART_COLOR};
 pub use theme::{eink_visuals, load_app_icon_data, DEFAULT_APP_ICON_BYTES};
+use workers::{
+    build_metadata_tags_rows, metadata_row_height, ActiveInventory, ActiveOpen, ActiveSave,
+    ActiveTextField, MetadataTagsRow, PendingPreviewDecode, PreviewDecodeWorker, SaveProgress,
+    ThumbnailWorker,
+};
 
 #[cfg(target_os = "macos")]
 use crate::menu;
@@ -15,19 +21,18 @@ use crate::{
     i18n,
     metadata::has_invalid_xml10_char,
     types::{
-        format_bytes, load_saved_prefs_with_warning, metadata_attr_label, metadata_attr_value_hint,
-        metadata_entry_label, metadata_entry_raw_label, metadata_value_hint, ImageAsset, MetaKind,
-        Prefs, SaveReport, ValidationIssue, APP_NAME, APP_SHORT_NAME,
+        format_bytes, load_saved_prefs_with_warning, ImageAsset, MetaKind, Prefs, ValidationIssue,
+        APP_NAME, APP_SHORT_NAME,
     },
 };
 use eframe::egui;
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc::{self, Receiver, Sender, TryRecvError},
-        Arc, Condvar, Mutex,
+        mpsc::{self, TryRecvError},
+        Arc,
     },
     time::Duration,
 };
@@ -66,560 +71,6 @@ enum TopModal {
     Validation,
     Saving,
     Opening,
-}
-
-struct SaveProgress {
-    done: AtomicUsize,
-    total: AtomicUsize,
-    cancel: AtomicBool,
-}
-
-struct ActiveSave {
-    progress: Arc<SaveProgress>,
-    rx: Receiver<EpubResult<(EpubBook, SaveReport)>>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-
-impl ActiveSave {
-    fn take_and_join(&mut self) {
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-impl Drop for ActiveSave {
-    fn drop(&mut self) {
-        self.progress.cancel.store(true, Ordering::Relaxed);
-        self.take_and_join();
-    }
-}
-
-type OpenResult = EpubResult<(EpubBook, Vec<ImageAsset>, Vec<crate::epub::BookWarning>)>;
-
-/// Background book open + image inventory (NO2-01): opening and the
-/// inventory scan never run on the UI thread.
-struct ActiveOpen {
-    path: PathBuf,
-    extra_instances: Vec<PathBuf>,
-    cancel: Arc<AtomicBool>,
-    rx: Receiver<OpenResult>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Drop for ActiveOpen {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-        // Detach rather than join: a pathological archive must not hang
-        // shutdown (NO2-08); the worker only owns its own book/clone.
-        let _ = self.thread.take();
-    }
-}
-
-struct ActiveInventory {
-    rx: Receiver<(u64, Vec<ImageAsset>, Vec<crate::epub::BookWarning>)>,
-}
-
-#[derive(Clone, PartialEq, Eq, Debug)]
-enum ActiveTextField {
-    TagsValue { uid: u64 },
-    TagsAttr { uid: u64, attr: String },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct MetadataTagsAttrRow {
-    /// Raw attribute name (`opf:role`), shown as the hover tooltip.
-    name: String,
-    /// Sigil-style human-readable localized label (`Role`).
-    label: String,
-    value: String,
-    /// Human-readable annotation for the raw value (`aut` -> "Author").
-    value_hint: Option<&'static str>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct MetadataTagsRow {
-    uid: u64,
-    /// Sigil-style human-readable localized label (`Title`).
-    label: String,
-    /// Raw tag (`dc:title`, `meta[calibre:title_sort]`), hover tooltip.
-    raw_label: String,
-    value: String,
-    /// Human-readable annotation for the raw value (`pl` -> "Polish").
-    value_hint: Option<&'static str>,
-    is_content: bool,
-    attrs: Vec<MetadataTagsAttrRow>,
-}
-
-/// Deterministic rendered height of one metadata row (NO2-04
-/// virtualization): frame margins 10+10, primary row 34, each attribute
-/// row 8 spacing + 34, invalid-XML labels 8 spacing + ~18, plus the 1px
-/// hairline separator above every row after the first.
-fn metadata_row_height(idx: usize, row: &MetadataTagsRow) -> f32 {
-    let mut height = 20.0 + 34.0;
-    if has_invalid_xml10_char(&row.value) {
-        height += 8.0 + 18.0;
-    }
-    for attr in &row.attrs {
-        height += 8.0 + 34.0;
-        if has_invalid_xml10_char(&attr.value) {
-            height += 8.0 + 18.0;
-        }
-    }
-    if idx > 0 {
-        height += 1.0;
-    }
-    height
-}
-
-fn build_metadata_tags_rows(book: &EpubBook, tr: &i18n::Translations) -> Vec<MetadataTagsRow> {
-    book.opf()
-        .metadata
-        .iter()
-        .map(|entry| {
-            let is_content = entry.kind == MetaKind::Meta && entry.attrs.contains_key("content");
-            let value = if is_content {
-                entry.attrs.get("content").cloned().unwrap_or_default()
-            } else {
-                entry.value.clone()
-            };
-            let attrs: Vec<MetadataTagsAttrRow> = entry
-                .attrs
-                .iter()
-                .filter(|(k, _)| !matches!(k.as_str(), "name" | "content" | "property"))
-                .map(|(k, v)| MetadataTagsAttrRow {
-                    label: metadata_attr_label(k, v, tr),
-                    value_hint: metadata_attr_value_hint(k, v),
-                    name: k.clone(),
-                    value: v.clone(),
-                })
-                .collect();
-            MetadataTagsRow {
-                uid: entry.uid,
-                label: metadata_entry_label(entry, tr),
-                raw_label: metadata_entry_raw_label(entry),
-                value_hint: metadata_value_hint(entry, &value),
-                value,
-                is_content,
-                attrs,
-            }
-        })
-        .collect()
-}
-
-struct PendingPreviewDecode {
-    path: String,
-    generation: u64,
-    cancel: Arc<AtomicBool>,
-}
-
-enum JobSource {
-    /// Entry handle into a shared book snapshot (NO2-01): the worker
-    /// decompresses, the UI thread never materializes entry bytes.
-    Book(Arc<EpubBook>),
-    #[cfg(test)]
-    Bytes(Vec<u8>),
-}
-
-impl JobSource {
-    fn read(&self, path: &str) -> Result<Vec<u8>, String> {
-        match self {
-            Self::Book(book) => book
-                .read_entry(path)
-                .map_err(|e| e.to_string())?
-                .ok_or_else(|| format!("entry not found: {path}")),
-            #[cfg(test)]
-            Self::Bytes(bytes) => Ok(bytes.clone()),
-        }
-    }
-}
-
-struct PreviewDecodeJob {
-    generation: u64,
-    path: String,
-    source: JobSource,
-    ctx: egui::Context,
-    cancel: Arc<AtomicBool>,
-}
-
-#[derive(Default)]
-struct PreviewWorkerShared {
-    next_job: Option<PreviewDecodeJob>,
-    shutdown: bool,
-}
-
-type PreviewDecodeResult = (u64, String, Result<egui::ColorImage, String>);
-
-struct PreviewDecodeWorker {
-    shared: Arc<(Mutex<PreviewWorkerShared>, Condvar)>,
-    result_tx: Sender<PreviewDecodeResult>,
-    result_rx: Receiver<PreviewDecodeResult>,
-    next_generation: u64,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-
-impl PreviewDecodeWorker {
-    fn new() -> Self {
-        let (result_tx, result_rx) = mpsc::channel();
-        Self {
-            shared: Arc::new((Mutex::new(PreviewWorkerShared::default()), Condvar::new())),
-            result_tx,
-            result_rx,
-            next_generation: 0,
-            thread: None,
-        }
-    }
-
-    fn ensure_started(&mut self) {
-        if self.thread.is_some() {
-            return;
-        }
-        let shared = Arc::clone(&self.shared);
-        let tx = self.result_tx.clone();
-        match std::thread::Builder::new()
-            .name("nufolio-preview".into())
-            .spawn(move || loop {
-                let job = {
-                    let (lock, cvar) = &*shared;
-                    let mut state = match lock.lock() {
-                        Ok(guard) => guard,
-                        Err(poisoned) => poisoned.into_inner(),
-                    };
-                    while !state.shutdown && state.next_job.is_none() {
-                        state = match cvar.wait(state) {
-                            Ok(guard) => guard,
-                            Err(poisoned) => poisoned.into_inner(),
-                        };
-                    }
-                    if state.shutdown {
-                        return;
-                    }
-                    state.next_job.take()
-                };
-                let Some(job) = job else {
-                    continue;
-                };
-                if job.cancel.load(Ordering::Relaxed) {
-                    continue;
-                }
-                let decode_result = job
-                    .source
-                    .read(&job.path)
-                    .and_then(|bytes| decode_preview_color_image(&bytes, &job.cancel));
-                if !job.cancel.load(Ordering::Relaxed) {
-                    let _ = tx.send((job.generation, job.path, decode_result));
-                    job.ctx.request_repaint();
-                }
-            }) {
-            Ok(handle) => self.thread = Some(handle),
-            Err(err) => eprintln!("nufolio: failed to spawn preview worker thread: {err}"),
-        }
-    }
-
-    fn submit(
-        &mut self,
-        path: String,
-        book: Arc<EpubBook>,
-        ctx: egui::Context,
-    ) -> PendingPreviewDecode {
-        self.submit_source(path, JobSource::Book(book), ctx)
-    }
-
-    #[cfg(test)]
-    fn submit_bytes(
-        &mut self,
-        path: String,
-        bytes: Vec<u8>,
-        ctx: egui::Context,
-    ) -> PendingPreviewDecode {
-        self.submit_source(path, JobSource::Bytes(bytes), ctx)
-    }
-
-    fn submit_source(
-        &mut self,
-        path: String,
-        source: JobSource,
-        ctx: egui::Context,
-    ) -> PendingPreviewDecode {
-        self.ensure_started();
-        self.next_generation = self.next_generation.wrapping_add(1).max(1);
-        let generation = self.next_generation;
-        let cancel = Arc::new(AtomicBool::new(false));
-        let job = PreviewDecodeJob {
-            generation,
-            path: path.clone(),
-            source,
-            ctx,
-            cancel: Arc::clone(&cancel),
-        };
-        let (lock, cvar) = &*self.shared;
-        let mut state = match lock.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if let Some(prev) = state.next_job.replace(job) {
-            prev.cancel.store(true, Ordering::Relaxed);
-        }
-        cvar.notify_one();
-        PendingPreviewDecode {
-            path,
-            generation,
-            cancel,
-        }
-    }
-}
-
-impl Drop for PreviewDecodeWorker {
-    fn drop(&mut self) {
-        {
-            let (lock, cvar) = &*self.shared;
-            let mut state = match lock.lock() {
-                Ok(guard) => guard,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            state.shutdown = true;
-            if let Some(pending) = state.next_job.take() {
-                pending.cancel.store(true, Ordering::Relaxed);
-            }
-            cvar.notify_all();
-        }
-        // Detach instead of joining (NO2-08): a decode already in flight
-        // cannot be interrupted, and joining would hang shutdown on it.
-        // The worker owns only Arc-shared state and its result send is
-        // ignored once the receiver is gone.
-        let _ = self.thread.take();
-    }
-}
-
-fn decode_preview_color_image(
-    bytes: &[u8],
-    cancel: &AtomicBool,
-) -> Result<egui::ColorImage, String> {
-    const MAX_PREVIEW_TEXTURE_DIM: u32 = 2048;
-    if cancel.load(Ordering::Relaxed) {
-        return Err("cancelled".to_string());
-    }
-    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?;
-    if cancel.load(Ordering::Relaxed) {
-        return Err("cancelled".to_string());
-    }
-    let mut reader = reader;
-    reader.limits(crate::cover::preview_image_limits());
-    let decoded = reader.decode().map_err(|e| e.to_string())?;
-    if cancel.load(Ordering::Relaxed) {
-        return Err("cancelled".to_string());
-    }
-    let preview = if decoded.width() > MAX_PREVIEW_TEXTURE_DIM
-        || decoded.height() > MAX_PREVIEW_TEXTURE_DIM
-    {
-        decoded.thumbnail(MAX_PREVIEW_TEXTURE_DIM, MAX_PREVIEW_TEXTURE_DIM)
-    } else {
-        decoded
-    };
-    if cancel.load(Ordering::Relaxed) {
-        return Err("cancelled".to_string());
-    }
-    let rgba = preview.to_rgba8();
-    let size = [rgba.width() as usize, rgba.height() as usize];
-    Ok(egui::ColorImage::from_rgba_unmultiplied(
-        size,
-        rgba.as_raw(),
-    ))
-}
-
-type ThumbnailDecodeResult = (u64, String, Option<egui::ColorImage>);
-
-struct ThumbnailJob {
-    epoch: u64,
-    path: String,
-    source: JobSource,
-    size_bytes: usize,
-    ctx: egui::Context,
-}
-
-#[derive(Default)]
-struct ThumbnailWorkerShared {
-    epoch: u64,
-    queue: VecDeque<ThumbnailJob>,
-    queued_bytes: usize,
-    shutdown: bool,
-}
-
-/// Bounded single-thread background thumbnail decoder for the image inventory cards.
-struct ThumbnailWorker {
-    shared: Arc<(Mutex<ThumbnailWorkerShared>, Condvar)>,
-    result_tx: Sender<ThumbnailDecodeResult>,
-    result_rx: Receiver<ThumbnailDecodeResult>,
-    epoch: u64,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-
-impl ThumbnailWorker {
-    fn new() -> Self {
-        let (result_tx, result_rx) = mpsc::channel();
-        Self {
-            shared: Arc::new((Mutex::new(ThumbnailWorkerShared::default()), Condvar::new())),
-            result_tx,
-            result_rx,
-            epoch: 0,
-            thread: None,
-        }
-    }
-
-    fn ensure_started(&mut self) {
-        if self.thread.is_some() {
-            return;
-        }
-        let shared = Arc::clone(&self.shared);
-        let tx = self.result_tx.clone();
-        match std::thread::Builder::new()
-            .name("nufolio-thumbs".into())
-            .spawn(move || loop {
-                let (job, current_epoch) = {
-                    let (lock, cvar) = &*shared;
-                    let mut state = match lock.lock() {
-                        Ok(guard) => guard,
-                        Err(poisoned) => poisoned.into_inner(),
-                    };
-                    while !state.shutdown && state.queue.is_empty() {
-                        state = match cvar.wait(state) {
-                            Ok(guard) => guard,
-                            Err(poisoned) => poisoned.into_inner(),
-                        };
-                    }
-                    if state.shutdown {
-                        return;
-                    }
-                    let popped = state.queue.pop_front();
-                    if let Some(ref j) = popped {
-                        state.queued_bytes = state.queued_bytes.saturating_sub(j.size_bytes);
-                    }
-                    (popped, state.epoch)
-                };
-                let Some(job) = job else {
-                    continue;
-                };
-                if job.epoch != current_epoch {
-                    continue;
-                }
-                let decoded = job
-                    .source
-                    .read(&job.path)
-                    .ok()
-                    .and_then(|bytes| decode_thumbnail_color_image(&bytes));
-                let _ = tx.send((job.epoch, job.path, decoded));
-                job.ctx.request_repaint();
-            }) {
-            Ok(handle) => self.thread = Some(handle),
-            Err(err) => eprintln!("nufolio: failed to spawn thumbnail worker thread: {err}"),
-        }
-    }
-
-    fn queued_bytes(&self) -> usize {
-        let (lock, _) = &*self.shared;
-        let state = match lock.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        state.queued_bytes
-    }
-
-    fn submit(&mut self, path: String, book: Arc<EpubBook>, size_bytes: usize, ctx: egui::Context) {
-        self.submit_source(path, JobSource::Book(book), size_bytes, ctx)
-    }
-
-    #[cfg(test)]
-    fn submit_bytes(&mut self, path: String, bytes: Vec<u8>, ctx: egui::Context) {
-        let size = bytes.len();
-        self.submit_source(path, JobSource::Bytes(bytes), size, ctx)
-    }
-
-    fn submit_source(
-        &mut self,
-        path: String,
-        source: JobSource,
-        size_bytes: usize,
-        ctx: egui::Context,
-    ) {
-        self.ensure_started();
-        let (lock, cvar) = &*self.shared;
-        let mut state = match lock.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        state.queued_bytes = state.queued_bytes.saturating_add(size_bytes);
-        state.queue.push_back(ThumbnailJob {
-            epoch: self.epoch,
-            path,
-            source,
-            size_bytes,
-            ctx,
-        });
-        cvar.notify_one();
-    }
-
-    fn reset(&mut self) {
-        self.epoch = self.epoch.wrapping_add(1);
-        let (lock, _) = &*self.shared;
-        let mut state = match lock.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        state.epoch = self.epoch;
-        state.queue.clear();
-        state.queued_bytes = 0;
-    }
-}
-
-impl Drop for ThumbnailWorker {
-    fn drop(&mut self) {
-        {
-            let (lock, cvar) = &*self.shared;
-            let mut state = match lock.lock() {
-                Ok(guard) => guard,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            state.shutdown = true;
-            state.queue.clear();
-            state.queued_bytes = 0;
-            cvar.notify_all();
-        }
-        // Detach instead of joining (NO2-08), see PreviewDecodeWorker.
-        let _ = self.thread.take();
-    }
-}
-
-fn decode_thumbnail_color_image(bytes: &[u8]) -> Option<egui::ColorImage> {
-    const MAX_THUMB_DIM: u32 = 96;
-    // Header-only dimension check first (NO2-08): reject pathological
-    // dimensions before any pixel allocation, then decode under the
-    // tighter thumbnail allocation cap.
-    let mut probe = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?;
-    probe.limits(crate::cover::thumbnail_image_limits());
-    let (width, height) = probe.into_dimensions().ok()?;
-    if u64::from(width) * u64::from(height) > 8 * 1024 * 1024 {
-        return None;
-    }
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?;
-    reader.limits(crate::cover::thumbnail_image_limits());
-    let decoded = reader.decode().ok()?;
-    let thumb = if decoded.width() > MAX_THUMB_DIM || decoded.height() > MAX_THUMB_DIM {
-        decoded.thumbnail(MAX_THUMB_DIM, MAX_THUMB_DIM)
-    } else {
-        decoded
-    };
-    let rgba = thumb.to_rgba8();
-    let size = [rgba.width() as usize, rgba.height() as usize];
-    Some(egui::ColorImage::from_rgba_unmultiplied(
-        size,
-        rgba.as_raw(),
-    ))
 }
 
 /// Returns localized safety warnings shown before deleting an image (NO-08).
@@ -807,10 +258,10 @@ impl App {
         #[cfg(target_os = "macos")]
         let native_menu = menu::setup_macos_menu(&cc.egui_ctx, lang.tr());
         let mut log = Vec::new();
-        if let Some(warn) = prefs_warning {
+        if let Some(detail) = prefs_warning {
             log.push(LogLine {
                 kind: LogKind::Warning,
-                message: warn,
+                message: i18n::fill(lang.tr().log_prefs_failed, &[("detail", &detail)]),
             });
         }
 
@@ -1440,7 +891,7 @@ impl App {
     fn pick_add_image(&mut self) {
         let Some(path) = rfd::FileDialog::new()
             .add_filter(
-                "Images",
+                self.lang.tr().label_images_filter,
                 &["png", "jpg", "jpeg", "webp", "gif", "svg", "svgz", "avif"],
             )
             .pick_file()
@@ -4068,6 +3519,7 @@ impl eframe::App for App {
 mod tests {
     use super::*;
     use crate::epub::write_max_compressed_epub;
+    use crate::types::SaveReport;
     use std::collections::BTreeMap;
 
     fn test_app() -> App {

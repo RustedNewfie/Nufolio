@@ -86,6 +86,7 @@ fn roundtrips_settings_cfg_prefs_and_theme_aliases() {
         language: Some(nufolio_epub_editor::i18n::Language::Pl),
         auto_update_modified: false,
         write_epub2_cover_meta: true,
+        ..Default::default()
     };
     let text = serialize_prefs(&prefs);
     assert_eq!(parse_prefs(&text), prefs);

@@ -424,7 +424,7 @@ fn external_real_world_epub_corpus_roundtrips_non_destructively() {
     let prefs = Prefs {
         auto_update_modified: false,
         write_epub2_cover_meta: false,
-        ..Prefs::default()
+        ..Default::default()
     };
 
     let mut failures = Vec::new();
@@ -499,7 +499,7 @@ fn bundled_corpus_fixtures_roundtrip_with_metadata_edit() {
     let prefs = Prefs {
         auto_update_modified: false,
         write_epub2_cover_meta: false,
-        ..Prefs::default()
+        ..Default::default()
     };
 
     let export_dir = std::env::var_os("NUFOLIO_EXPORT_SAVED_DIR").map(PathBuf::from);

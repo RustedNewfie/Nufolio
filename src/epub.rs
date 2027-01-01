@@ -20,7 +20,6 @@ use std::{
     fs::{self, File},
     io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    time::SystemTime,
 };
 use tempfile::NamedTempFile;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
@@ -129,13 +128,56 @@ impl std::fmt::Display for BookWarning {
     }
 }
 
+/// Removes directories created for a save target when the save does not
+/// complete (NO2-15). Only empty directories are removed (`remove_dir`
+/// fails on non-empty), deepest first.
+struct CreatedDirsGuard {
+    dirs: Vec<PathBuf>,
+    armed: bool,
+}
+
+impl CreatedDirsGuard {
+    fn for_parent(parent: &Path) -> Self {
+        let mut dirs = Vec::new();
+        let mut current = Some(parent);
+        while let Some(dir) = current {
+            if dir.exists() {
+                break;
+            }
+            dirs.push(dir.to_path_buf());
+            current = dir.parent().filter(|p| !p.as_os_str().is_empty());
+        }
+        Self { dirs, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for CreatedDirsGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            for dir in &self.dirs {
+                // Retry briefly: on Windows a just-closed temp file can
+                // keep its directory busy for a moment.
+                for _ in 0..5 {
+                    if fs::remove_dir(dir).is_ok() || !dir.exists() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        }
+    }
+}
+
 /// On-disk identity captured at open/save for external-change detection
 /// (NO-01 / RV-16): byte length + mtime + dual independent 64-bit hashes
 /// (128-bit digest) with zero extra dependencies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct SourceFingerprint {
     len: u64,
-    modified: Option<SystemTime>,
     hash: (u64, u64),
 }
 
@@ -152,7 +194,17 @@ impl Digest128 {
         }
     }
     fn update(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
+        // 8-byte lanes (NO2-15): the byte-wise loop was the slowest part
+        // of open/save fingerprinting on large books. Hash values are
+        // session-local (open/save comparison), so the change is safe.
+        let (chunks, remainder) = bytes.as_chunks::<8>();
+        for chunk in chunks {
+            let lane = u64::from_le_bytes(*chunk);
+            self.a = (self.a ^ lane).wrapping_mul(0x0000_0100_0000_01b3);
+            self.b = (self.b.rotate_left(7) ^ lane.wrapping_mul(0xbf58_476d_1ce4_e5b9))
+                .wrapping_mul(0x94d0_49bb_1331_11eb);
+        }
+        for &byte in remainder {
             self.a ^= u64::from(byte);
             self.a = self.a.wrapping_mul(0x0000_0100_0000_01b3);
             self.b = self.b.rotate_left(7) ^ u64::from(byte).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -948,7 +1000,6 @@ impl EpubBook {
         };
         let fingerprint = SourceFingerprint {
             len: copied_bytes,
-            modified: meta.modified().ok(),
             hash,
         };
         let backing = Arc::new(backing);
@@ -1545,15 +1596,16 @@ impl EpubBook {
             .filter(|p| !p.as_os_str().is_empty())
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
-        let parent_existed = parent_dir.exists();
+        // NO2-15: remember which ancestors we create so a cancelled or
+        // failed save removes them again (only while still empty)
+        // instead of leaving stray directories behind. The guard drops
+        // after `tmp`, so the temp file is gone before removal.
+        let mut created_dirs_guard = CreatedDirsGuard::for_parent(&parent_dir);
         fs::create_dir_all(&parent_dir)?;
 
         let mut tmp = match NamedTempFile::new_in(&parent_dir) {
             Ok(t) => t,
             Err(e) => {
-                if !parent_existed {
-                    let _ = fs::remove_dir(&parent_dir);
-                }
                 return Err(EpubError::SaveFailed {
                     detail: format!(
                         "Unable to create temp file in {}: {e}",
@@ -1607,11 +1659,9 @@ impl EpubBook {
             .map_err(|e| EpubError::SaveFailed {
                 detail: format!("Atomic save failed: {}", e.error),
             })?;
+        created_dirs_guard.disarm();
         sync_parent_dir(&parent_dir);
 
-        let modified = fs::metadata(&resolved_target)
-            .ok()
-            .and_then(|m| m.modified().ok());
         self.opf = Arc::new(staged_opf);
         // Lazy entries keep referencing the immutable backing snapshot,
         // so undo snapshots stay valid across saves (NO-04).
@@ -1625,7 +1675,6 @@ impl EpubBook {
         self.edit_revision = self.edit_revision.wrapping_add(1);
         self.fingerprint = Some(SourceFingerprint {
             len: saved_bytes,
-            modified,
             hash,
         });
         self.warnings.retain(|w| *w != BookWarning::MissingMimetype);
@@ -1808,7 +1857,27 @@ pub fn write_max_compressed_epub<W: Write + std::io::Seek>(
     writer: W,
     entries: &BTreeMap<String, Vec<u8>>,
 ) -> Result<usize> {
-    write_max_compressed_epub_with_override(writer, entries, None)
+    let mut zip = ZipWriter::new(BufWriter::new(writer));
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    zip.start_file("mimetype", stored)?;
+    zip.write_all(MIMETYPE_BYTES)?;
+    let mut seen_lower: BTreeSet<String> = BTreeSet::new();
+    let mut total_bytes = 0u64;
+    let mut count = 1usize;
+    for (path, data) in entries {
+        if path == "mimetype" {
+            continue;
+        }
+        validate_zip_entry_header(path, count, &mut seen_lower)?;
+        // Size pre-check before writing any bytes (NO2-05).
+        track_zip_entry_bytes(path, data.len() as u64, &mut total_bytes)?;
+        zip.start_file(path, entry_options(path))?;
+        zip.write_all(data)?;
+        count += 1;
+    }
+    let mut buf = zip.finish()?;
+    buf.flush()?;
+    Ok(count)
 }
 
 fn validate_zip_entry_header(
@@ -1875,76 +1944,6 @@ fn uri_scheme(href: &str) -> Option<&str> {
     } else {
         None
     }
-}
-
-fn write_max_compressed_epub_with_override<W: Write + std::io::Seek>(
-    writer: W,
-    entries: &BTreeMap<String, Vec<u8>>,
-    override_entry: Option<(&str, &[u8])>,
-) -> Result<usize> {
-    let mut zip = ZipWriter::new(BufWriter::new(writer));
-
-    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-    zip.start_file("mimetype", stored)?;
-    zip.write_all(MIMETYPE_BYTES)?;
-
-    let mut seen_lower: BTreeSet<String> = BTreeSet::new();
-    let mut wrote_override = false;
-    let mut total_bytes = 0u64;
-    let mut count = 1usize;
-
-    let write_one = |zip: &mut ZipWriter<BufWriter<W>>,
-                     seen_lower: &mut BTreeSet<String>,
-                     total_bytes: &mut u64,
-                     count: &mut usize,
-                     path: &str,
-                     data: &[u8]|
-     -> Result<()> {
-        if path == "mimetype" {
-            return Ok(());
-        }
-        validate_zip_entry_header(path, *count, seen_lower)?;
-        track_zip_entry_bytes(path, data.len() as u64, total_bytes)?;
-        zip.start_file(path, entry_options(path))?;
-        zip.write_all(data)?;
-        *count += 1;
-        Ok(())
-    };
-
-    for (path, data) in entries {
-        let payload: &[u8] = match override_entry {
-            Some((ov_path, ov_data)) if path == ov_path => {
-                wrote_override = true;
-                ov_data
-            }
-            _ => data.as_slice(),
-        };
-        write_one(
-            &mut zip,
-            &mut seen_lower,
-            &mut total_bytes,
-            &mut count,
-            path,
-            payload,
-        )?;
-    }
-
-    if let Some((ov_path, ov_data)) = override_entry {
-        if !wrote_override {
-            write_one(
-                &mut zip,
-                &mut seen_lower,
-                &mut total_bytes,
-                &mut count,
-                ov_path,
-                ov_data,
-            )?;
-        }
-    }
-
-    let mut buf = zip.finish()?;
-    buf.flush()?;
-    Ok(count)
 }
 
 /// Reads one archive entry with the per-entry cap enforced on actual
@@ -2234,41 +2233,30 @@ const FONT_OBFUSCATION_ALGORITHMS: [&str; 2] = [
 /// (NO2-02). Unreadable/malformed encryption metadata is treated as
 /// protected (fail closed): a book claiming encryption we cannot parse
 /// must not be rewritten blindly.
-fn detect_protection(
-    entries: &EntryMap,
-    archive: &mut ZipArchive<BufReader<File>>,
-) -> BookProtection {
+/// DRM/encryption/font-obfuscation detection over in-memory entries
+/// (NO2-02/NO2-16 parity surface; `EpubBook::open` uses the same logic
+/// against the source archive).
+pub fn detect_book_protection(entries: &BTreeMap<String, Vec<u8>>) -> BookProtection {
     let mut protection = BookProtection {
         has_rights: entries.contains_key("META-INF/rights.xml"),
         ..Default::default()
     };
-    let Some(EntryData::Archive { index, .. }) = entries.get("META-INF/encryption.xml") else {
+    let Some(xml) = entries.get("META-INF/encryption.xml") else {
         return protection;
     };
-    let xml = archive.by_index(*index).and_then(|entry| {
-        read_entry_capped(entry, "META-INF/encryption.xml").map_err(|_| {
-            zip::result::ZipError::Io(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "encryption.xml unreadable",
-            ))
-        })
-    });
-    let Ok(xml) = xml else {
-        protection
-            .encrypted_entries
-            .insert("META-INF/encryption.xml".to_string());
-        return protection;
-    };
-    let text = match decode_xml_text(&xml) {
-        Ok(text) => text,
+    match decode_xml_text(xml) {
+        Ok(text) => parse_encryption_xml(&text, &mut protection),
         Err(_) => {
             protection
                 .encrypted_entries
                 .insert("META-INF/encryption.xml".to_string());
-            return protection;
         }
-    };
-    let mut reader = Reader::from_str(&text);
+    }
+    protection
+}
+
+fn parse_encryption_xml(text: &str, protection: &mut BookProtection) {
+    let mut reader = Reader::from_str(text);
     let mut buf = Vec::new();
     let mut current_algorithm: Option<String> = None;
     loop {
@@ -2317,6 +2305,41 @@ fn detect_protection(
             _ => {}
         }
         buf.clear();
+    }
+}
+
+fn detect_protection(
+    entries: &EntryMap,
+    archive: &mut ZipArchive<BufReader<File>>,
+) -> BookProtection {
+    let mut protection = BookProtection {
+        has_rights: entries.contains_key("META-INF/rights.xml"),
+        ..Default::default()
+    };
+    let Some(EntryData::Archive { index, .. }) = entries.get("META-INF/encryption.xml") else {
+        return protection;
+    };
+    let xml = archive.by_index(*index).and_then(|entry| {
+        read_entry_capped(entry, "META-INF/encryption.xml").map_err(|_| {
+            zip::result::ZipError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "encryption.xml unreadable",
+            ))
+        })
+    });
+    let Ok(xml) = xml else {
+        protection
+            .encrypted_entries
+            .insert("META-INF/encryption.xml".to_string());
+        return protection;
+    };
+    match decode_xml_text(&xml) {
+        Ok(text) => parse_encryption_xml(&text, &mut protection),
+        Err(_) => {
+            protection
+                .encrypted_entries
+                .insert("META-INF/encryption.xml".to_string());
+        }
     }
     protection
 }

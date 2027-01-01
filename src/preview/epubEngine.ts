@@ -38,6 +38,8 @@ export interface OpfDocument {
   version: EpubVersion;
   packageAttrs: Record<string, string>;
   metadataAttrs: Record<string, string>;
+  /** Attributes on <manifest> itself, preserved (NO2-10). */
+  manifestAttrs?: Record<string, string>;
   metadata: MetaEntry[];
   manifest: ManifestItem[];
   spineRaw: string;
@@ -912,7 +914,7 @@ export function setSeriesInfo(
 }
 
 export function touchModifiedNow(opf: OpfDocument): OpfDocument {
-  const iso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const iso = formatUtcIso8601(Math.floor(Date.now() / 1000));
   if (opf.version === '2.0') return opf;
   return setMetaProperty(opf, 'dcterms:modified', iso);
 }
@@ -1034,7 +1036,12 @@ export function parseOpfXml(xmlText: string): OpfDocument {
               : 'other';
       const uid = nextUid++;
       const hasNested = child.children.length > 0;
-      const value = hasNested ? flattenElementText(child) : (child.textContent ?? '').trim();
+      // NO2-10: metadata values preserved verbatim, not trimmed —
+      // except CR/LF at the edges (pretty-printing/line endings).
+      const value = (hasNested ? flattenElementText(child) : (child.textContent ?? '')).replace(
+        /^[\r\n]+|[\r\n]+$/g,
+        '',
+      );
       if (hasNested) {
         nestedMetaXml[uid] = {
           value,
@@ -1055,6 +1062,12 @@ export function parseOpfXml(xmlText: string): OpfDocument {
     metadataAttrs['xmlns:dc'] = 'http://purl.org/dc/elements/1.1/';
   }
 
+  const manifestAttrs: Record<string, string> = {};
+  if (manifestEl) {
+    for (const attr of Array.from(manifestEl.attributes)) {
+      manifestAttrs[attr.name] = attr.value;
+    }
+  }
   const manifest: ManifestItem[] = [];
   if (manifestEl) {
     for (const item of Array.from(manifestEl.children)) {
@@ -1085,6 +1098,7 @@ export function parseOpfXml(xmlText: string): OpfDocument {
     version,
     packageAttrs,
     metadataAttrs,
+    manifestAttrs: Object.keys(manifestAttrs).length > 0 ? manifestAttrs : undefined,
     metadata,
     manifest,
     spineRaw: serializer.serializeToString(spineEl),
@@ -1139,7 +1153,11 @@ export function serializeOpfXml(opf: OpfDocument): string {
     `  <metadata ${metaAttrs}>`,
     ...metaLines,
     '  </metadata>',
-    '  <manifest>',
+    opf.manifestAttrs && Object.keys(opf.manifestAttrs).length > 0
+      ? `  <manifest ${Object.entries(opf.manifestAttrs)
+          .map(([k, v]) => `${k}="${escapeXml(v)}"`)
+          .join(' ')}>`
+      : '  <manifest>',
     ...manifestLines,
     '  </manifest>',
     `  ${opf.spineRaw}`,
@@ -1152,6 +1170,13 @@ export function serializeOpfXml(opf: OpfDocument): string {
   }
   parts.push('</package>');
   return parts.join('\n');
+}
+
+/** Unix seconds -> UTC ISO-8601, mirroring Rust format_utc_iso8601 (NO2-12/16). */
+export function formatUtcIso8601(unixSecs: number): string {
+  const d = new Date(unixSecs * 1000);
+  const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+  return `${pad(d.getUTCFullYear(), 4)}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}Z`;
 }
 
 export const MAX_ARCHIVE_ENTRIES = 10_000;

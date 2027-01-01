@@ -151,7 +151,7 @@ fn save_to_writes_copy_and_preserves_original_and_manual_timestamp() {
     book.edit_opf(|opf| opf.set_first_dc("dc:title", "Updated Copy Title"));
     let prefs = Prefs {
         auto_update_modified: false,
-        ..Prefs::default()
+        ..Default::default()
     };
     let report = book.save_to(&copy_path, &prefs).unwrap();
     assert_eq!(report.path, copy_path);
