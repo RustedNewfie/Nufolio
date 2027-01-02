@@ -169,3 +169,35 @@ fn is_entry_protected_matches_encrypted_and_obfuscated_paths() {
     assert!(!prot.is_entry_protected("OEBPS/text/ch1.xhtml"));
     assert!(prot.blocks_save());
 }
+
+#[test]
+fn r3_03_protection_handles_case_variants_and_non_canonical_cipher_uris() {
+    use nufolio_epub_editor::epub::detect_book_protection;
+
+    // Case-variant META-INF/rights.xml must still block saves.
+    let (_dir, path, mut rights_book) = fixture(&[(
+        "meta-inf/Rights.XML",
+        b"<rights xmlns=\"http://ns.adobe.com/adept\"/>".to_vec(),
+    )]);
+    assert!(rights_book.protection().has_rights);
+    assert!(matches!(
+        rights_book.save_to(&path, &Prefs::default()),
+        Err(EpubError::ProtectedBook)
+    ));
+
+    // Case-variant META-INF/Encryption.XML with non-canonical CipherReference URIs.
+    let mut entries = BTreeMap::new();
+    entries.insert(
+        "META-INF/Encryption.XML".to_string(),
+        encryption_xml(
+            "http://www.w3.org/2001/04/xmlenc#aes256-cbc",
+            "/OEBPS/Images/../images/./cover.png",
+        ),
+    );
+    let prot = detect_book_protection(&entries);
+    assert!(prot.blocks_save());
+    assert!(prot.is_entry_protected("OEBPS/images/cover.png"));
+    assert!(prot.is_entry_protected("oebps/IMAGES/cover.png"));
+    assert!(prot.is_entry_protected("./OEBPS/Images/../images/cover.png"));
+    assert!(!prot.is_entry_protected("OEBPS/text/ch1.xhtml"));
+}

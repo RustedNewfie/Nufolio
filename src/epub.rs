@@ -9,8 +9,8 @@ use crate::{
     metadata::{decode_xml_text, parse_opf_document, serialize_opf_document, OpfDocument},
     types::{
         checked_resolve_opf_href, is_safe_zip_path, mime_for_image_path, percent_decode_path,
-        resolve_opf_href, ImageAsset, ManifestItem, MetaEntry, MetaKind, Prefs, SaveReport,
-        ValidationIssue,
+        resolve_opf_href, strip_verbatim_prefix, ImageAsset, ManifestItem, MetaEntry, MetaKind,
+        Prefs, SaveReport, ValidationIssue,
     },
 };
 use quick_xml::{events::Event, Reader, XmlVersion};
@@ -82,7 +82,15 @@ impl BookProtection {
         self.has_rights || !self.encrypted_entries.is_empty()
     }
     pub fn is_entry_protected(&self, path: &str) -> bool {
-        self.encrypted_entries.contains(path) || self.obfuscated_fonts.contains(path)
+        let normalized = normalize_encryption_uri(path);
+        let matches_set = |set: &BTreeSet<String>| {
+            set.contains(path)
+                || set.contains(&normalized)
+                || set
+                    .iter()
+                    .any(|entry| entry.eq_ignore_ascii_case(&normalized))
+        };
+        matches_set(&self.encrypted_entries) || matches_set(&self.obfuscated_fonts)
     }
 }
 
@@ -578,16 +586,6 @@ impl EntryMap {
     }
 }
 
-impl FromIterator<(String, EntryData)> for EntryMap {
-    fn from_iter<I: IntoIterator<Item = (String, EntryData)>>(iter: I) -> Self {
-        let mut map = EntryMap::default();
-        for (key, data) in iter {
-            map.insert(key, data);
-        }
-        map
-    }
-}
-
 #[derive(Clone, Debug)]
 struct UndoSnapshot {
     opf: Arc<OpfDocument>,
@@ -643,6 +641,18 @@ impl EpubBook {
     /// UI caches (validation, OPF XML preview) skip per-frame work (RV-14).
     pub(crate) fn edit_revision(&self) -> u64 {
         self.edit_revision
+    }
+    /// Applies post-save state from an undo-less save worker clone while
+    /// keeping `self.undo_stack` intact (R3-01).
+    pub(crate) fn apply_saved_state(&mut self, saved: EpubBook) {
+        self.opf = saved.opf;
+        self.entries = saved.entries;
+        self.source_path = saved.source_path;
+        self.original_size_bytes = saved.original_size_bytes;
+        self.dirty = saved.dirty;
+        self.edit_revision = saved.edit_revision;
+        self.fingerprint = saved.fingerprint;
+        self.warnings = saved.warnings;
     }
     /// Entry metadata index (NO-04): paths and sizes without loading bytes.
     pub fn entry_index(&self) -> Vec<EntryMeta> {
@@ -1233,6 +1243,12 @@ impl EpubBook {
                 image_path.display()
             ))
         })?;
+        if !meta.is_file() {
+            return Err(EpubError::io(format!(
+                "Image path is not a regular file: {}",
+                image_path.display()
+            )));
+        }
         if meta.len() > MAX_ENTRY_UNCOMPRESSED_BYTES {
             return Err(EpubError::TooLarge {
                 detail: format!(
@@ -1257,6 +1273,14 @@ impl EpubBook {
                     image_path.display()
                 ))
             })?;
+        if bytes.len() as u64 > MAX_ENTRY_UNCOMPRESSED_BYTES {
+            return Err(EpubError::TooLarge {
+                detail: format!(
+                    "Image exceeds maximum allowed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes): {}",
+                    image_path.display()
+                ),
+            });
+        }
         let file_name = image_path
             .file_name()
             .and_then(|n| n.to_str())
@@ -1721,12 +1745,17 @@ impl EpubBook {
             } else {
                 data.size()
             };
-            if declared > MAX_ENTRY_UNCOMPRESSED_BYTES
-                || total_bytes.saturating_add(declared) > MAX_TOTAL_UNCOMPRESSED_BYTES
-            {
+            if declared > MAX_ENTRY_UNCOMPRESSED_BYTES {
                 return Err(EpubError::TooLarge {
                     detail: format!(
                         "ZIP entry '{path}' exceeds maximum allowed uncompressed size ({MAX_ENTRY_UNCOMPRESSED_BYTES} bytes)"
+                    ),
+                });
+            }
+            if total_bytes.saturating_add(declared) > MAX_TOTAL_UNCOMPRESSED_BYTES {
+                return Err(EpubError::TooLarge {
+                    detail: format!(
+                        "ZIP archive exceeds maximum allowed total uncompressed size ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes)"
                     ),
                 });
             }
@@ -2081,7 +2110,7 @@ fn resolve_save_target(target_path: &Path) -> PathBuf {
     let mut visited: BTreeSet<PathBuf> = BTreeSet::new();
     for _ in 0..MAX_SYMLINK_DEPTH {
         if let Ok(canonical) = fs::canonicalize(&current) {
-            return canonical;
+            return strip_verbatim_prefix(&canonical);
         }
         // Broken symlink: follow the link text iteratively.
         if let Ok(link) = fs::read_link(&current) {
@@ -2101,7 +2130,7 @@ fn resolve_save_target(target_path: &Path) -> PathBuf {
         }
         if let (Some(parent), Some(name)) = (current.parent(), current.file_name()) {
             if let Ok(canonical_parent) = fs::canonicalize(parent) {
-                return canonical_parent.join(name);
+                return strip_verbatim_prefix(&canonical_parent).join(name);
             }
         }
         return current;
@@ -2265,25 +2294,56 @@ const FONT_OBFUSCATION_ALGORITHMS: [&str; 2] = [
 /// (NO2-02). Unreadable/malformed encryption metadata is treated as
 /// protected (fail closed): a book claiming encryption we cannot parse
 /// must not be rewritten blindly.
+/// Normalizes a `CipherReference` URI or archive path for DRM matching:
+/// trims whitespace, converts `\`, strips leading `/`, percent-decodes,
+/// and collapses `.` / `..` segments.
+fn normalize_encryption_uri(raw: &str) -> String {
+    let trimmed = raw.trim().replace('\\', "/");
+    let stripped = trimmed.trim_start_matches('/');
+    let decoded = percent_decode_path(stripped).unwrap_or_else(|| stripped.to_string());
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in decoded.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    if parts.is_empty() {
+        stripped.to_string()
+    } else {
+        parts.join("/")
+    }
+}
+
+fn populate_protection_from_xml(xml: &[u8], protection: &mut BookProtection, key_name: &str) {
+    match decode_xml_text(xml) {
+        Ok(text) => parse_encryption_xml(&text, protection),
+        Err(_) => {
+            protection.encrypted_entries.insert(key_name.to_string());
+        }
+    }
+}
+
 /// DRM/encryption/font-obfuscation detection over in-memory entries
 /// (NO2-02/NO2-16 parity surface; `EpubBook::open` uses the same logic
 /// against the source archive).
 pub fn detect_book_protection(entries: &BTreeMap<String, Vec<u8>>) -> BookProtection {
     let mut protection = BookProtection {
-        has_rights: entries.contains_key("META-INF/rights.xml"),
+        has_rights: entries
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case("META-INF/rights.xml")),
         ..Default::default()
     };
-    let Some(xml) = entries.get("META-INF/encryption.xml") else {
+    let Some((enc_key, xml)) = entries
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("META-INF/encryption.xml"))
+    else {
         return protection;
     };
-    match decode_xml_text(xml) {
-        Ok(text) => parse_encryption_xml(&text, &mut protection),
-        Err(_) => {
-            protection
-                .encrypted_entries
-                .insert("META-INF/encryption.xml".to_string());
-        }
-    }
+    populate_protection_from_xml(xml, &mut protection, enc_key);
     protection
 }
 
@@ -2306,9 +2366,7 @@ fn parse_encryption_xml(text: &str, protection: &mut BookProtection) {
                                 current_algorithm = Some(val.into_owned());
                             }
                             ("CipherReference", "URI") => {
-                                let raw = val.trim().trim_start_matches('/');
-                                let path =
-                                    percent_decode_path(raw).unwrap_or_else(|| raw.to_string());
+                                let path = normalize_encryption_uri(&val);
                                 if FONT_OBFUSCATION_ALGORITHMS
                                     .contains(&current_algorithm.as_deref().unwrap_or(""))
                                 {
@@ -2345,14 +2403,19 @@ fn detect_protection(
     archive: &mut ZipArchive<BufReader<File>>,
 ) -> BookProtection {
     let mut protection = BookProtection {
-        has_rights: entries.contains_key("META-INF/rights.xml"),
+        has_rights: entries
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("META-INF/rights.xml")),
         ..Default::default()
     };
-    let Some(EntryData::Archive { index, .. }) = entries.get("META-INF/encryption.xml") else {
+    let Some((enc_key, EntryData::Archive { index, .. })) = entries
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("META-INF/encryption.xml"))
+    else {
         return protection;
     };
     let xml = archive.by_index(*index).and_then(|entry| {
-        read_entry_capped(entry, "META-INF/encryption.xml").map_err(|_| {
+        read_entry_capped(entry, enc_key).map_err(|_| {
             zip::result::ZipError::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "encryption.xml unreadable",
@@ -2360,18 +2423,9 @@ fn detect_protection(
         })
     });
     let Ok(xml) = xml else {
-        protection
-            .encrypted_entries
-            .insert("META-INF/encryption.xml".to_string());
+        protection.encrypted_entries.insert(enc_key.clone());
         return protection;
     };
-    match decode_xml_text(&xml) {
-        Ok(text) => parse_encryption_xml(&text, &mut protection),
-        Err(_) => {
-            protection
-                .encrypted_entries
-                .insert("META-INF/encryption.xml".to_string());
-        }
-    }
+    populate_protection_from_xml(&xml, &mut protection, enc_key);
     protection
 }

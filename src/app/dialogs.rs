@@ -322,30 +322,30 @@ impl App {
                         refresh_menu = true;
                     }
                     if ui.button(tr.btn_reset_defaults).clicked() {
-                        self.prefs = Prefs::default();
-                        self.lang = i18n::detect_system_language();
-                        ctx.set_visuals(eink_visuals(self.prefs.theme));
-                        let reset_tr = self.lang.tr();
-                        match save_prefs(&self.prefs) {
+                        let defaults = Prefs::default();
+                        match save_prefs(&defaults) {
                             Ok(()) => {
+                                self.prefs = defaults;
+                                self.lang = i18n::detect_system_language();
+                                ctx.set_visuals(eink_visuals(self.prefs.theme));
                                 committed = true;
+                                refresh_menu = true;
                                 self.push_log(
                                     super::console::LogKind::Success,
                                     self.lang.defaults_reset_label(),
                                 );
                             }
                             Err(err) => {
-                                let localized = EpubError::io(err.to_string()).localize(reset_tr);
+                                let localized = EpubError::io(err.to_string()).localize(tr);
                                 self.push_log(
                                     super::console::LogKind::Warning,
                                     i18n::fill(
-                                        reset_tr.log_settings_reset_failed,
+                                        tr.log_settings_reset_failed,
                                         &[("err", &localized)],
                                     ),
                                 );
                             }
                         }
-                        refresh_menu = true;
                     }
                     if ui.button(tr.btn_close).clicked() {
                         close_clicked = true;

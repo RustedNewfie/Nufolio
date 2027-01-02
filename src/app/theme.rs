@@ -10,8 +10,6 @@ pub struct AppIcons {
     pub add_files: egui::TextureHandle,
     pub clear: egui::TextureHandle,
     pub folder: egui::TextureHandle,
-    #[allow(dead_code)]
-    pub preview: egui::TextureHandle,
     pub compress: egui::TextureHandle,
     pub layout: egui::TextureHandle,
     pub translate: egui::TextureHandle,
@@ -51,11 +49,6 @@ impl AppIcons {
                 ctx,
                 "folder",
                 include_bytes!("../../assets/icons/folder.png"),
-            ),
-            preview: load_icon_texture(
-                ctx,
-                "preview",
-                include_bytes!("../../assets/icons/preview.png"),
             ),
             compress: load_icon_texture(
                 ctx,
@@ -312,8 +305,6 @@ pub fn eink_visuals(theme: AppTheme) -> egui::Visuals {
 /// mirroring `src/preview/themeTokens.ts` without altering the top bar visuals.
 #[derive(Clone, Copy, Debug)]
 pub struct WorkspacePalette {
-    #[allow(dead_code)]
-    pub is_dark: bool,
     pub bg: egui::Color32,
     pub subtle_bg: egui::Color32,
     pub tab_track_bg: egui::Color32,
@@ -339,7 +330,6 @@ impl WorkspacePalette {
     pub fn from_dark(is_dark: bool) -> Self {
         if is_dark {
             Self {
-                is_dark: true,
                 bg: egui::Color32::from_rgb(0, 0, 0),
                 subtle_bg: egui::Color32::from_rgb(12, 12, 12),
                 tab_track_bg: egui::Color32::from_rgb(14, 14, 14),
@@ -362,7 +352,6 @@ impl WorkspacePalette {
             }
         } else {
             Self {
-                is_dark: false,
                 bg: egui::Color32::from_rgb(255, 255, 255),
                 subtle_bg: egui::Color32::from_rgb(250, 250, 250),
                 tab_track_bg: egui::Color32::from_rgb(245, 245, 245),

@@ -229,9 +229,9 @@ impl PreviewDecodeWorker {
         }
     }
 
-    pub(super) fn ensure_started(&mut self) {
+    pub(super) fn ensure_started(&mut self) -> bool {
         if self.thread.is_some() {
-            return;
+            return true;
         }
         let shared = Arc::clone(&self.shared);
         let tx = self.result_tx.clone();
@@ -270,8 +270,14 @@ impl PreviewDecodeWorker {
                     job.ctx.request_repaint();
                 }
             }) {
-            Ok(handle) => self.thread = Some(handle),
-            Err(err) => eprintln!("nufolio: failed to spawn preview worker thread: {err}"),
+            Ok(handle) => {
+                self.thread = Some(handle);
+                true
+            }
+            Err(err) => {
+                eprintln!("nufolio: failed to spawn preview worker thread: {err}");
+                false
+            }
         }
     }
 
@@ -300,10 +306,23 @@ impl PreviewDecodeWorker {
         source: JobSource,
         ctx: egui::Context,
     ) -> PendingPreviewDecode {
-        self.ensure_started();
+        let started = self.ensure_started();
         self.next_generation = self.next_generation.wrapping_add(1).max(1);
         let generation = self.next_generation;
         let cancel = Arc::new(AtomicBool::new(false));
+        if !started {
+            let _ = self.result_tx.send((
+                generation,
+                path.clone(),
+                Err("Failed to start preview worker thread".to_string()),
+            ));
+            ctx.request_repaint();
+            return PendingPreviewDecode {
+                path,
+                generation,
+                cancel,
+            };
+        }
         let job = PreviewDecodeJob {
             generation,
             path: path.clone(),
@@ -427,9 +446,9 @@ impl ThumbnailWorker {
         }
     }
 
-    pub(super) fn ensure_started(&mut self) {
+    pub(super) fn ensure_started(&mut self) -> bool {
         if self.thread.is_some() {
-            return;
+            return true;
         }
         let shared = Arc::clone(&self.shared);
         let tx = self.result_tx.clone();
@@ -471,8 +490,14 @@ impl ThumbnailWorker {
                 let _ = tx.send((job.epoch, job.path, decoded));
                 job.ctx.request_repaint();
             }) {
-            Ok(handle) => self.thread = Some(handle),
-            Err(err) => eprintln!("nufolio: failed to spawn thumbnail worker thread: {err}"),
+            Ok(handle) => {
+                self.thread = Some(handle);
+                true
+            }
+            Err(err) => {
+                eprintln!("nufolio: failed to spawn thumbnail worker thread: {err}");
+                false
+            }
         }
     }
 
@@ -508,7 +533,11 @@ impl ThumbnailWorker {
         size_bytes: usize,
         ctx: egui::Context,
     ) {
-        self.ensure_started();
+        if !self.ensure_started() {
+            let _ = self.result_tx.send((self.epoch, path, None));
+            ctx.request_repaint();
+            return;
+        }
         let (lock, cvar) = &*self.shared;
         let mut state = match lock.lock() {
             Ok(guard) => guard,

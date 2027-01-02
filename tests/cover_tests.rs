@@ -618,3 +618,53 @@ fn svgz_gzip_header_validates_optional_fields_and_truncation() {
     bad_fhcrc.extend_from_slice(&[0u8; 8]); // 18 bytes total, leaves 6 < 9 after FHCRC
     assert!(validate_imported_image("image/svg+xml", &bad_fhcrc).is_err());
 }
+
+#[test]
+fn r3_09_next_unique_image_location_skips_remote_and_preserves_root_dir() {
+    // Root-level first image should place imported images at OPF root, not images/.
+    let root_opf = parse_opf_document(
+        br#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:identifier id="uid">urn:uuid:root-img</dc:identifier>
+            <dc:title>T</dc:title><dc:language>en</dc:language>
+          </metadata>
+          <manifest>
+            <item id="img1" href="cover.png" media-type="image/png"/>
+          </manifest>
+          <spine/>
+        </package>"#,
+    )
+    .unwrap();
+    let (href, archive_path) = next_unique_image_location_paths(
+        "OEBPS/content.opf",
+        &root_opf,
+        &BTreeSet::new(),
+        "alt.png",
+    );
+    assert_eq!(href, "alt.png");
+    assert_eq!(archive_path, "OEBPS/alt.png");
+
+    // Remote image URL first should be skipped in favor of the next local image directory.
+    let remote_opf = parse_opf_document(
+        br#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:identifier id="uid">urn:uuid:remote-img</dc:identifier>
+            <dc:title>T</dc:title><dc:language>en</dc:language>
+          </metadata>
+          <manifest>
+            <item id="rem" href="https://cdn.example.com/assets/hero.png" media-type="image/png" properties="remote-resources"/>
+            <item id="loc" href="media/pic.png" media-type="image/png"/>
+          </manifest>
+          <spine/>
+        </package>"#,
+    )
+    .unwrap();
+    let (href2, archive_path2) = next_unique_image_location_paths(
+        "OEBPS/content.opf",
+        &remote_opf,
+        &BTreeSet::new(),
+        "alt.png",
+    );
+    assert_eq!(href2, "media/alt.png");
+    assert_eq!(archive_path2, "OEBPS/media/alt.png");
+}

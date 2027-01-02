@@ -804,8 +804,13 @@ pub fn next_unique_image_location_paths(
     let image_dir = opf
         .manifest
         .iter()
-        .find(|i| i.is_image())
-        .and_then(|i| i.href.rsplit_once('/').map(|(d, _)| d.to_string()))
+        .find(|i| i.is_image() && !has_uri_scheme(&i.href))
+        .map(|i| {
+            i.href
+                .rsplit_once('/')
+                .map(|(d, _)| d.to_string())
+                .unwrap_or_default()
+        })
         .unwrap_or_else(|| "images".to_string());
 
     let existing_lower: BTreeSet<String> =

@@ -842,6 +842,17 @@ pub fn parse_opf_document(xml_bytes: &[u8]) -> Result<OpfDocument> {
     if !package_attrs.contains_key("xmlns") {
         package_attrs.insert("xmlns".into(), "http://www.idpf.org/2007/opf".into());
     }
+    let raw_uses_opf_prefix = spine_raw.contains("<opf:")
+        || spine_raw.contains("</opf:")
+        || guide_raw
+            .as_deref()
+            .is_some_and(|g| g.contains("<opf:") || g.contains("</opf:"))
+        || extra_sections_raw
+            .iter()
+            .any(|s| s.contains("<opf:") || s.contains("</opf:"));
+    if raw_uses_opf_prefix && !package_attrs.contains_key("xmlns:opf") {
+        package_attrs.insert("xmlns:opf".into(), "http://www.idpf.org/2007/opf".into());
+    }
     if !metadata_attrs.contains_key("xmlns:dc") {
         metadata_attrs.insert("xmlns:dc".into(), "http://purl.org/dc/elements/1.1/".into());
     }

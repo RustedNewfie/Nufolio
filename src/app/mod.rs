@@ -192,6 +192,7 @@ pub struct App {
     inventory_refresh_pending: bool,
     pending_extra_instances: Vec<PathBuf>,
     pending_dropped_instances: usize,
+    spawn_results_rxs: Vec<mpsc::Receiver<Vec<(PathBuf, String)>>>,
     allow_close: bool,
     #[cfg(target_os = "macos")]
     native_menu: Option<menu::NativeMenu>,
@@ -310,6 +311,7 @@ impl App {
             inventory_refresh_pending: false,
             pending_extra_instances: Vec::new(),
             pending_dropped_instances: 0,
+            spawn_results_rxs: Vec::new(),
             allow_close: false,
             log_expanded: false,
             pending_validation_save: None,
@@ -384,15 +386,21 @@ impl App {
                 self.active_inventory = None;
                 let current_revision = self.book.as_ref().map(EpubBook::edit_revision);
                 if current_revision == Some(revision) && !self.inventory_refresh_pending {
-                    self.cached_images = assets;
-                    let live: HashSet<String> = self
-                        .cached_images
+                    let live: HashSet<String> = assets
                         .iter()
                         .map(|a| a.archive_path.clone())
                         .collect();
+                    let paths_unchanged = self.cached_images.len() == live.len()
+                        && self
+                            .cached_images
+                            .iter()
+                            .all(|a| live.contains(&a.archive_path));
+                    self.cached_images = assets;
                     self.thumb_textures.retain(|path, _| live.contains(path));
-                    self.thumb_worker.reset();
-                    self.thumb_pending.clear();
+                    if !paths_unchanged {
+                        self.thumb_worker.reset();
+                        self.thumb_pending.clear();
+                    }
                     for warning in warnings {
                         let msg = warning.localize(self.lang.tr());
                         self.push_log(LogKind::Warning, msg);
@@ -586,6 +594,7 @@ impl App {
                 let finished = self.active_open.take().expect("checked above");
                 let path = finished.path.clone();
                 let extra = finished.extra_instances.clone();
+                let close_after = self.close_requested_while_saving;
                 self.selected_image_path = images
                     .iter()
                     .find(|i| i.is_cover)
@@ -625,13 +634,17 @@ impl App {
                     let msg = warning.localize(self.lang.tr());
                     self.push_log(LogKind::Warning, msg);
                 }
-                // NO2-07: extras spawn only after the first book opened.
-                if !extra.is_empty() {
-                    self.spawn_extra_instances(&extra);
+                if close_after {
+                    self.execute_book_action(PendingBookAction::CloseWindow, ctx);
+                } else if !extra.is_empty() {
+                    // NO2-07: extras spawn only after the first book opened.
+                    self.spawn_extra_instances(&extra, ctx);
                 }
             }
             Ok(Err(err)) => {
                 self.active_open = None;
+                let close_after = self.close_requested_while_saving;
+                self.close_requested_while_saving = false;
                 if matches!(err, EpubError::Cancelled) {
                     self.push_log(LogKind::Info, err.localize(self.lang.tr()));
                 } else {
@@ -643,12 +656,20 @@ impl App {
                         ),
                     );
                 }
+                if close_after {
+                    self.execute_book_action(PendingBookAction::CloseWindow, ctx);
+                }
             }
             Err(TryRecvError::Empty) => {
                 ctx.request_repaint_after(Duration::from_millis(50));
             }
             Err(TryRecvError::Disconnected) => {
                 self.active_open = None;
+                let close_after = self.close_requested_while_saving;
+                self.close_requested_while_saving = false;
+                if close_after {
+                    self.execute_book_action(PendingBookAction::CloseWindow, ctx);
+                }
             }
         }
     }
@@ -791,7 +812,10 @@ impl App {
                 let close_after = self.close_requested_while_saving;
                 self.close_requested_while_saving = false;
                 self.active_edit_field = None;
-                self.book = Some(saved_book);
+                match self.book.as_mut() {
+                    Some(book) => book.apply_saved_state(saved_book),
+                    None => self.book = Some(saved_book),
+                }
                 self.cached_validation = None;
                 self.cached_opf_xml = None;
                 self.cached_metadata_tags = None;
@@ -1073,7 +1097,6 @@ impl App {
                 || lower.ends_with(".svgz")
                 || asset.media_type.eq_ignore_ascii_case("image/svg+xml");
             if is_svg {
-                self.thumb_textures.insert(asset.archive_path.clone(), None);
                 continue;
             }
             if (!to_queue.is_empty() || queued_bytes > 0)
@@ -1111,10 +1134,49 @@ impl App {
         }
     }
 
-    fn spawn_extra_instances(&mut self, extra: &[PathBuf]) {
+    fn spawn_extra_instances(&mut self, extra: &[PathBuf], ctx: &egui::Context) {
         let dropped = std::mem::take(&mut self.pending_dropped_instances);
         self.log_instances_capped(dropped);
-        for (path, err) in crate::open_instances::spawn_instances(extra) {
+        let extra_owned = extra.to_vec();
+        let repaint_ctx = ctx.clone();
+        let (tx, rx) = mpsc::channel();
+        match std::thread::Builder::new()
+            .name("nufolio-spawn".into())
+            .spawn(move || {
+                let failures: Vec<(PathBuf, String)> =
+                    crate::open_instances::spawn_instances(&extra_owned)
+                        .into_iter()
+                        .map(|(path, err)| (path, err.to_string()))
+                        .collect();
+                if !failures.is_empty() {
+                    let _ = tx.send(failures);
+                    repaint_ctx.request_repaint();
+                }
+            }) {
+            Ok(_) => self.spawn_results_rxs.push(rx),
+            Err(err) => {
+                self.push_log(
+                    LogKind::Error,
+                    i18n::fill(
+                        self.lang.tr().log_open_failed,
+                        &[("err", &err.to_string())],
+                    ),
+                );
+            }
+        }
+    }
+
+    fn poll_spawn_results(&mut self) {
+        let mut errors = Vec::new();
+        self.spawn_results_rxs.retain(|rx| match rx.try_recv() {
+            Ok(failures) => {
+                errors.extend(failures);
+                false
+            }
+            Err(TryRecvError::Empty) => true,
+            Err(TryRecvError::Disconnected) => false,
+        });
+        for (path, err) in errors {
             let tr = self.lang.tr();
             self.push_log(
                 LogKind::Error,
@@ -1330,7 +1392,7 @@ impl App {
     fn render_cover_panel(&mut self, ui: &mut egui::Ui) {
         let tr = self.lang.tr();
         let palette = WorkspacePalette::from_dark(self.prefs.theme.is_dark());
-        let mut set_cover_req: Option<(String, String)> = None;
+        let mut set_cover_req: Option<(String, String, bool)> = None;
         let mut select_req: Option<String> = None;
         let mut remove_req: Option<String> = None;
 
@@ -1885,8 +1947,11 @@ impl App {
                                     )
                                 });
                                 if sc_resp.on_hover_text(sc_a11y).clicked() {
-                                    set_cover_req =
-                                        Some((asset.id.clone(), asset.archive_path.clone()));
+                                    set_cover_req = Some((
+                                        asset.id.clone(),
+                                        asset.archive_path.clone(),
+                                        asset.is_orphan,
+                                    ));
                                 }
                             }
                         }
@@ -1900,10 +1965,10 @@ impl App {
             self.pending_remove_image = Some(path);
         }
 
-        if let Some((id, archive_path)) = set_cover_req {
+        if let Some((id, archive_path, is_orphan)) = set_cover_req {
             let write_fb = self.prefs.write_epub2_cover_meta;
             let result = self.book.as_mut().map(|book| {
-                if id == "(orphan)" {
+                if is_orphan {
                     book.promote_orphan_image(&archive_path, true, write_fb)
                         .map(|_| ())
                 } else {
@@ -1913,11 +1978,11 @@ impl App {
             match result {
                 Some(Ok(())) => {
                     self.selected_image_path = Some(archive_path.clone());
-                    if id == "(orphan)" {
+                    if is_orphan {
                         self.refresh_image_cache();
                     } else {
                         for asset in &mut self.cached_images {
-                            asset.is_cover = asset.id == id;
+                            asset.is_cover = !asset.is_orphan && asset.id == id;
                         }
                         self.cached_images.sort_by(|a, b| {
                             b.is_cover
@@ -3187,6 +3252,9 @@ impl App {
                     cancel_clicked = true;
                 }
             });
+        if !cancelling && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            cancel_clicked = true;
+        }
         if cancel_clicked {
             active.cancel.store(true, Ordering::Relaxed);
         }
@@ -3262,6 +3330,7 @@ impl eframe::App for App {
         self.poll_active_save(&ctx);
         self.poll_active_open(&ctx);
         self.poll_active_inventory(&ctx);
+        self.poll_spawn_results();
         let saving = self.active_save.is_some() || self.active_open.is_some();
         let modal_open = self.any_modal_open();
         let ui_blocked = saving || modal_open;
@@ -3568,6 +3637,7 @@ mod tests {
             inventory_refresh_pending: false,
             pending_extra_instances: Vec::new(),
             pending_dropped_instances: 0,
+            spawn_results_rxs: Vec::new(),
             allow_close: false,
             #[cfg(target_os = "macos")]
             native_menu: None,
@@ -3763,5 +3833,95 @@ mod tests {
             thread: Some(handle),
         };
         drop(active);
+    }
+
+    #[test]
+    fn r3_01_undo_survives_gui_save_clone_and_poll_active_save() {
+        let (_dir, mut book) = sample_book();
+        let ctx = egui::Context::default();
+        book.edit_opf(|opf| opf.set_first_dc("dc:title", "Edited Title"));
+        assert!(book.can_undo());
+
+        let mut worker_clone = book.clone_without_undo();
+        assert!(!worker_clone.can_undo());
+        let report = worker_clone
+            .save_in_place(&Prefs::default())
+            .expect("save should succeed");
+
+        let mut app = test_app();
+        app.book = Some(book);
+        let (tx, rx) = mpsc::channel();
+        app.active_save = Some(ActiveSave {
+            progress: Arc::new(SaveProgress {
+                done: AtomicUsize::new(1),
+                total: AtomicUsize::new(1),
+                cancel: AtomicBool::new(false),
+            }),
+            rx,
+            thread: None,
+        });
+        tx.send(Ok((worker_clone, report))).unwrap();
+
+        app.poll_active_save(&ctx);
+        let saved = app.book.as_mut().expect("book should remain open");
+        assert!(!saved.is_dirty());
+        assert!(saved.can_undo(), "undo history must survive GUI save");
+        assert!(saved.undo());
+        assert_eq!(saved.opf().first_dc("dc:title"), Some("Sample Title"));
+    }
+
+    #[test]
+    fn r3_02_close_requested_during_active_open_honors_close_and_does_not_leak() {
+        let (dir, book) = sample_book();
+        let path = dir.path().join("sample.epub");
+        let ctx = egui::Context::default();
+
+        // Case 1: open succeeds while close was requested.
+        let mut app = test_app();
+        let (tx, rx) = mpsc::channel();
+        app.active_open = Some(ActiveOpen {
+            path: path.clone(),
+            extra_instances: Vec::new(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            rx,
+            thread: None,
+        });
+        app.close_requested_while_saving = true;
+        tx.send(Ok((book, Vec::new(), Vec::new()))).unwrap();
+        app.poll_active_open(&ctx);
+        assert!(!app.close_requested_while_saving);
+        assert!(app.allow_close);
+
+        // Case 2: open fails while close was requested.
+        let mut app = test_app();
+        let (tx, rx) = mpsc::channel();
+        app.active_open = Some(ActiveOpen {
+            path: path.clone(),
+            extra_instances: Vec::new(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            rx,
+            thread: None,
+        });
+        app.close_requested_while_saving = true;
+        tx.send(Err(EpubError::Cancelled)).unwrap();
+        app.poll_active_open(&ctx);
+        assert!(!app.close_requested_while_saving);
+        assert!(app.allow_close);
+
+        // Case 3: open worker disconnects while close was requested.
+        let mut app = test_app();
+        let (tx, rx) = mpsc::channel();
+        app.active_open = Some(ActiveOpen {
+            path,
+            extra_instances: Vec::new(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            rx,
+            thread: None,
+        });
+        app.close_requested_while_saving = true;
+        drop(tx);
+        app.poll_active_open(&ctx);
+        assert!(!app.close_requested_while_saving);
+        assert!(app.allow_close);
     }
 }

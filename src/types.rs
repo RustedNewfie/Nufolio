@@ -637,7 +637,7 @@ pub fn save_prefs(prefs: &Prefs) -> std::io::Result<()> {
 /// tempfile persist/rename over an existing file misbehaves with
 /// verbatim paths on some Windows setups. UNC verbatim paths
 /// (`\\?\UNC\...`) are left untouched.
-fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+pub(crate) fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     if let Some(rest) = text.strip_prefix("\\\\?\\") {
         if !rest.starts_with("UNC\\") {
@@ -1291,5 +1291,26 @@ impl std::fmt::Display for ValidationIssue {
                 )
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn r3_07_strip_verbatim_prefix_handles_drive_unc_and_regular_paths() {
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\C:\Users\book.epub")),
+            PathBuf::from(r"C:\Users\book.epub")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\UNC\server\share\book.epub")),
+            PathBuf::from(r"\\?\UNC\server\share\book.epub")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(Path::new("/tmp/book.epub")),
+            PathBuf::from("/tmp/book.epub")
+        );
     }
 }

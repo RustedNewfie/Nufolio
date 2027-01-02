@@ -9,6 +9,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 - Bumped development version from `0.3.0` to `0.4.0` across Cargo/package manifests, lockfiles, installer metadata (including the Linux AppStream metainfo), documentation, and web preview after the v0.3.0 release. Latest published release is v0.3.0 (2027-01-02); download artifact names in `USER_GUIDE.md` still carry `0.3.0`. `assets/dmg_background.png` still carries the v0.3.0 banner pending regeneration for v0.4.0.
+- **Audit round 3 cleanup & QA (`R3-12`, `R3-13`, `R3-20`):** removed unused `AppIcons.preview` texture decode/upload, unused `WorkspacePalette.is_dark`, and unused `EntryMap` `FromIterator` impl; added exhaustive test coverage for `Language::{copy_label,copied_label,defaults_reset_label}` across all 44 languages; extended `fuzz/fuzz_targets/opf.rs` to fuzz `detect_book_protection`.
+
+### Fixed
+- **Audit round 3 fixes (2027-01-02):**
+  - **R3-01 (undo preserved across GUI save):** `App::poll_active_save` now updates the open book via `EpubBook::apply_saved_state` instead of replacing it with the undo-less save worker clone, keeping `undo_stack` intact after Save / Save As.
+  - **R3-02 (`close_requested_while_saving` during open):** `App::poll_active_open` now honors and clears pending window-close requests on success, error, and worker disconnect so closing while opening is neither swallowed nor leaked to a later save.
+  - **R3-03 (DRM detection hardening):** case-insensitive lookup for `META-INF/rights.xml` and `META-INF/encryption.xml`, normalized `CipherReference` URIs (collapsing `.`/`..`, `\`, leading `/`, percent-decoding), case-insensitive `BookProtection::is_entry_protected`, and unified `populate_protection_from_xml` helper.
+  - **R3-05 (orphan sentinel collision):** `render_cover_panel` now tracks `ImageAsset::is_orphan` directly instead of checking the magic string `id == "(orphan)"`.
+  - **R3-06 (worker spawn failure handling):** `PreviewDecodeWorker` and `ThumbnailWorker` now report spawn failures immediately on their result channels so the UI never hangs in a pending spinner/thumbnail state.
+  - **R3-07 (Windows verbatim prefix consistency):** shared `types::strip_verbatim_prefix` as `pub(crate)` and applied it inside `epub::resolve_save_target`.
+  - **R3-09 (image import directory heuristic):** `next_unique_image_location_paths` skips remote image URLs and preserves OPF-root placement when the first local manifest image has no `/`.
+  - **R3-10 (total archive size error detail):** `write_streaming` now reports `MAX_TOTAL_UNCOMPRESSED_BYTES` when the aggregate cap is exceeded.
+  - **R3-11 (`build.rs` SDK version sort):** `find_rc_exe` now sorts Windows Kits 10 SDK versions numerically instead of lexicographically.
+  - **R3-14 (non-blocking extra-instance spawning):** `App::spawn_extra_instances` runs on a background `nufolio-spawn` thread and polls errors via channel instead of blocking the UI thread on macOS `/usr/bin/open -n`.
+  - **R3-16 (thumbnail refresh & SVG tombstones):** `poll_active_inventory` only resets thumbnail queues when image paths change, and `ensure_thumbnails` skips storing `None` tombstones for SVGs.
+  - **R3-19 (Settings reset persistence):** "Reset defaults" writes `Prefs::default()` before mutating in-memory settings/language/visuals so failed writes do not silently revert on dialog close.
+  - **R3-21 (regular file check on image import):** `add_image_from_path` verifies `meta.is_file()` and re-checks `bytes.len() <= MAX_ENTRY_UNCOMPRESSED_BYTES` after reading.
+  - **R3-22 (prefixed OPF round-trip):** `parse_opf_document` ensures `xmlns:opf` is declared on `<package>` when preserved raw sections reference `opf:`.
+  - **R3-23 (opening dialog Escape cancel):** `render_opening_dialog` now supports cancelling via Escape.
 
 ## [0.3.0] - 2027-01-02
 

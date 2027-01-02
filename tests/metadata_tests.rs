@@ -573,3 +573,26 @@ fn serialize_rejects_invalid_xml10_control_chars_and_allows_whitespace() {
     valid_ws.set_first_dc("dc:title", "line1\tword\nline2\rline3");
     assert!(serialize_opf_document(&valid_ws).is_ok());
 }
+
+#[test]
+fn r3_22_prefixed_opf_package_roundtrips_with_xmlns_opf() {
+    let xml = br#"<?xml version="1.0" encoding="utf-8"?>
+<opf:package xmlns:opf="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <opf:metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:prefixed</dc:identifier>
+    <dc:title>Prefixed Book</dc:title>
+    <dc:language>en</dc:language>
+  </opf:metadata>
+  <opf:manifest>
+    <opf:item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  </opf:manifest>
+  <opf:spine><opf:itemref idref="ch1"/></opf:spine>
+</opf:package>"#;
+    let doc = parse_opf_document(xml).unwrap();
+    assert_eq!(doc.first_dc("dc:title"), Some("Prefixed Book"));
+    assert!(doc.package_attrs.contains_key("xmlns:opf"));
+    let serialized = serialize_opf_document(&doc).unwrap();
+    let reparsed = parse_opf_document(&serialized).unwrap();
+    assert_eq!(reparsed.first_dc("dc:title"), Some("Prefixed Book"));
+    assert_eq!(reparsed.manifest.len(), 1);
+}

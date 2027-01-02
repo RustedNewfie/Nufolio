@@ -10,4 +10,7 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     let _ = nufolio_epub_editor::epub::parse_container_rootfile(data);
+    let mut entries = std::collections::BTreeMap::new();
+    entries.insert("META-INF/encryption.xml".to_string(), data.to_vec());
+    let _ = nufolio_epub_editor::epub::detect_book_protection(&entries);
 });

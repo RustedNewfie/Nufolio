@@ -419,3 +419,18 @@ fn no2_17_error_kind_detail_and_localization_all_variants() {
     assert_eq!(EpubError::io("boom").detail(), Some("boom"));
     assert_eq!(EpubError::Cancelled.detail(), None);
 }
+
+#[test]
+fn r3_13_language_helper_labels_non_empty_in_all_44_languages() {
+    for lang in Language::ALL {
+        let copy = lang.copy_label();
+        let copied = lang.copied_label();
+        let reset = lang.defaults_reset_label();
+        assert!(!copy.trim().is_empty(), "{lang:?} copy_label empty");
+        assert!(!copied.trim().is_empty(), "{lang:?} copied_label empty");
+        assert!(!reset.trim().is_empty(), "{lang:?} defaults_reset_label empty");
+        assert!(!copy.contains('{'), "{lang:?} copy_label placeholder");
+        assert!(!copied.contains('{'), "{lang:?} copied_label placeholder");
+        assert!(!reset.contains('{'), "{lang:?} defaults_reset_label placeholder");
+    }
+}

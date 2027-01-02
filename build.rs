@@ -153,8 +153,7 @@ fn find_rc_exe(target_arch: &str) -> Option<PathBuf> {
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.is_dir())
             .collect();
-        versions.sort();
-        versions.reverse();
+        versions.sort_by(|a, b| parse_sdk_version(b).cmp(&parse_sdk_version(a)));
         for ver_dir in versions {
             let candidate = ver_dir.join(sdk_arch).join("rc.exe");
             if candidate.is_file() {
@@ -163,4 +162,16 @@ fn find_rc_exe(target_arch: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn parse_sdk_version(path: &Path) -> (bool, Vec<u64>, String) {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let parts: Option<Vec<u64>> = name.split('.').map(|s| s.parse::<u64>().ok()).collect();
+    match parts {
+        Some(nums) if !nums.is_empty() => (true, nums, name),
+        _ => (false, Vec::new(), name),
+    }
 }

@@ -642,3 +642,18 @@ fn add_meta_entry_marks_dirty_and_supports_undo() {
     assert_eq!(book.opf().metadata.len(), initial_count);
     assert_eq!(book.opf().first_dc("dc:subject"), None);
 }
+
+#[test]
+fn r3_21_add_image_from_path_rejects_directory() {
+    use nufolio_epub_editor::error::EpubError;
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("book.epub");
+    write_max_compressed_epub(File::create(&src).unwrap(), &build_fixture_entries()).unwrap();
+    let mut book = EpubBook::open(&src).unwrap();
+    let fake_img_dir = dir.path().join("not-a-file.png");
+    std::fs::create_dir(&fake_img_dir).unwrap();
+    let err = book
+        .add_image_from_path(&fake_img_dir, false, false)
+        .unwrap_err();
+    assert!(matches!(err, EpubError::Io { .. }), "unexpected err: {err}");
+}
