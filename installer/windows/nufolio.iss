@@ -2,7 +2,7 @@
 ; Build via: scripts\build-windows.ps1 (passes /DAppVersion and /DExePath)
 
 #ifndef AppVersion
-  #define AppVersion "0.3.0"
+  #define AppVersion "0.4.0"
 #endif
 #ifndef NumericVersion
   #define NumericVersion AppVersion

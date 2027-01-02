@@ -5,7 +5,12 @@ All notable changes to **Nufolio - EPUB Metadata & Cover Editor** are documented
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
-## [0.3.0] - Unreleased
+## [0.4.0] - Unreleased
+
+### Changed
+- Bumped development version from `0.3.0` to `0.4.0` across Cargo/package manifests, lockfiles, installer metadata (including the Linux AppStream metainfo), documentation, and web preview after the v0.3.0 release. Latest published release is v0.3.0 (2027-01-02); download artifact names in `USER_GUIDE.md` still carry `0.3.0`. `assets/dmg_background.png` still carries the v0.3.0 banner pending regeneration for v0.4.0.
+
+## [0.3.0] - 2027-01-02
 
 ### Added
 - **NO2 audit wave 3 — P3 (2026-12-31):** NO2-09 background workers split into `src/app/workers.rs` and dead/test-only code deleted (`ReferenceCache`, non-lazy inventory/location helpers, deprecated `purge_manifest_extra_attrs`/`EpubVersion::from_opf_version`, duplicate ZIP writer with override branch); NO2-10 OPF round-trip fidelity (`<manifest>` attributes, empty `<metadata/>`/`<manifest/>` not duplicated, metadata values untrimmed, package-level comments/PIs/DocType preserved in prolog/extra-sections/epilog — unknown sections keep relative order and are emitted after guide); NO2-11 single-pass i18n `fill` (Rust + preview), localized prefs-failure warning and image filter label ×44, exhaustive field/placeholder i18n test; NO2-12 `chrono` removed (std-only UTC ISO-8601 formatting); NO2-13 CI job timeouts, pinned cargo-audit 0.23.0 / cargo-llvm-cov 0.9.4 / cargo-fuzz 0.13.2, weekly scheduled fuzz job (60s/target) with committed seed corpus, ignored large-book benchmark smoke; NO2-14 `settings.cfg` bounded read (64 KiB), unknown keys preserved, symlinked settings replaced at target, relative HOME/XDG/APPDATA ignored, parent dir fsynced; NO2-15 cancelled/failed saves remove directories they created, 8-byte-lane fingerprint, unused fingerprint mtime dropped, residual TOCTOU documented; NO2-16 parity vectors expanded (protection classification, single-pass fill, UTC format, manifest attrs) with a SKILL.md parity checklist and the preview labelled non-authoritative; NO2-17 `EpubError::kind()`/`detail()` with exhaustive localization tests.
