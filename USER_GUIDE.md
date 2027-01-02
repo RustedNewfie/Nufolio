@@ -1,4 +1,4 @@
-# Nufolio User Guide (`v0.3.0`, unreleased — latest published download is v0.2.0; artifact names below are for the upcoming release)
+# Nufolio User Guide (`v0.4.0` in development — latest published download is v0.3.0; pre-built artifact names below carry `0.3.0`, building from source produces `0.4.0` names)
 
 Welcome to **Nufolio - EPUB Metadata & Cover Editor**, a focused single-book editor modeled on Sigil's EPUB 2 & 3 metadata standards and Nuflow's crisp monochrome E-Ink interface.
 

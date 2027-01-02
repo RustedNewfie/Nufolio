@@ -14,7 +14,7 @@
 
 A native **macOS, Windows 11/10 & Linux** desktop GUI written in Rust (`eframe`/`egui`), designed as a companion to [Nuflow](https://github.com/RustedNewfie/Nuflow). Open a single `.epub` file per window (via button, drag-and-drop, or the OS **Open With** / file-association entry — Finder/Explorer/file manager, including cold launch on macOS; selecting several EPUBs opens each in its own Nufolio instance/window), inspect and edit **EPUB 2 and EPUB 3** metadata with [Sigil](https://github.com/Sigil-Ebook/Sigil)-compatible semantics, preview and swap cover images across every image file inside the archive, add or remove embedded images, and save back to the original file (or **Save As**) with **lazy streaming entries** (media stored, text at DEFLATE level 9).
 
-> **v0.3.0 in development (latest published release: v0.2.0, 2026-12-30):** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
+> **v0.4.0 in development (latest published release: v0.3.0, 2027-01-02):** Release matching Nuflow's authentic monochrome E-Ink design system (**Paper (Light)** and **Inverted (Dark)**), **Bitter Pro** + **DejaVuSans** typography, **Lucide** monochrome icons, custom 512×512 Newfoundland dog icon (magnifying glass over a book label), standalone Rust integration & corpus tests, 3 macOS DMGs (`universal`, `apple-silicon`, `intel`), Linux `.AppImage` (`x86_64`, `aarch64`), Windows x64 Inno Setup `.exe` + portable `.zip`, and interactive web preview. See [USER_GUIDE.md](USER_GUIDE.md) for usage instructions and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Features
 
@@ -55,7 +55,7 @@ The editor works directly on the book's OPF package document with Sigil-compatib
 
 ## Installation (pre-built downloads)
 
-Download the latest published release (**v0.2.0**) from [GitHub Releases](https://github.com/RustedNewfie/Nufolio/releases/latest) — 15 files per release (7 binaries, per-file `*.sha256` checksums, and `SHA256SUMS.txt`) — and verify downloads against the per-file `*.sha256` or `SHA256SUMS.txt`. See [USER_GUIDE.md](USER_GUIDE.md) for full step-by-step instructions.
+Download the latest published release (**v0.3.0**) from [GitHub Releases](https://github.com/RustedNewfie/Nufolio/releases/latest) — 15 files per release (7 binaries, per-file `*.sha256` checksums, and `SHA256SUMS.txt`) — and verify downloads against the per-file `*.sha256` or `SHA256SUMS.txt`. See [USER_GUIDE.md](USER_GUIDE.md) for full step-by-step instructions.
 
 - **macOS (recommended — Homebrew):** `brew install --cask rustednewfie/tap/nufolio` — this installs **Nufolio.app** into **Applications** with no Gatekeeper prompt on first launch. Disclosure: the app is ad-hoc signed and not notarized; the cask strips the `com.apple.quarantine` attribute after installation, which is why macOS does not block the first launch. Only install this way if you trust this tap and the release artifacts it downloads.
 - **macOS (alternative — `.dmg`):** open the `.dmg` (`universal`, `apple-silicon`, or `intel`) and drag **Nufolio.app** into **Applications**. The app is ad-hoc signed, so Gatekeeper may block the first launch: on macOS 15+ use **System Settings → Privacy & Security → Open Anyway** (the old right-click → **Open** shortcut no longer bypasses Gatekeeper), or run `xattr -dr com.apple.quarantine /Applications/Nufolio.app` in Terminal.
@@ -77,9 +77,9 @@ cargo run --release
 ```
 
 To build three ad-hoc signed macOS `.dmg` disk images in `dist/`:
-- `dist/Nufolio-0.3.0-universal.dmg` (`arm64` + `x86_64`)
-- `dist/Nufolio-0.3.0-apple-silicon.dmg` (`arm64`)
-- `dist/Nufolio-0.3.0-intel.dmg` (`x86_64`)
+- `dist/Nufolio-0.4.0-universal.dmg` (`arm64` + `x86_64`)
+- `dist/Nufolio-0.4.0-apple-silicon.dmg` (`arm64`)
+- `dist/Nufolio-0.4.0-intel.dmg` (`x86_64`)
 
 ```sh
 bash scripts/build-universal.sh
@@ -96,7 +96,7 @@ The script prints concise progress (architectures, ad-hoc signing, DMG paths, si
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
-This builds the Windows x64 portable archive `dist\Nufolio-0.3.0-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nufolio.iss` to produce `dist\Nufolio-0.3.0-windows-x64-setup.exe`.
+This builds the Windows x64 portable archive `dist\Nufolio-0.4.0-windows-x64-portable.zip` and runs Inno Setup against `installer/windows/nufolio.iss` to produce `dist\Nufolio-0.4.0-windows-x64-setup.exe`.
 
 ### Linux (`x86_64` & `aarch64` AppImage)
 - **Ubuntu 22.04+ / Debian 12+ / Fedora / Arch / Raspberry Pi OS (64-bit)** with X11 or Wayland + OpenGL/EGL
@@ -108,16 +108,16 @@ sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxkbcommon-dev pkg
 bash scripts/build-appimage.sh
 ```
 
-This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nufolio-0.3.0-linux-x86_64.AppImage` or `dist/Nufolio-0.3.0-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nufolio-epub-editor.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nufolio-epub-editor.metainfo.xml`.
+This builds the Linux `.AppImage` for the host architecture (`x86_64` or `aarch64`): `dist/Nufolio-0.4.0-linux-x86_64.AppImage` or `dist/Nufolio-0.4.0-linux-aarch64.AppImage`, using the Freedesktop entry `installer/linux/io.github.rustednewfie.nufolio-epub-editor.desktop` and AppStream metadata `installer/linux/io.github.rustednewfie.nufolio-epub-editor.metainfo.xml`.
 
 Release artifacts:
-- `dist/Nufolio-0.3.0-universal.dmg` (macOS `arm64` + `x86_64`)
-- `dist/Nufolio-0.3.0-apple-silicon.dmg` (macOS `arm64`)
-- `dist/Nufolio-0.3.0-intel.dmg` (macOS `x86_64`)
-- `dist/Nufolio-0.3.0-linux-x86_64.AppImage` (Linux `x86_64`)
-- `dist/Nufolio-0.3.0-linux-aarch64.AppImage` (Linux `aarch64`)
-- `dist/Nufolio-0.3.0-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
-- `dist/Nufolio-0.3.0-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
+- `dist/Nufolio-0.4.0-universal.dmg` (macOS `arm64` + `x86_64`)
+- `dist/Nufolio-0.4.0-apple-silicon.dmg` (macOS `arm64`)
+- `dist/Nufolio-0.4.0-intel.dmg` (macOS `x86_64`)
+- `dist/Nufolio-0.4.0-linux-x86_64.AppImage` (Linux `x86_64`)
+- `dist/Nufolio-0.4.0-linux-aarch64.AppImage` (Linux `aarch64`)
+- `dist/Nufolio-0.4.0-windows-x64-setup.exe` (Windows 11/10 x64 Installer)
+- `dist/Nufolio-0.4.0-windows-x64-portable.zip` (Windows 11/10 x64 Portable)
 
 ## Unit and regression tests
 
@@ -142,7 +142,7 @@ The web preview adds **65 tests** run with `npm test` in the Preview App (Web) C
 
 GitHub Actions (`.github/workflows/ci.yml`) runs these checks automatically alongside the multi-platform build matrix; Dependabot (`.github/dependabot.yml`) proposes weekly Cargo/npm/GitHub Actions updates. Patch updates auto-merge after green CI (`.github/workflows/dependabot-auto-merge.yml`); minor/major updates are reviewed manually. macOS jobs run on the `macos-15` runner. A nightly macOS-only build (`.github/workflows/nightly-macos.yml`, 02:30 UTC) stores the DMGs as non-public artifacts for 30 days, and a release can promote them via the `macos_run_id` input instead of rebuilding on a macOS runner (same commit only).
 
-Run checks locally before creating release `v0.3.0`:
+Run checks locally before creating release `v0.4.0`:
 
 ```sh
 cargo fmt --check
