@@ -153,7 +153,7 @@ fn find_rc_exe(target_arch: &str) -> Option<PathBuf> {
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.is_dir())
             .collect();
-        versions.sort_by(|a, b| parse_sdk_version(b).cmp(&parse_sdk_version(a)));
+        versions.sort_by_key(|a| std::cmp::Reverse(parse_sdk_version(a)));
         for ver_dir in versions {
             let candidate = ver_dir.join(sdk_arch).join("rc.exe");
             if candidate.is_file() {

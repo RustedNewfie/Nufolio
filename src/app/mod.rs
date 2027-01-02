@@ -386,10 +386,8 @@ impl App {
                 self.active_inventory = None;
                 let current_revision = self.book.as_ref().map(EpubBook::edit_revision);
                 if current_revision == Some(revision) && !self.inventory_refresh_pending {
-                    let live: HashSet<String> = assets
-                        .iter()
-                        .map(|a| a.archive_path.clone())
-                        .collect();
+                    let live: HashSet<String> =
+                        assets.iter().map(|a| a.archive_path.clone()).collect();
                     let paths_unchanged = self.cached_images.len() == live.len()
                         && self
                             .cached_images
@@ -1157,10 +1155,7 @@ impl App {
             Err(err) => {
                 self.push_log(
                     LogKind::Error,
-                    i18n::fill(
-                        self.lang.tr().log_open_failed,
-                        &[("err", &err.to_string())],
-                    ),
+                    i18n::fill(self.lang.tr().log_open_failed, &[("err", &err.to_string())]),
                 );
             }
         }
